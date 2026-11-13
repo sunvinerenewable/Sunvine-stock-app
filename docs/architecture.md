@@ -1,0 +1,92 @@
+# Sunvine Renewable Energy — Architecture Specification
+**Document Version:** 1.0 | **Date:** 2026-11-13 | **System:** Scanner Bridge
+
+---
+
+## 1. System Overview
+
+Sunvine Renewable Energy Scanner Bridge links mobile barcode scanners directly to an authoritative central PostgreSQL inventory database, keeping a canonical `SUNVINE_MASTER_STOCK.xlsx` workbook on Google Drive continuously synchronized.
+
+```text
+[Bluetooth HID Gun (Paired with Android OS)]
+                 │
+                 ▼ (Keystroke buffer + Enter)
+[Android Chrome PWA (React + Vite + Tailwind)]
+        ├── Audio/Haptic Feedback (Web Audio API synthetic beeps)
+        ├── Auto-focus & Soft-keyboard suppression (inputmode="none")
+        └── IndexedDB Durable Outbox (Dexie)
+                 │
+                 ▼ (HTTPS /api/v1/scan-events/batch)
+[Node.js / TypeScript API (Express / Fastify)]
+        ├── Authentication & RBAC (Admin, Operator, Viewer, Inspector)
+        ├── Org & Brand Serial Uniqueness Enforcement
+        └── Atomic Stock Ledger Transactions (SELECT FOR UPDATE)
+                 │
+                 ▼
+[PostgreSQL Database (Transactional Source of Truth)]
+        ├── Serial Inventory & Stock Movement Ledger
+        ├── Transactional Outbox for Excel Sync Jobs
+        └── Audit Logs & Reconciliation History
+                 │
+                 ▼ (Durable Sync Worker with Exclusive File Lock)
+[Google Drive API v3]
+        ├── Canonical Workbook: SUNVINE_MASTER_STOCK.xlsx (by fileId)
+        ├── Drive ETag & headRevisionId Conflict Detection
+        └── Automatic Timestamped Version Backups
+                 ▲
+                 │ (Controlled Office Edits via "Excel Actions" Sheet)
+[Office Staff: Windows MS Excel / Google Sheets]
+```
+
+---
+
+## 2. Component Design
+
+### 2.1 Frontend PWA (`apps/web`)
+- **Framework:** React 19 + TypeScript + Vite + Tailwind CSS.
+- **Hardware Integration:** Standard HID keyboard events. The barcode scanner types alphanumeric characters followed by a carriage return / `Enter`.
+- **Mobile UX Safeguards:**
+  - `inputmode="none"` active during scanning prevents the Android virtual soft keyboard from popping up and obscuring the screen.
+  - Manual toggle button allows switching to `inputmode="text"` when typing serials or references manually.
+  - Periodic focus watchdog and blur re-focusing guarantees the scan input stays active.
+  - Audio and haptic cues generated locally via Web Audio API (sine tone at 1800Hz for accept, sawtooth at 320Hz for duplicate/error) without external sound file network latency.
+- **Offline Persistence:**
+  - Scans are written to IndexedDB first (`LOCAL_SAVED`).
+  - Background sync manager flushes queued scan events in idempotent batches to the API upon network availability.
+  - Offline inward is queued pending server confirmation (`PENDING`).
+  - Offline outward is explicitly marked **PROVISIONAL**; never marked dispatched until verified by the central server.
+
+### 2.2 Central API (`apps/api`)
+- **Runtime:** Node.js v24 + TypeScript + Express.
+- **Security & Authorization:**
+  - Strict organization scoping on every query.
+  - Role-Based Access Control (`ADMIN`, `OPERATOR`, `VIEWER`, `INSPECTOR`).
+  - Formula injection defense: untrusted text starting with `=`, `+`, `-`, `@` is escaped with a leading single quote before spreadsheet serialization.
+  - OAuth credentials and sensitive tokens encrypted at rest via AES-256-GCM.
+- **Concurrency & Concurrency Control:**
+  - Serial row-level locks (`SELECT ... FOR UPDATE`) prevent double-dispatch across simultaneous scanner requests.
+  - Idempotency keys prevent duplicate transaction posting on network retry.
+
+### 2.3 Excel Synchronization Worker (`apps/worker`)
+- **Engine:** ExcelJS.
+- **Canonical File:** Single workbook `SUNVINE_MASTER_STOCK.xlsx` tracked by persistent Google Drive `fileId`.
+- **Sheet Architecture:**
+  1. `Master Stock`: Read-only overview of current serial inventory. Conditional formatting highlights `DISPATCHED` in soft red (`#FFC7CE` / `#9C0006`), `AVAILABLE` in green, and `QUARANTINED` in amber.
+  2. `Excel Actions`: The only operational input sheet for office staff. Actions supported: `INWARD`, `OUTWARD`, `RETURN`.
+  3. `Inward Log`: Append-only historical log of all inwards.
+  4. `Outward Log`: Append-only historical log of dispatches.
+  5. `Returns Log`: Append-only quarantine and inspection log.
+  6. `Sync & Error Log`: Trace of rejected actions and sync warnings.
+- **Drive Conflict Mitigation:**
+  - Coalesces rapid scans; avoids regenerating XLSX on every single barcode.
+  - Downloads latest revision, reconciles pending actions, updates sheets, verifies `headRevisionId`, and uploads atomically.
+  - Preserves backup copy before every rewrite.
+
+---
+
+## 3. Core Business Rules
+
+1. **Serial Uniqueness:** Unique per `(organization_id, brand_id, normalized_serial)`. Model and wattage belong to the brand. Same serial across different brands is permitted with a warning, but strictly prohibited within the same brand.
+2. **Serial Normalization:** Preserves exact case and leading zeros. Strips non-printable ASCII control characters, newlines, and trailing/leading spaces.
+3. **Outward Validation:** Serials must exist in `AVAILABLE` status within the specified source warehouse.
+4. **Returns & Quarantine:** Returned panels must reference a previously dispatched serial and immediately enter `QUARANTINED` status until an authorized inspector disposition is performed.

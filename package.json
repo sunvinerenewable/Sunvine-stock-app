@@ -1,0 +1,25 @@
+{
+  "name": "sunvine-scanner-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sunvine Renewable Energy - Scanner Bridge: Android PWA to PostgreSQL to Google Drive Master Stock XLSX",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run --workspaces --if-present build",
+    "test": "npm run --workspaces --if-present test",
+    "lint": "npm run --workspaces --if-present lint",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:api": "npm --workspace=apps/api run dev",
+    "dev:worker": "npm --workspace=apps/worker run dev",
+    "poc:scanner": "node tests/poc/scanner_test.mjs",
+    "poc:excel": "node tests/poc/excel_drive_roundtrip_test.mjs"
+  },
+  "devDependencies": {
+    "exceljs": "^4.4.0",
+    "typescript": "^5.7.3",
+    "zod": "^4.6.7"
+  }
+}

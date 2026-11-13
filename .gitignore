@@ -1,0 +1,35 @@
+# Node dependencies
+node_modules/
+.pnpm-store/
+
+# Build artifacts
+dist/
+build/
+.cache/
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+credentials.json
+token.json
+service-account.json
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Database & local data
+*.sqlite
+*.sqlite-journal
+*.db
+local_data/
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
