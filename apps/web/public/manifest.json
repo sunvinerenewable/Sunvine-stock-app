@@ -1,0 +1,16 @@
+{
+  "short_name": "Sunvine Scanner",
+  "name": "Sunvine Renewable Energy Scanner Bridge",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "192x192 512x512"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#F8FAF9",
+  "theme_color": "#16803C",
+  "display": "standalone",
+  "orientation": "portrait"
+}
