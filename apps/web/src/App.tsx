@@ -31,6 +31,7 @@ import {
 import { api } from './api';
 import { localDb, LocalScanRecord } from './db';
 import { CameraScannerModal } from './CameraScannerModal';
+import { SplashScreen } from './SplashScreen';
 import { exportScansToExcel, parseExcelToScans } from './excelUtils';
 import {
   normalizeSerial,
@@ -116,6 +117,7 @@ export function App() {
   const [referenceNo, setReferenceNo] = useState('');
 
   // Scanner Input & Gun State
+  const [showSplash, setShowSplash] = useState(true);
   const [inputValue, setInputValue] = useState('');
   const [softKeyboard, setSoftKeyboard] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -594,13 +596,21 @@ export function App() {
   const totalStockCount = scans.length;
   const availableStockCount = scans.filter(s => s.syncStatus === 'LOCAL_SAVED' || s.syncStatus === 'CLOUD_CONFIRMED').length;
 
+  if (showSplash) {
+    return <SplashScreen onFinish={() => setShowSplash(false)} />;
+  }
+
   return (
     <div className="min-h-screen bg-[#F8FAF9] flex flex-col max-w-lg mx-auto border-x border-gray-200">
       {/* Top Header Bar */}
       <header className="bg-white border-b border-gray-200 px-4 py-3 sticky top-0 z-20 shadow-2xs">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sun className="w-6 h-6 text-green-700" />
+          <div
+            className="flex items-center gap-2.5 cursor-pointer"
+            onClick={() => setShowSplash(true)}
+            title="Click to replay intro animation"
+          >
+            <img src="/sunvine-symbol.png" alt="Sunvine" className="h-7 w-auto object-contain" />
             <div>
               <h1 className="font-bold text-sm text-gray-900 leading-tight">Sunvine Renewable Energy</h1>
               <p className="text-[11px] text-gray-500 font-medium">Scanner Bridge • Stock Manager</p>
