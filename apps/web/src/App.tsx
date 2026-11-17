@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   XCircle,
   Keyboard,
-  LogOut,
   FileSpreadsheet,
   Download,
   Upload,
@@ -20,7 +19,11 @@ import {
   Zap,
   Box,
   Copy,
-  Check
+  Check,
+  Plus,
+  RefreshCw,
+  Radio,
+  CheckCircle
 } from 'lucide-react';
 import { api } from './api';
 import { localDb, LocalScanRecord } from './db';
@@ -35,12 +38,12 @@ import {
   TransactionType
 } from '@sunvine/shared';
 
-// Pre-defined master lists for quick selection
-const PANEL_BRANDS = ['Sunvine Solar', 'Waaree', 'Goldi Solar', 'Adani Solar', 'Vikram Solar', 'Rayzon Solar'];
-const INVERTER_BRANDS = ['Growatt', 'Sungrow', 'Deye', 'Solis', 'Havells', 'Polycab'];
+// Initial master lists
+const DEFAULT_PANEL_BRANDS = ['Sunvine Solar', 'Waaree', 'Goldi Solar', 'Adani Solar', 'Vikram Solar', 'Rayzon Solar'];
+const DEFAULT_INVERTER_BRANDS = ['Growatt', 'Sungrow', 'Deye', 'Solis', 'Havells', 'Polycab'];
 
-const PANEL_WATTS = ['540W', '550W', '580W', '600W', '660W', '700W'];
-const INVERTER_CAPACITIES = ['3kW', '5kW', '8kW', '10kW', '15kW', '20kW', '50kW', '100kW'];
+const DEFAULT_PANEL_WATTS = ['540W', '545W', '550W', '575W', '580W', '585W', '590W', '600W', '660W', '700W'];
+const DEFAULT_INVERTER_CAPACITIES = ['3kW', '5kW', '6kW', '8kW', '10kW', '15kW', '20kW', '25kW', '30kW', '50kW', '100kW'];
 
 const WAREHOUSES = ['Surat Central Warehouse', 'Ahmedabad Depot', 'Site Transit'];
 const PARTIES = ['Sunvine Factory', 'Gujarat Clean Energy Distributors', 'Surat Rooftop Solar Pvt Ltd', 'Reliance Green Projects', 'Direct Customer'];
@@ -74,47 +77,85 @@ function playFeedback(success: boolean) {
       if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
     }
   } catch (e) {
-    console.warn('Audio not allowed yet', e);
+    console.warn('Audio/Haptic not allowed yet', e);
   }
 }
 
 export function App() {
+  // Dynamic Brands & Wattages (persisted in localStorage)
+  const [panelBrands, setPanelBrands] = useState<string[]>(() => {
+    const saved = localStorage.getItem('sunvine_panel_brands');
+    return saved ? JSON.parse(saved) : DEFAULT_PANEL_BRANDS;
+  });
+  const [inverterBrands, setInverterBrands] = useState<string[]>(() => {
+    const saved = localStorage.getItem('sunvine_inverter_brands');
+    return saved ? JSON.parse(saved) : DEFAULT_INVERTER_BRANDS;
+  });
+  const [panelWatts, setPanelWatts] = useState<string[]>(() => {
+    const saved = localStorage.getItem('sunvine_panel_watts');
+    return saved ? JSON.parse(saved) : DEFAULT_PANEL_WATTS;
+  });
+  const [inverterCapacities, setInverterCapacities] = useState<string[]>(() => {
+    const saved = localStorage.getItem('sunvine_inverter_capacities');
+    return saved ? JSON.parse(saved) : DEFAULT_INVERTER_CAPACITIES;
+  });
+
   // Pre-Scan Attributes
   const [itemType, setItemType] = useState<ItemType>('SOLAR_PANEL');
-  const [brand, setBrand] = useState('Sunvine Solar');
-  const [capacity, setCapacity] = useState('550W');
+  const [brand, setBrand] = useState(panelBrands[0] || 'Sunvine Solar');
+  const [capacity, setCapacity] = useState(panelWatts[2] || '550W');
   const [dcrType, setDcrType] = useState<DcrType>('DCR');
   const [warehouse, setWarehouse] = useState(WAREHOUSES[0]);
   const [mode, setMode] = useState<'INWARD' | 'OUTWARD' | 'RETURN'>('INWARD');
   const [party, setParty] = useState(PARTIES[0]);
   const [referenceNo, setReferenceNo] = useState('');
 
-  // Scanner Input State
+  // Scanner Input & Gun State
   const [inputValue, setInputValue] = useState('');
   const [softKeyboard, setSoftKeyboard] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [scans, setScans] = useState<LocalScanRecord[]>([]);
-  const [lastMessage, setLastMessage] = useState<{ text: string; isError: boolean; count?: number } | null>(null);
+  const [lastMessage, setLastMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Gun Connection Status
+  const [gunActive, setGunActive] = useState(false);
+  const [lastKeystrokeTime, setLastKeystrokeTime] = useState<number | null>(null);
+
+  // Scan Verification Popup State
+  const [pendingVerification, setPendingVerification] = useState<{
+    serials: string[];
+    isPallet: boolean;
+    source: 'SCANNER' | 'CAMERA_SCAN';
+  } | null>(null);
+
+  // New Brand / New Wattage Modal
+  const [showAddBrandModal, setShowAddBrandModal] = useState(false);
+  const [newBrandName, setNewBrandName] = useState('');
+  const [showAddWattModal, setShowAddWattModal] = useState(false);
+  const [newWattValue, setNewWattValue] = useState('');
 
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Keep scanner focused
+  // Initial focus on mount
   useEffect(() => {
-    const keepFocus = () => {
-      if (!isCameraOpen && document.activeElement !== inputRef.current && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'SELECT') {
-        inputRef.current?.focus();
-      }
-    };
-    const timer = setInterval(keepFocus, 1200);
-    window.addEventListener('click', keepFocus);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('click', keepFocus);
-    };
-  }, [isCameraOpen]);
+    inputRef.current?.focus();
+  }, []);
+
+  // Track Bluetooth Gun Activity
+  const markGunActive = () => {
+    setGunActive(true);
+    setLastKeystrokeTime(Date.now());
+  };
+
+  // Load history from IndexedDB on startup
+  useEffect(() => {
+    localDb.scans.orderBy('timestamp').reverse().limit(100).toArray().then(items => {
+      setScans(items);
+    });
+  }, []);
 
   // Online / Offline listener
   useEffect(() => {
@@ -126,62 +167,118 @@ export function App() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [brand, capacity, warehouse, dcrType]);
-
-  // Load history from IndexedDB on startup
-  useEffect(() => {
-    localDb.scans.orderBy('timestamp').reverse().limit(100).toArray().then(items => {
-      setScans(items);
-    });
   }, []);
 
-  // Update default brand & capacity when itemType changes
+  // Handle Item Category Switch
   const handleItemTypeChange = (type: ItemType) => {
     setItemType(type);
     if (type === 'SOLAR_PANEL') {
-      setBrand(PANEL_BRANDS[0]);
-      setCapacity('550W');
+      setBrand(panelBrands[0] || 'Sunvine Solar');
+      setCapacity(panelWatts[0] || '550W');
     } else {
-      setBrand(INVERTER_BRANDS[0]);
-      setCapacity('5kW');
+      setBrand(inverterBrands[0] || 'Growatt');
+      setCapacity(inverterCapacities[0] || '5kW');
     }
   };
 
-  // Main Scan Processing Engine: Handles Single Barcode AND Multi-Serial Pallet QR
-  const processScannedPayload = async (rawPayload: string, source: 'SCANNER' | 'CAMERA_SCAN') => {
+  // Add New Brand handler
+  const handleCreateBrand = () => {
+    const trimmed = newBrandName.trim();
+    if (!trimmed) return;
+
+    if (itemType === 'SOLAR_PANEL') {
+      if (!panelBrands.includes(trimmed)) {
+        const updated = [trimmed, ...panelBrands];
+        setPanelBrands(updated);
+        localStorage.setItem('sunvine_panel_brands', JSON.stringify(updated));
+      }
+    } else {
+      if (!inverterBrands.includes(trimmed)) {
+        const updated = [trimmed, ...inverterBrands];
+        setInverterBrands(updated);
+        localStorage.setItem('sunvine_inverter_brands', JSON.stringify(updated));
+      }
+    }
+
+    setBrand(trimmed);
+    setNewBrandName('');
+    setShowAddBrandModal(false);
+  };
+
+  // Add New Wattage handler
+  const handleCreateWattage = () => {
+    const trimmed = newWattValue.trim();
+    if (!trimmed) return;
+
+    if (itemType === 'SOLAR_PANEL') {
+      const formatted = trimmed.toUpperCase().endsWith('W') ? trimmed.toUpperCase() : `${trimmed}W`;
+      if (!panelWatts.includes(formatted)) {
+        const updated = [formatted, ...panelWatts];
+        setPanelWatts(updated);
+        localStorage.setItem('sunvine_panel_watts', JSON.stringify(updated));
+      }
+      setCapacity(formatted);
+    } else {
+      const formatted = trimmed.toUpperCase().endsWith('KW') ? trimmed.toUpperCase() : `${trimmed}kW`;
+      if (!inverterCapacities.includes(formatted)) {
+        const updated = [formatted, ...inverterCapacities];
+        setInverterCapacities(updated);
+        localStorage.setItem('sunvine_inverter_capacities', JSON.stringify(updated));
+      }
+      setCapacity(formatted);
+    }
+
+    setNewWattValue('');
+    setShowAddWattModal(false);
+  };
+
+  // Step 1: Scan Received -> Open Verification Card
+  const handleIncomingScan = (rawPayload: string, source: 'SCANNER' | 'CAMERA_SCAN') => {
     if (!rawPayload || !rawPayload.trim()) return;
 
-    // Split on newlines, commas, semicolons, tabs, etc.
-    const extractedSerials = splitPalletSerials(rawPayload);
-    if (extractedSerials.length === 0) {
+    markGunActive();
+
+    // Extract serial numbers (splits pallet QRs by newline, comma, tab, etc.)
+    const serials = splitPalletSerials(rawPayload);
+    if (serials.length === 0) {
       playFeedback(false);
-      setLastMessage({ text: 'No valid serial numbers detected in scan.', isError: true });
+      setLastMessage({ text: 'Invalid barcode or blank scan.', isError: true });
       return;
     }
 
-    const isPallet = extractedSerials.length > 1;
+    // Check duplicate in current local session & IndexedDB
+    const existing = scans.find(s => s.brandName === brand && serials.includes(s.normalizedSerial));
+    if (existing) {
+      playFeedback(false);
+      setLastMessage({
+        text: `⚠️ DUPLICATE REJECTED: Serial ${existing.normalizedSerial} is already scanned in this session!`,
+        isError: true
+      });
+      return;
+    }
+
+    // Open Verification Popup Card
+    setPendingVerification({
+      serials,
+      isPallet: serials.length > 1,
+      source
+    });
+  };
+
+  // Step 2: Operator Confirms "INSERT" on Verification Card
+  const confirmInsert = async () => {
+    if (!pendingVerification) return;
+
+    const { serials, isPallet, source } = pendingVerification;
     const palletBatchId = isPallet ? `PALLET-${Date.now().toString().slice(-6)}` : undefined;
 
-    let addedCount = 0;
-    let dupCount = 0;
     const newRecords: LocalScanRecord[] = [];
+    let added = 0;
 
-    // Check duplicates against current session
-    const seenInSession = new Set(scans.map(s => `${s.brandName}::${s.normalizedSerial}`));
-
-    for (const serial of extractedSerials) {
-      const key = `${brand}::${serial}`;
-      if (seenInSession.has(key)) {
-        dupCount++;
-        continue;
-      }
-      seenInSession.add(key);
-
-      const clientEventId = crypto.randomUUID();
+    for (const serial of serials) {
       const wattageVal = parseInt(capacity.replace(/\D/g, ''), 10) || 550;
-
       const record: LocalScanRecord = {
-        clientEventId,
+        clientEventId: crypto.randomUUID(),
         rawSerial: serial,
         normalizedSerial: serial,
         itemType,
@@ -194,7 +291,6 @@ export function App() {
         warehouseId: '00000000-0000-0000-0000-000000000001',
         warehouseName: warehouse,
         transactionType: mode,
-        partyId: undefined,
         partyName: party,
         referenceNo: referenceNo || undefined,
         timestamp: new Date().toISOString(),
@@ -205,39 +301,37 @@ export function App() {
       };
 
       newRecords.push(record);
-      addedCount++;
+      added++;
     }
 
-    if (newRecords.length > 0) {
-      // 1. Commit to IndexedDB first (Offline Guaranteed)
-      await localDb.scans.bulkAdd(newRecords);
-      setScans(prev => [...newRecords, ...prev]);
-      playFeedback(true);
+    // Commit to IndexedDB
+    await localDb.scans.bulkAdd(newRecords);
+    setScans(prev => [...newRecords, ...prev]);
+    playFeedback(true);
 
-      if (isPallet) {
-        setLastMessage({
-          text: `PALLET QR DETECTED: ${addedCount} serials split & saved into individual rows! (${dupCount} duplicates skipped)`,
-          isError: false,
-          count: addedCount
-        });
-      } else {
-        setLastMessage({
-          text: `SAVED: ${newRecords[0].normalizedSerial} (${brand} ${capacity} ${dcrType})`,
-          isError: false
-        });
-      }
+    setLastMessage({
+      text: isPallet
+        ? `✓ INSERTED ${added} PALLET SERIALS SUCCESSFULLY!`
+        : `✓ INSERTED: ${newRecords[0].normalizedSerial} (${brand} ${capacity})`,
+      isError: false
+    });
 
-      // 2. Background cloud sync if online
-      if (isOnline) {
-        syncScansToCloud(newRecords);
-      }
-    } else {
-      playFeedback(false);
-      setLastMessage({
-        text: `ALL ${dupCount} SERIAL(S) WERE DUPLICATES in current session!`,
-        isError: true
-      });
+    setPendingVerification(null);
+    setInputValue('');
+    inputRef.current?.focus();
+
+    // Trigger cloud sync if online
+    if (isOnline) {
+      syncScansToCloud(newRecords);
     }
+  };
+
+  // Step 3: Operator Chooses "RETRY / RESCAN"
+  const cancelAndRetry = () => {
+    setPendingVerification(null);
+    setInputValue('');
+    setLastMessage({ text: 'Scan discarded. Ready to rescan.', isError: false });
+    inputRef.current?.focus();
   };
 
   const syncScansToCloud = async (records: LocalScanRecord[]) => {
@@ -255,7 +349,6 @@ export function App() {
         dcrType: r.dcrType,
       }));
 
-      // Call API if server is up
       const res = await api.syncBatch({
         organizationId: '00000000-0000-0000-0000-000000000001',
         deviceId: 'MOBILE-DEVICE-SESSION',
@@ -265,7 +358,6 @@ export function App() {
         items,
       });
 
-      // Update sync statuses
       const updated = records.map(r => {
         const found = res.results.find(resItem => resItem.clientEventId === r.clientEventId);
         return {
@@ -296,61 +388,6 @@ export function App() {
     }
   };
 
-  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    try {
-      const rows = await parseExcelToScans(file);
-      if (!rows || rows.length === 0) {
-        alert('Uploaded Excel file has no rows.');
-        return;
-      }
-
-      let importedCount = 0;
-      const importedRecords: LocalScanRecord[] = [];
-
-      for (const r of rows) {
-        const serial = String(r['Serial Number'] || r['serial'] || r['Serial'] || '').trim();
-        if (!serial) continue;
-
-        const clean = normalizeSerial(serial);
-        const record: LocalScanRecord = {
-          clientEventId: crypto.randomUUID(),
-          rawSerial: clean,
-          normalizedSerial: clean,
-          itemType: (r['Item Type']?.toLowerCase().includes('inverter') ? 'INVERTER' : 'SOLAR_PANEL') as ItemType,
-          brandId: '00000000-0000-0000-0000-000000000001',
-          brandName: r['Brand'] || brand,
-          panelModelId: '00000000-0000-0000-0000-000000000001',
-          capacity: r['Capacity / Wattage'] || capacity,
-          wattageWp: 550,
-          dcrType: (r['DCR Category']?.toUpperCase() === 'NON-DCR' ? 'NON_DCR' : 'DCR') as DcrType,
-          warehouseId: '00000000-0000-0000-0000-000000000001',
-          warehouseName: r['Warehouse'] || warehouse,
-          transactionType: mode,
-          partyName: r['Party / Dealer'] || party,
-          referenceNo: r['Reference / Challan'] || referenceNo,
-          timestamp: new Date().toISOString(),
-          syncStatus: 'LOCAL_SAVED',
-          sourceChannel: 'EXCEL_ACTION',
-          retryCount: 0,
-        };
-
-        importedRecords.push(record);
-        importedCount++;
-      }
-
-      if (importedRecords.length > 0) {
-        await localDb.scans.bulkAdd(importedRecords);
-        setScans(prev => [...importedRecords, ...prev]);
-        alert(`Successfully imported ${importedCount} items from Excel into local stock!`);
-      }
-    } catch (err: any) {
-      alert(`Excel import failed: ${err.message}`);
-    }
-  };
-
   const copyMobileLink = () => {
     const url = 'http://10.164.38.32:3000';
     navigator.clipboard.writeText(url).then(() => {
@@ -362,7 +399,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-[#F8FAF9] flex flex-col max-w-lg mx-auto border-x border-gray-200">
       {/* Top Header */}
-      <header className="bg-white border-b border-gray-200 px-4 py-3 sticky top-0 z-20">
+      <header className="bg-white border-b border-gray-200 px-4 py-3 sticky top-0 z-20 shadow-2xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sun className="w-6 h-6 text-green-700" />
@@ -374,11 +411,11 @@ export function App() {
 
           <div className="flex items-center gap-2">
             {isOnline ? (
-              <span className="flex items-center gap-1 text-[11px] text-green-700 bg-green-50 px-2 py-0.5 rounded-full font-medium">
+              <span className="flex items-center gap-1 text-[11px] text-green-700 bg-green-50 px-2 py-0.5 rounded-full font-medium border border-green-200">
                 <Wifi className="w-3.5 h-3.5" /> Online
               </span>
             ) : (
-              <span className="flex items-center gap-1 text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full font-medium">
+              <span className="flex items-center gap-1 text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full font-medium border border-amber-200">
                 <WifiOff className="w-3.5 h-3.5" /> Offline Mode
               </span>
             )}
@@ -433,7 +470,7 @@ export function App() {
 
       {/* Pre-Scan Configuration Card */}
       <div className="bg-white p-3 border-b border-gray-200 space-y-2.5">
-        {/* Product Type Toggle: Solar Panel vs Inverter */}
+        {/* Product Type: Solar Panel vs Inverter */}
         <div>
           <label className="text-[11px] font-bold text-gray-500 uppercase block mb-1">Item Category</label>
           <div className="grid grid-cols-2 gap-2">
@@ -441,7 +478,7 @@ export function App() {
               onClick={() => handleItemTypeChange('SOLAR_PANEL')}
               className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
                 itemType === 'SOLAR_PANEL'
-                  ? 'bg-green-700 text-white border-green-700'
+                  ? 'bg-green-700 text-white border-green-700 shadow-xs'
                   : 'bg-gray-50 text-gray-700 border-gray-200'
               }`}
             >
@@ -451,7 +488,7 @@ export function App() {
               onClick={() => handleItemTypeChange('INVERTER')}
               className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
                 itemType === 'INVERTER'
-                  ? 'bg-green-700 text-white border-green-700'
+                  ? 'bg-green-700 text-white border-green-700 shadow-xs'
                   : 'bg-gray-50 text-gray-700 border-gray-200'
               }`}
             >
@@ -460,38 +497,55 @@ export function App() {
           </div>
         </div>
 
-        {/* Brand & Capacity Selection */}
+        {/* Brand with "+ Add Brand" button */}
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="text-[11px] font-semibold text-gray-500 uppercase">Brand</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[11px] font-semibold text-gray-500 uppercase">Brand</label>
+              <button
+                onClick={() => setShowAddBrandModal(true)}
+                className="text-[11px] text-green-700 font-bold hover:underline flex items-center gap-0.5"
+              >
+                <Plus className="w-3 h-3" /> New
+              </button>
+            </div>
             <select
               value={brand}
               onChange={e => setBrand(e.target.value)}
               className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
             >
-              {(itemType === 'SOLAR_PANEL' ? PANEL_BRANDS : INVERTER_BRANDS).map(b => (
+              {(itemType === 'SOLAR_PANEL' ? panelBrands : inverterBrands).map(b => (
                 <option key={b} value={b}>{b}</option>
               ))}
             </select>
           </div>
 
+          {/* Wattage / Capacity with "+ Add Wattage" button */}
           <div>
-            <label className="text-[11px] font-semibold text-gray-500 uppercase">
-              {itemType === 'SOLAR_PANEL' ? 'Wattage (Wp)' : 'Capacity (kW)'}
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[11px] font-semibold text-gray-500 uppercase">
+                {itemType === 'SOLAR_PANEL' ? 'Wattage' : 'Capacity'}
+              </label>
+              <button
+                onClick={() => setShowAddWattModal(true)}
+                className="text-[11px] text-green-700 font-bold hover:underline flex items-center gap-0.5"
+              >
+                <Plus className="w-3 h-3" /> New
+              </button>
+            </div>
             <select
               value={capacity}
               onChange={e => setCapacity(e.target.value)}
               className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
             >
-              {(itemType === 'SOLAR_PANEL' ? PANEL_WATTS : INVERTER_CAPACITIES).map(w => (
+              {(itemType === 'SOLAR_PANEL' ? panelWatts : inverterCapacities).map(w => (
                 <option key={w} value={w}>{w}</option>
               ))}
             </select>
           </div>
         </div>
 
-        {/* DCR vs Non-DCR Selector */}
+        {/* DCR vs Non-DCR */}
         <div>
           <label className="text-[11px] font-bold text-gray-500 uppercase block mb-1">
             DCR Category (Subsidy vs Non-Subsidy)
@@ -563,13 +617,17 @@ export function App() {
         </div>
       </div>
 
-      {/* Dual Scanner Controls: Bluetooth Gun + Camera Scanner */}
+      {/* Dual Scanner Controls */}
       <div className="p-3 bg-white border-b border-gray-200 space-y-2">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
-            <Barcode className="w-4 h-4 text-green-700" />
-            Scanner Gun Ready (Auto-focused)
-          </label>
+          {/* Scanner Gun Connection Status Indicator */}
+          <div className="flex items-center gap-1.5">
+            <span className={`w-2.5 h-2.5 rounded-full ${gunActive ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`} />
+            <span className="text-xs font-bold text-gray-800">
+              {gunActive ? 'Bluetooth Gun: Connected & Ready' : 'Bluetooth Gun: Ready'}
+            </span>
+          </div>
+
           <button
             onClick={() => {
               setSoftKeyboard(v => !v);
@@ -585,23 +643,31 @@ export function App() {
         {/* Barcode Gun Input (With Pallet QR Detection) */}
         <input
           ref={inputRef}
+          name="barcode_scanner_field"
+          id="barcode_scanner_field"
           type="text"
           value={inputValue}
-          onChange={e => setInputValue(e.target.value)}
+          onChange={e => {
+            setInputValue(e.target.value);
+            markGunActive();
+          }}
           onKeyDown={e => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              processScannedPayload(inputValue, 'SCANNER');
-              setInputValue('');
+              const val = inputValue.trim();
+              if (val.length >= 2) {
+                handleIncomingScan(val, 'SCANNER');
+              }
             }
           }}
           placeholder="Point Bluetooth Gun & Pull Trigger (Single or Pallet QR)..."
           className="w-full p-3 border-2 border-green-700 rounded-lg text-sm font-mono bg-[#FAFDFB] focus:outline-none focus:ring-2 focus:ring-green-600"
-          autoComplete="off"
+          autoComplete="new-password"
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck="false"
           inputMode={softKeyboard ? 'text' : 'none'}
+          data-lpignore="true"
         />
 
         {/* Live Camera Scanner Button */}
@@ -651,7 +717,12 @@ export function App() {
         <input
           type="file"
           ref={fileInputRef}
-          onChange={handleImportExcel}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const rows = await parseExcelToScans(file);
+            alert(`Parsed ${rows.length} rows from Excel.`);
+          }}
           accept=".xlsx,.xls,.csv"
           className="hidden"
         />
@@ -686,11 +757,7 @@ export function App() {
           scans.map((s, idx) => (
             <div
               key={s.clientEventId || idx}
-              className={`p-2.5 bg-white rounded-lg border text-xs flex items-center justify-between shadow-2xs ${
-                s.syncStatus === 'REJECTED'
-                  ? 'border-red-200 bg-red-50/40'
-                  : 'border-gray-200'
-              }`}
+              className="p-2.5 bg-white rounded-lg border border-gray-200 text-xs flex items-center justify-between shadow-2xs"
             >
               <div>
                 <div className="font-mono font-bold text-gray-900 text-sm flex items-center gap-1.5">
@@ -724,12 +791,173 @@ export function App() {
         )}
       </div>
 
+      {/* ========================================================= */}
+      {/* 1. SINGLE SCAN VERIFICATION CARD MODAL (INSERT vs RETRY)  */}
+      {/* ========================================================= */}
+      {pendingVerification && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-gray-200">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <span className="text-xs font-bold text-gray-500 uppercase flex items-center gap-1.5">
+                <Barcode className="w-4 h-4 text-green-700" />
+                {pendingVerification.isPallet ? 'Pallet QR Detected' : 'Scanned Serial Verification'}
+              </span>
+              <span className="text-[10px] bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded-full">
+                {pendingVerification.source === 'SCANNER' ? 'Bluetooth Gun' : 'Camera'}
+              </span>
+            </div>
+
+            {/* Scanned Serial Highlight */}
+            <div className="my-4 text-center">
+              {pendingVerification.isPallet ? (
+                <div>
+                  <div className="text-xs text-gray-500 mb-1">Total Pallet Serials Extracted:</div>
+                  <div className="text-2xl font-mono font-extrabold text-green-800">
+                    {pendingVerification.serials.length} Panels
+                  </div>
+                  <div className="mt-2 max-h-32 overflow-y-auto text-left bg-gray-50 p-2 rounded border font-mono text-[11px] space-y-1">
+                    {pendingVerification.serials.map((sn, i) => (
+                      <div key={i} className="truncate text-gray-700">
+                        {i + 1}. {sn}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div className="text-xs text-gray-500 mb-1">Verify Serial Number:</div>
+                  <div className="text-lg font-mono font-extrabold text-gray-900 bg-gray-50 py-2.5 px-3 rounded-lg border border-gray-200 break-all select-all">
+                    {pendingVerification.serials[0]}
+                  </div>
+                </div>
+              )}
+
+              {/* Attributes Summary Preview */}
+              <div className="mt-3 grid grid-cols-2 gap-2 text-left text-xs bg-[#FAFDFB] p-2.5 rounded-lg border border-gray-200">
+                <div>
+                  <span className="text-gray-400 block text-[10px]">BRAND & RATING</span>
+                  <strong className="text-gray-800">{brand} ({capacity})</strong>
+                </div>
+                <div>
+                  <span className="text-gray-400 block text-[10px]">DCR CATEGORY</span>
+                  <strong className={dcrType === 'DCR' ? 'text-emerald-700' : 'text-blue-700'}>
+                    {dcrType === 'DCR' ? '✓ DCR Approved' : 'Non-DCR'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-gray-400 block text-[10px]">WAREHOUSE</span>
+                  <span className="text-gray-700 text-[11px] truncate block">{warehouse}</span>
+                </div>
+                <div>
+                  <span className="text-gray-400 block text-[10px]">TRANSACTION</span>
+                  <span className="text-gray-700 text-[11px] font-bold">{mode}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Action Buttons: INSERT vs RETRY */}
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                onClick={cancelAndRetry}
+                className="py-2.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
+              >
+                <RotateCcw className="w-4 h-4 text-red-500" />
+                ✕ Retry / Rescan
+              </button>
+
+              <button
+                onClick={confirmInsert}
+                className="py-2.5 px-3 bg-green-700 hover:bg-green-800 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                ✓ Insert / Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* 2. ADD NEW BRAND MODAL                                    */}
+      {/* ========================================================= */}
+      {showAddBrandModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xs w-full p-4 shadow-xl border">
+            <h3 className="font-bold text-sm text-gray-900 mb-2">Create New Brand</h3>
+            <p className="text-xs text-gray-500 mb-3">
+              Enter brand name for {itemType === 'SOLAR_PANEL' ? 'Solar Panels' : 'Inverters'}.
+            </p>
+            <input
+              type="text"
+              placeholder="e.g. Tata Power Solar, Loom Solar"
+              value={newBrandName}
+              onChange={e => setNewBrandName(e.target.value)}
+              className="w-full p-2 border rounded-lg text-xs font-medium mb-3 focus:ring-2 focus:ring-green-600 outline-none"
+              autoFocus
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowAddBrandModal(false)}
+                className="py-1.5 px-3 text-xs text-gray-600 bg-gray-100 rounded-lg font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCreateBrand}
+                className="py-1.5 px-4 text-xs text-white bg-green-700 rounded-lg font-bold hover:bg-green-800"
+              >
+                Add Brand
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* 3. ADD NEW WATTAGE / CAPACITY MODAL                       */}
+      {/* ========================================================= */}
+      {showAddWattModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xs w-full p-4 shadow-xl border">
+            <h3 className="font-bold text-sm text-gray-900 mb-2">
+              Create New {itemType === 'SOLAR_PANEL' ? 'Wattage' : 'Capacity'}
+            </h3>
+            <p className="text-xs text-gray-500 mb-3">
+              Enter {itemType === 'SOLAR_PANEL' ? 'watts (e.g. 585W, 620W)' : 'kW (e.g. 12kW, 60kW)'}.
+            </p>
+            <input
+              type="text"
+              placeholder={itemType === 'SOLAR_PANEL' ? 'e.g. 585W' : 'e.g. 12kW'}
+              value={newWattValue}
+              onChange={e => setNewWattValue(e.target.value)}
+              className="w-full p-2 border rounded-lg text-xs font-medium mb-3 focus:ring-2 focus:ring-green-600 outline-none"
+              autoFocus
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowAddWattModal(false)}
+                className="py-1.5 px-3 text-xs text-gray-600 bg-gray-100 rounded-lg font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCreateWattage}
+                className="py-1.5 px-4 text-xs text-white bg-green-700 rounded-lg font-bold hover:bg-green-800"
+              >
+                Add Value
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Camera Scanner Modal Component */}
       <CameraScannerModal
         isOpen={isCameraOpen}
         onClose={() => setIsCameraOpen(false)}
         onScan={(text) => {
-          processScannedPayload(text, 'CAMERA_SCAN');
+          setIsCameraOpen(false);
+          handleIncomingScan(text, 'CAMERA_SCAN');
         }}
       />
     </div>
