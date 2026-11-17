@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import { SyncStatus, ItemType, DcrType, SourceChannel } from '@sunvine/shared';
+import { SyncStatus, ItemType, DcrType, SourceChannel } from './shared';
 
 export interface LocalScanRecord {
   clientEventId: string;

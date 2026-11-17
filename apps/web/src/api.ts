@@ -5,7 +5,7 @@ import {
   Party,
   ScanEventBatchRequest,
   ScanBatchResponse,
-} from '@sunvine/shared';
+} from './shared';
 
 const API_BASE = '/api/v1';
 

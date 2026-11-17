@@ -38,7 +38,7 @@ import {
   ItemType,
   DcrType,
   SyncStatus
-} from '@sunvine/shared';
+} from './shared';
 
 // Initial master lists
 const DEFAULT_PANEL_BRANDS = ['Sunvine Solar', 'Waaree', 'Goldi Solar', 'Adani Solar', 'Vikram Solar', 'Rayzon Solar'];
