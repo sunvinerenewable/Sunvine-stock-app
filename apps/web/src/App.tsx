@@ -23,7 +23,10 @@ import {
   BluetoothSearching,
   CheckCircle,
   X,
-  Truck
+  Truck,
+  QrCode,
+  ShieldAlert,
+  Unplug
 } from 'lucide-react';
 import { api } from './api';
 import { localDb, LocalScanRecord } from './db';
@@ -80,7 +83,7 @@ function playFeedback(success: boolean) {
 }
 
 export function App() {
-  // Dynamic Brands & Wattages & Warehouses (persisted in localStorage)
+  // Dynamic Brands & Wattages & Warehouses
   const [panelBrands, setPanelBrands] = useState<string[]>(() => {
     const saved = localStorage.getItem('sunvine_panel_brands');
     return saved ? JSON.parse(saved) : DEFAULT_PANEL_BRANDS;
@@ -109,8 +112,6 @@ export function App() {
   const [dcrType, setDcrType] = useState<DcrType>('DCR');
   const [warehouse, setWarehouse] = useState(warehouses[0] || 'Surat Central Warehouse');
   const [mode, setMode] = useState<'INWARD' | 'OUTWARD' | 'RETURN'>('INWARD');
-
-  // Supplier / Party: Manually typed text input (no restrictive dropdown)
   const [supplierOrParty, setSupplierOrParty] = useState('');
   const [referenceNo, setReferenceNo] = useState('');
 
@@ -123,20 +124,34 @@ export function App() {
   const [lastMessage, setLastMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Bluetooth Gun Details & Name
-  const [gunDevice, setGunDevice] = useState<{ name: string; id: string; connected: boolean }>(() => {
-    const saved = localStorage.getItem('sunvine_gun_device');
-    return saved ? JSON.parse(saved) : { name: 'Bluetooth Scanner Gun (HID)', id: 'Ready (Pair in Android/PC BT Settings)', connected: false };
+  // Bluetooth Gun State (Dual Connect: Bluetooth Search or Pairing QR Scan)
+  const [gunConnected, setGunConnected] = useState<boolean>(() => {
+    const saved = localStorage.getItem('sunvine_gun_connected');
+    return saved === 'true';
+  });
+  const [gunDeviceName, setGunDeviceName] = useState<string>(() => {
+    return localStorage.getItem('sunvine_gun_name') || 'Bluetooth Scanner Gun';
+  });
+  const [gunDeviceId, setGunDeviceId] = useState<string>(() => {
+    return localStorage.getItem('sunvine_gun_id') || 'BT-HID-DEVICE';
   });
 
-  // Scan Verification Popup State (Single Scan & Pallet QR)
-  const [pendingVerification, setPendingVerification] = useState<{
-    serials: string[];
-    isPallet: boolean;
+  // Scan Verification State
+  const [pendingSingleVerification, setPendingSingleVerification] = useState<{
+    serial: string;
     source: 'SCANNER' | 'CAMERA_SCAN';
   } | null>(null);
 
-  // Modals for Adding Brand, Wattage, Warehouse
+  // Pallet Staging State (With Conflict Resolution)
+  const [pendingPalletVerification, setPendingPalletVerification] = useState<{
+    palletId: string;
+    validSerials: string[];
+    duplicateSerials: string[];
+    selectedSerials: Set<string>;
+    source: 'SCANNER' | 'CAMERA_SCAN';
+  } | null>(null);
+
+  // Modals
   const [showAddBrandModal, setShowAddBrandModal] = useState(false);
   const [newBrandName, setNewBrandName] = useState('');
   const [showAddWattModal, setShowAddWattModal] = useState(false);
@@ -144,14 +159,17 @@ export function App() {
   const [showAddWarehouseModal, setShowAddWarehouseModal] = useState(false);
   const [newWarehouseName, setNewWarehouseName] = useState('');
   const [showBluetoothModal, setShowBluetoothModal] = useState(false);
+  const [pairingScanInput, setPairingScanInput] = useState('');
 
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Initial focus on mount
+  // Focus scanner input if gun is connected
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (gunConnected) {
+      inputRef.current?.focus();
+    }
+  }, [gunConnected]);
 
   // Load history from IndexedDB on startup
   useEffect(() => {
@@ -172,7 +190,6 @@ export function App() {
     };
   }, []);
 
-  // Handle Item Category Switch
   const handleItemTypeChange = (type: ItemType) => {
     setItemType(type);
     if (type === 'SOLAR_PANEL') {
@@ -184,39 +201,27 @@ export function App() {
     }
   };
 
-  // Dropdown change handlers with "+ Add New" inside dropdown
   const handleBrandSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
-    if (val === '__ADD_NEW__') {
-      setShowAddBrandModal(true);
-    } else {
-      setBrand(val);
-    }
+    if (val === '__ADD_NEW__') setShowAddBrandModal(true);
+    else setBrand(val);
   };
 
   const handleWattageSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
-    if (val === '__ADD_NEW__') {
-      setShowAddWattModal(true);
-    } else {
-      setCapacity(val);
-    }
+    if (val === '__ADD_NEW__') setShowAddWattModal(true);
+    else setCapacity(val);
   };
 
   const handleWarehouseSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
-    if (val === '__ADD_NEW__') {
-      setShowAddWarehouseModal(true);
-    } else {
-      setWarehouse(val);
-    }
+    if (val === '__ADD_NEW__') setShowAddWarehouseModal(true);
+    else setWarehouse(val);
   };
 
-  // Create Brand
   const handleCreateBrand = () => {
     const trimmed = newBrandName.trim();
     if (!trimmed) return;
-
     if (itemType === 'SOLAR_PANEL') {
       if (!panelBrands.includes(trimmed)) {
         const updated = [...panelBrands, trimmed];
@@ -230,17 +235,14 @@ export function App() {
         localStorage.setItem('sunvine_inverter_brands', JSON.stringify(updated));
       }
     }
-
     setBrand(trimmed);
     setNewBrandName('');
     setShowAddBrandModal(false);
   };
 
-  // Create Wattage
   const handleCreateWattage = () => {
     const trimmed = newWattValue.trim();
     if (!trimmed) return;
-
     if (itemType === 'SOLAR_PANEL') {
       const formatted = trimmed.toUpperCase().endsWith('W') ? trimmed.toUpperCase() : `${trimmed}W`;
       if (!panelWatts.includes(formatted)) {
@@ -258,16 +260,13 @@ export function App() {
       }
       setCapacity(formatted);
     }
-
     setNewWattValue('');
     setShowAddWattModal(false);
   };
 
-  // Create Warehouse
   const handleCreateWarehouse = () => {
     const trimmed = newWarehouseName.trim();
     if (!trimmed) return;
-
     if (!warehouses.includes(trimmed)) {
       const updated = [...warehouses, trimmed];
       setWarehouses(updated);
@@ -278,41 +277,82 @@ export function App() {
     setShowAddWarehouseModal(false);
   };
 
-  // Connect Web Bluetooth Device (Shows real Gun Name & ID)
-  const connectBluetoothGun = async () => {
+  // Method A: Connect Gun via Web Bluetooth
+  const connectBluetoothGunViaBT = async () => {
     try {
       if (!(navigator as any).bluetooth) {
-        alert('Web Bluetooth is supported on Android Chrome and Desktop Chrome. If paired via Android Settings, gun types directly as HID keyboard.');
+        alert('Web Bluetooth is supported on Android Chrome. Please ensure Bluetooth is enabled.');
         return;
       }
       const device = await (navigator as any).bluetooth.requestDevice({
         acceptAllDevices: true,
       });
 
-      const gunInfo = {
-        name: device.name || 'Bluetooth Barcode Scanner',
-        id: device.id ? `ID: ${device.id.slice(0, 10)}...` : 'Paired via Bluetooth',
-        connected: true,
-      };
+      const name = device.name || 'Bluetooth Barcode Gun';
+      const id = device.id ? `ID: ${device.id.slice(0, 8)}` : 'Paired Device';
 
-      setGunDevice(gunInfo);
-      localStorage.setItem('sunvine_gun_device', JSON.stringify(gunInfo));
+      setGunConnected(true);
+      setGunDeviceName(name);
+      setGunDeviceId(id);
+      localStorage.setItem('sunvine_gun_connected', 'true');
+      localStorage.setItem('sunvine_gun_name', name);
+      localStorage.setItem('sunvine_gun_id', id);
       setShowBluetoothModal(false);
+      setLastMessage({ text: `✓ Gun Connected: ${name}`, isError: false });
     } catch (err: any) {
       if (err.name !== 'NotFoundError') {
-        console.warn('Bluetooth connection dismissed or failed', err);
+        console.warn('Bluetooth pairing failed', err);
       }
     }
   };
 
-  // Step 1: Scan Received -> Open Verification Card
+  // Method B: Connect Gun by Scanning Pairing Barcode / Test Trigger
+  const handleGunPairingScan = (scannedCode: string) => {
+    const clean = scannedCode.trim();
+    if (!clean) return;
+
+    const name = `Bluetooth Gun (${clean.slice(0, 12)})`;
+    const id = `SCAN-PAIR-${Date.now().toString().slice(-4)}`;
+
+    setGunConnected(true);
+    setGunDeviceName(name);
+    setGunDeviceId(id);
+    localStorage.setItem('sunvine_gun_connected', 'true');
+    localStorage.setItem('sunvine_gun_name', name);
+    localStorage.setItem('sunvine_gun_id', id);
+    setShowBluetoothModal(false);
+    playFeedback(true);
+    setLastMessage({ text: `✓ Gun Paired & Connected via QR Scan: ${name}`, isError: false });
+  };
+
+  const disconnectGun = () => {
+    setGunConnected(false);
+    localStorage.setItem('sunvine_gun_connected', 'false');
+    setLastMessage({ text: 'Bluetooth Gun disconnected. Camera Scanner is now default.', isError: false });
+  };
+
+  // Main Scan Trigger (Smart Default: If Gun connected -> use Gun; If Gun NOT connected -> open Camera)
+  const handleMainScanClick = () => {
+    if (gunConnected) {
+      // Gun is primary: focus input and prompt operator to pull gun trigger
+      inputRef.current?.focus();
+      setLastMessage({ text: '🔫 Gun is active: Point Bluetooth gun at barcode and pull trigger.', isError: false });
+    } else {
+      // Gun not connected: open mobile camera scanner by default!
+      setIsCameraOpen(true);
+    }
+  };
+
+  // Process Incoming Payload (from Gun or Camera)
   const handleIncomingScan = (rawPayload: string, source: 'SCANNER' | 'CAMERA_SCAN') => {
     if (!rawPayload || !rawPayload.trim()) return;
 
-    // Mark gun as connected and receiving data
-    setGunDevice(prev => ({ ...prev, connected: true }));
+    // Auto-mark gun as connected if keystroke stream came from gun
+    if (source === 'SCANNER' && !gunConnected) {
+      setGunConnected(true);
+      localStorage.setItem('sunvine_gun_connected', 'true');
+    }
 
-    // Extract serial numbers (splits pallet QRs by newline, comma, tab, etc.)
     const serials = splitPalletSerials(rawPayload);
     if (serials.length === 0) {
       playFeedback(false);
@@ -320,37 +360,106 @@ export function App() {
       return;
     }
 
-    // Check duplicate against current local session & IndexedDB
-    const existing = scans.find(s => s.brandName === brand && serials.includes(s.normalizedSerial));
-    if (existing) {
-      playFeedback(false);
-      setLastMessage({
-        text: `⚠️ DUPLICATE REJECTED: Serial "${existing.normalizedSerial}" is already scanned!`,
-        isError: true
+    // CASE 1: Single Serial Scan
+    if (serials.length === 1) {
+      const singleSerial = serials[0];
+      // Check duplicate
+      const isDup = scans.some(s => s.brandName === brand && s.normalizedSerial === singleSerial);
+      if (isDup) {
+        playFeedback(false);
+        setLastMessage({ text: `⚠️ DUPLICATE REJECTED: Serial ${singleSerial} already scanned!`, isError: true });
+        return;
+      }
+
+      // Show Single Verification Card
+      setPendingSingleVerification({
+        serial: singleSerial,
+        source
       });
       return;
     }
 
-    // Open Verification Popup Card
-    setPendingVerification({
-      serials,
-      isPallet: serials.length > 1,
+    // CASE 2: Multi-Serial Pallet QR Scan (Contains 2 or 30+ panels)
+    // Extract or auto-generate Pallet ID
+    let extractedPalletId = `PL-${Date.now().toString().slice(-6)}`;
+    const palletHeaderMatch = rawPayload.match(/PALLET[_A-Z0-9]*:\s*([A-Za-z0-9\-_]+)/i);
+    if (palletHeaderMatch && palletHeaderMatch[1]) {
+      extractedPalletId = palletHeaderMatch[1].trim();
+    }
+
+    // Check duplicates among existing stock
+    const valid: string[] = [];
+    const duplicates: string[] = [];
+    const seenSet = new Set(scans.filter(s => s.brandName === brand).map(s => s.normalizedSerial));
+
+    for (const sn of serials) {
+      if (seenSet.has(sn)) {
+        duplicates.push(sn);
+      } else {
+        valid.push(sn);
+      }
+    }
+
+    // Open Pallet Staging Card with Conflict Resolution options
+    setPendingPalletVerification({
+      palletId: extractedPalletId,
+      validSerials: valid,
+      duplicateSerials: duplicates,
+      selectedSerials: new Set(valid), // by default pre-select all valid
       source
     });
   };
 
-  // Step 2: Operator Confirms "INSERT" on Verification Card
-  const confirmInsert = async () => {
-    if (!pendingVerification) return;
+  // Confirm Single Scan Insert
+  const confirmSingleInsert = async () => {
+    if (!pendingSingleVerification) return;
 
-    const { serials, isPallet, source } = pendingVerification;
-    const palletBatchId = isPallet ? `PALLET-${Date.now().toString().slice(-6)}` : undefined;
+    const { serial, source } = pendingSingleVerification;
+    const wattageVal = parseInt(capacity.replace(/\D/g, ''), 10) || 550;
 
+    const record: LocalScanRecord = {
+      clientEventId: crypto.randomUUID(),
+      rawSerial: serial,
+      normalizedSerial: serial,
+      itemType,
+      brandId: '00000000-0000-0000-0000-000000000001',
+      brandName: brand,
+      panelModelId: '00000000-0000-0000-0000-000000000001',
+      capacity,
+      wattageWp: wattageVal,
+      dcrType,
+      warehouseId: '00000000-0000-0000-0000-000000000001',
+      warehouseName: warehouse,
+      transactionType: mode,
+      partyName: supplierOrParty || '-',
+      referenceNo: referenceNo || undefined,
+      timestamp: new Date().toISOString(),
+      syncStatus: 'LOCAL_SAVED',
+      sourceChannel: source,
+      retryCount: 0,
+    };
+
+    await localDb.scans.add(record);
+    setScans(prev => [record, ...prev]);
+    playFeedback(true);
+
+    setLastMessage({ text: `✓ INSERTED: ${serial} (${brand} ${capacity})`, isError: false });
+    setPendingSingleVerification(null);
+    setInputValue('');
+    if (gunConnected) inputRef.current?.focus();
+
+    if (isOnline) syncScansToCloud([record]);
+  };
+
+  // Confirm Pallet Insert (Smart Partial Conflict Resolution)
+  const confirmPalletInsert = async (serialsToInsert: string[], isQuarantine = false) => {
+    if (!pendingPalletVerification) return;
+
+    const { palletId, source } = pendingPalletVerification;
+    const wattageVal = parseInt(capacity.replace(/\D/g, ''), 10) || 550;
     const newRecords: LocalScanRecord[] = [];
-    let added = 0;
 
-    for (const serial of serials) {
-      const wattageVal = parseInt(capacity.replace(/\D/g, ''), 10) || 550;
+    for (const serial of serialsToInsert) {
       const record: LocalScanRecord = {
         clientEventId: crypto.randomUUID(),
         rawSerial: serial,
@@ -364,48 +473,35 @@ export function App() {
         dcrType,
         warehouseId: '00000000-0000-0000-0000-000000000001',
         warehouseName: warehouse,
-        transactionType: mode,
+        transactionType: isQuarantine ? 'RETURN' : mode,
         partyName: supplierOrParty || '-',
         referenceNo: referenceNo || undefined,
         timestamp: new Date().toISOString(),
         syncStatus: 'LOCAL_SAVED',
         sourceChannel: source,
-        palletBatchId,
+        palletBatchId: palletId,
         retryCount: 0,
       };
-
       newRecords.push(record);
-      added++;
     }
 
-    // Commit to IndexedDB
-    await localDb.scans.bulkAdd(newRecords);
-    setScans(prev => [...newRecords, ...prev]);
-    playFeedback(true);
+    if (newRecords.length > 0) {
+      await localDb.scans.bulkAdd(newRecords);
+      setScans(prev => [...newRecords, ...prev]);
+      playFeedback(true);
 
-    setLastMessage({
-      text: isPallet
-        ? `✓ INSERTED ${added} PALLET SERIALS INTO INDIVIDUAL ROWS!`
-        : `✓ INSERTED: ${newRecords[0].normalizedSerial} (${brand} ${capacity})`,
-      isError: false
-    });
-
-    setPendingVerification(null);
-    setInputValue('');
-    inputRef.current?.focus();
-
-    // Trigger cloud sync if online
-    if (isOnline) {
-      syncScansToCloud(newRecords);
+      const skippedCount = pendingPalletVerification.duplicateSerials.length;
+      setLastMessage({
+        text: `✓ INSERTED ${newRecords.length} PANELS UNDER PALLET "${palletId}"!` + (skippedCount > 0 ? ` (${skippedCount} duplicates skipped safely)` : ''),
+        isError: false
+      });
     }
-  };
 
-  // Step 3: Operator Chooses "RETRY / RESCAN"
-  const cancelAndRetry = () => {
-    setPendingVerification(null);
+    setPendingPalletVerification(null);
     setInputValue('');
-    setLastMessage({ text: 'Scan cancelled. Ready for rescan.', isError: false });
-    inputRef.current?.focus();
+    if (gunConnected) inputRef.current?.focus();
+
+    if (isOnline && newRecords.length > 0) syncScansToCloud(newRecords);
   };
 
   const syncScansToCloud = async (records: LocalScanRecord[]) => {
@@ -451,7 +547,7 @@ export function App() {
         })
       );
     } catch (e) {
-      console.warn('Sync delayed, saved locally in IndexedDB', e);
+      console.warn('Sync saved in IndexedDB', e);
     }
   };
 
@@ -470,16 +566,20 @@ export function App() {
     });
   };
 
+  // Stock Summary calculations
+  const totalStockCount = scans.length;
+  const availableStockCount = scans.filter(s => s.syncStatus === 'LOCAL_SAVED' || s.syncStatus === 'CLOUD_CONFIRMED').length;
+
   return (
     <div className="min-h-screen bg-[#F8FAF9] flex flex-col max-w-lg mx-auto border-x border-gray-200">
-      {/* Top Header */}
+      {/* Top Header Bar */}
       <header className="bg-white border-b border-gray-200 px-4 py-3 sticky top-0 z-20 shadow-2xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sun className="w-6 h-6 text-green-700" />
             <div>
               <h1 className="font-bold text-sm text-gray-900 leading-tight">Sunvine Renewable Energy</h1>
-              <p className="text-[11px] text-gray-500 font-medium">Scanner Bridge • Mobile & PC Ready</p>
+              <p className="text-[11px] text-gray-500 font-medium">Scanner Bridge • Stock Manager</p>
             </div>
           </div>
 
@@ -490,7 +590,7 @@ export function App() {
               </span>
             ) : (
               <span className="flex items-center gap-1 text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full font-medium border border-amber-200">
-                <WifiOff className="w-3.5 h-3.5" /> Offline Mode
+                <WifiOff className="w-3.5 h-3.5" /> Offline
               </span>
             )}
           </div>
@@ -499,7 +599,7 @@ export function App() {
         {/* Hotspot Direct Link Banner */}
         <div className="mt-2 py-1.5 px-2.5 bg-green-50 border border-green-200 rounded-lg flex items-center justify-between text-xs">
           <div className="truncate mr-2">
-            <span className="text-gray-600">Phone Hotspot Link: </span>
+            <span className="text-gray-600">Hotspot URL: </span>
             <strong className="text-green-800 font-mono">http://10.164.38.32:3000</strong>
           </div>
           <button
@@ -571,7 +671,7 @@ export function App() {
           </div>
         </div>
 
-        {/* Brand & Capacity Selection (Clean Dropdown, "+ Add New" inside dropdown to prevent accidental clicks) */}
+        {/* Brand & Capacity Selection (Clean Dropdown, "+ Add New" inside dropdown to eliminate accidental touch) */}
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="text-[11px] font-semibold text-gray-500 uppercase block mb-1">Brand</label>
@@ -655,11 +755,11 @@ export function App() {
         <div>
           <label className="text-[11px] font-semibold text-gray-500 uppercase block mb-1 flex items-center gap-1">
             <Truck className="w-3.5 h-3.5 text-gray-600" />
-            {mode === 'OUTWARD' ? 'Customer / Dealer Name (Type Manually)' : 'Supplier / Source (Type Manually)'}
+            {mode === 'OUTWARD' ? 'Customer / Dealer (Type Manually)' : 'Supplier / Source (Type Manually)'}
           </label>
           <input
             type="text"
-            placeholder={mode === 'OUTWARD' ? 'Type Customer or Dealer Name...' : 'Type Supplier Name (e.g. Sunvine Module Factory)...'}
+            placeholder={mode === 'OUTWARD' ? 'Type Customer or Dealer Name...' : 'Type Supplier Name (e.g. Sunvine Factory, Waaree Ltd)...'}
             value={supplierOrParty}
             onChange={e => setSupplierOrParty(e.target.value)}
             className="w-full text-xs p-2 border rounded-lg font-medium bg-white"
@@ -678,85 +778,107 @@ export function App() {
         </div>
       </div>
 
-      {/* Dual Scanner Controls & Detailed Bluetooth Gun Status */}
+      {/* Bluetooth Gun Live Details & Scanner Controls */}
       <div className="p-3 bg-white border-b border-gray-200 space-y-2.5">
-        {/* Bluetooth Gun Live Details Card */}
+        {/* Bluetooth Gun Card */}
         <div className="p-2.5 bg-gray-50 rounded-xl border border-gray-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className={`p-1.5 rounded-full ${gunDevice.connected ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-500'}`}>
+            <div className={`p-1.5 rounded-full ${gunConnected ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-500'}`}>
               <Bluetooth className="w-4 h-4" />
             </div>
             <div>
               <div className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
-                {gunDevice.name}
-                <span className={`w-2 h-2 rounded-full ${gunDevice.connected ? 'bg-green-500 animate-pulse' : 'bg-amber-400'}`} />
+                {gunConnected ? gunDeviceName : 'Bluetooth Gun: Not Connected'}
+                <span className={`w-2 h-2 rounded-full ${gunConnected ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`} />
               </div>
               <div className="text-[10px] text-gray-500 font-mono">
-                {gunDevice.id}
+                {gunConnected ? gunDeviceId : 'Using Mobile Camera by default'}
               </div>
             </div>
           </div>
 
-          <button
-            onClick={() => setShowBluetoothModal(true)}
-            className="text-[11px] bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 px-2.5 py-1 rounded-lg font-semibold shadow-2xs"
-          >
-            Pair Gun
-          </button>
+          <div className="flex items-center gap-1.5">
+            {gunConnected ? (
+              <button
+                onClick={disconnectGun}
+                className="text-[11px] bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1"
+              >
+                <Unplug className="w-3 h-3" /> Disconnect
+              </button>
+            ) : (
+              <button
+                onClick={() => setShowBluetoothModal(true)}
+                className="text-[11px] bg-green-700 hover:bg-green-800 text-white px-2.5 py-1 rounded-lg font-semibold shadow-2xs flex items-center gap-1"
+              >
+                <Bluetooth className="w-3 h-3" /> Connect Gun
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
-            <Barcode className="w-4 h-4 text-green-700" />
-            Active Scan Input (Point Gun & Pull Trigger)
-          </label>
-          <button
-            onClick={() => {
-              setSoftKeyboard(v => !v);
-              inputRef.current?.focus();
-            }}
-            className="text-[11px] text-gray-600 bg-gray-100 hover:bg-gray-200 px-2 py-0.5 rounded flex items-center gap-1"
-          >
-            <Keyboard className="w-3.5 h-3.5" />
-            {softKeyboard ? 'Hide Soft Keyboard' : 'Manual Keyboard'}
-          </button>
-        </div>
+        {/* Primary Scan Action Button (Smart Priority) */}
+        {gunConnected ? (
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-green-800 flex items-center gap-1.5">
+                <Barcode className="w-4 h-4 text-green-700" />
+                Bluetooth Gun Active (Pull Trigger to Scan)
+              </label>
+              <button
+                onClick={() => {
+                  setSoftKeyboard(v => !v);
+                  inputRef.current?.focus();
+                }}
+                className="text-[11px] text-gray-600 bg-gray-100 hover:bg-gray-200 px-2 py-0.5 rounded flex items-center gap-1"
+              >
+                <Keyboard className="w-3.5 h-3.5" />
+                {softKeyboard ? 'Hide Soft Keyboard' : 'Manual Keyboard'}
+              </button>
+            </div>
 
-        {/* Barcode Gun Input (With Pallet QR Detection) */}
-        <input
-          ref={inputRef}
-          name="barcode_scanner_field"
-          id="barcode_scanner_field"
-          type="text"
-          value={inputValue}
-          onChange={e => setInputValue(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              const val = inputValue.trim();
-              if (val.length >= 2) {
-                handleIncomingScan(val, 'SCANNER');
-              }
-            }
-          }}
-          placeholder="Pull Bluetooth Gun trigger or scan pallet QR..."
-          className="w-full p-3 border-2 border-green-700 rounded-lg text-sm font-mono bg-[#FAFDFB] focus:outline-none focus:ring-2 focus:ring-green-600"
-          autoComplete="new-password"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck="false"
-          inputMode={softKeyboard ? 'text' : 'none'}
-          data-lpignore="true"
-        />
+            <input
+              ref={inputRef}
+              name="barcode_scanner_field"
+              id="barcode_scanner_field"
+              type="text"
+              value={inputValue}
+              onChange={e => setInputValue(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const val = inputValue.trim();
+                  if (val.length >= 2) {
+                    handleIncomingScan(val, 'SCANNER');
+                  }
+                }
+              }}
+              placeholder="Point Bluetooth Gun & Pull Trigger (Single or Pallet QR)..."
+              className="w-full p-3 border-2 border-green-700 rounded-lg text-sm font-mono bg-[#FAFDFB] focus:outline-none focus:ring-2 focus:ring-green-600"
+              autoComplete="new-password"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck="false"
+              inputMode={softKeyboard ? 'text' : 'none'}
+              data-lpignore="true"
+            />
+          </div>
+        ) : (
+          <div>
+            {/* If gun NOT connected -> Big Camera Button by default! */}
+            <button
+              onClick={() => setIsCameraOpen(true)}
+              className="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-extrabold rounded-xl flex items-center justify-center gap-2 shadow-md transition"
+            >
+              <Camera className="w-5 h-5" />
+              Scan with Mobile Camera (QR / Barcode / Pallet)
+            </button>
 
-        {/* Live Camera Scanner Button */}
-        <button
-          onClick={() => setIsCameraOpen(true)}
-          className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-2 shadow-sm transition"
-        >
-          <Camera className="w-4 h-4" />
-          Scan with Mobile Camera (QR / Barcode / Pallet)
-        </button>
+            {/* Optional manual fallback field */}
+            <div className="mt-2 text-center">
+              <span className="text-[11px] text-gray-400">or connect Bluetooth Gun above to scan with hardware gun</span>
+            </div>
+          </div>
+        )}
 
         {/* Status Alert Banner */}
         {lastMessage && (
@@ -783,7 +905,7 @@ export function App() {
           onClick={() => exportScansToExcel(scans)}
           className="flex-1 py-2 px-3 bg-green-700 hover:bg-green-800 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
         >
-          <Download className="w-4 h-4" /> Export to Excel (.xlsx)
+          <Download className="w-4 h-4" /> Export Master Excel (.xlsx)
         </button>
 
         <button
@@ -830,7 +952,7 @@ export function App() {
           <div className="text-center py-12 text-gray-400 text-xs">
             <Layers className="w-8 h-8 mx-auto mb-2 text-gray-300" />
             No panels or inverters recorded yet.<br />
-            Scan with your Bluetooth gun or tap "Scan with Mobile Camera".
+            {gunConnected ? 'Pull your Bluetooth Gun trigger to start scanning.' : 'Tap "Scan with Mobile Camera" to begin.'}
           </div>
         ) : (
           scans.map((s, idx) => (
@@ -843,7 +965,7 @@ export function App() {
                   {s.normalizedSerial}
                   {s.palletBatchId && (
                     <span className="text-[9px] bg-purple-100 text-purple-800 font-sans px-1.5 py-0.2 rounded font-bold">
-                      PALLET
+                      {s.palletBatchId}
                     </span>
                   )}
                 </div>
@@ -870,48 +992,28 @@ export function App() {
         )}
       </div>
 
-      {/* ========================================================= */}
-      {/* 1. SINGLE SCAN VERIFICATION CARD MODAL (INSERT vs RETRY)  */}
-      {/* ========================================================= */}
-      {pendingVerification && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+      {/* ========================================================================= */}
+      {/* 1. SINGLE SCAN VERIFICATION CARD MODAL (INSERT vs RETRY)                  */}
+      {/* ========================================================================= */}
+      {pendingSingleVerification && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-gray-200">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <span className="text-xs font-bold text-gray-500 uppercase flex items-center gap-1.5">
                 <Barcode className="w-4 h-4 text-green-700" />
-                {pendingVerification.isPallet ? 'Pallet QR Detected' : 'Scanned Serial Verification'}
+                Verify Scanned Serial
               </span>
               <span className="text-[10px] bg-green-100 text-green-800 font-bold px-2 py-0.5 rounded-full">
-                {pendingVerification.source === 'SCANNER' ? 'Bluetooth Gun' : 'Camera'}
+                {pendingSingleVerification.source === 'SCANNER' ? 'Bluetooth Gun' : 'Camera'}
               </span>
             </div>
 
-            {/* Scanned Serial Highlight */}
             <div className="my-4 text-center">
-              {pendingVerification.isPallet ? (
-                <div>
-                  <div className="text-xs text-gray-500 mb-1">Total Pallet Serials Extracted:</div>
-                  <div className="text-2xl font-mono font-extrabold text-green-800">
-                    {pendingVerification.serials.length} Panels
-                  </div>
-                  <div className="mt-2 max-h-32 overflow-y-auto text-left bg-gray-50 p-2 rounded border font-mono text-[11px] space-y-1">
-                    {pendingVerification.serials.map((sn, i) => (
-                      <div key={i} className="truncate text-gray-700">
-                        {i + 1}. {sn}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <div className="text-xs text-gray-500 mb-1">Verify Serial Number:</div>
-                  <div className="text-lg font-mono font-extrabold text-gray-900 bg-gray-50 py-2.5 px-3 rounded-lg border border-gray-200 break-all select-all">
-                    {pendingVerification.serials[0]}
-                  </div>
-                </div>
-              )}
+              <div className="text-xs text-gray-500 mb-1">Panel Serial Number:</div>
+              <div className="text-lg font-mono font-extrabold text-gray-900 bg-gray-50 py-2.5 px-3 rounded-lg border border-gray-200 break-all select-all">
+                {pendingSingleVerification.serial}
+              </div>
 
-              {/* Attributes Summary Preview */}
               <div className="mt-3 grid grid-cols-2 gap-2 text-left text-xs bg-[#FAFDFB] p-2.5 rounded-lg border border-gray-200">
                 <div>
                   <span className="text-gray-400 block text-[10px]">BRAND & RATING</span>
@@ -934,10 +1036,13 @@ export function App() {
               </div>
             </div>
 
-            {/* Action Buttons: INSERT vs RETRY */}
             <div className="grid grid-cols-2 gap-2 pt-2">
               <button
-                onClick={cancelAndRetry}
+                onClick={() => {
+                  setPendingSingleVerification(null);
+                  setInputValue('');
+                  if (gunConnected) inputRef.current?.focus();
+                }}
                 className="py-2.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition"
               >
                 <RotateCcw className="w-4 h-4 text-red-500" />
@@ -945,7 +1050,7 @@ export function App() {
               </button>
 
               <button
-                onClick={confirmInsert}
+                onClick={confirmSingleInsert}
                 className="py-2.5 px-3 bg-green-700 hover:bg-green-800 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md transition"
               >
                 <CheckCircle2 className="w-4 h-4" />
@@ -956,9 +1061,218 @@ export function App() {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* 2. ADD NEW BRAND MODAL                                    */}
-      {/* ========================================================= */}
+      {/* ========================================================================= */}
+      {/* 2. PALLET STAGING CARD MODAL (SMART CONFLICT RESOLUTION: DUPLICATE SAFE)  */}
+      {/* ========================================================================= */}
+      {pendingPalletVerification && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-gray-200 max-h-[90vh] flex flex-col">
+            {/* Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <Layers className="w-5 h-5 text-purple-700" />
+                <div>
+                  <h3 className="font-bold text-sm text-gray-900 leading-tight">Pallet QR Staging Card</h3>
+                  <p className="text-[10px] text-gray-500">Inspection & Conflict Resolution</p>
+                </div>
+              </div>
+              <span className="text-xs bg-purple-100 text-purple-900 font-extrabold px-2.5 py-0.5 rounded-full">
+                {pendingPalletVerification.validSerials.length + pendingPalletVerification.duplicateSerials.length} Panels
+              </span>
+            </div>
+
+            {/* Pallet ID & Duplicates Alert */}
+            <div className="py-2 shrink-0 space-y-2">
+              <div>
+                <label className="text-[10px] font-bold text-gray-500 uppercase block">Pallet ID / Batch Number</label>
+                <input
+                  type="text"
+                  value={pendingPalletVerification.palletId}
+                  onChange={e => {
+                    const newId = e.target.value;
+                    setPendingPalletVerification(prev => prev ? { ...prev, palletId: newId } : null);
+                  }}
+                  className="w-full text-xs font-mono font-bold p-1.5 border rounded bg-gray-50"
+                />
+              </div>
+
+              {pendingPalletVerification.duplicateSerials.length > 0 ? (
+                <div className="p-2 bg-amber-50 border border-amber-300 rounded-lg text-xs flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div className="text-amber-800 text-[11px] leading-tight">
+                    <strong>⚠️ {pendingPalletVerification.duplicateSerials.length} Duplicates Detected!</strong>
+                    <div>You can skip duplicates and safely inward the remaining {pendingPalletVerification.validSerials.length} panels.</div>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-1.5 bg-green-50 border border-green-200 rounded-lg text-xs text-green-800 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-green-600 shrink-0" />
+                  <span>All {pendingPalletVerification.validSerials.length} panels are valid and ready to inward.</span>
+                </div>
+              )}
+            </div>
+
+            {/* Scrollable Serial Inspection Checklist */}
+            <div className="flex-1 overflow-y-auto border rounded-lg bg-gray-50 p-2 my-1 space-y-1 text-xs">
+              {/* Valid Panels */}
+              {pendingPalletVerification.validSerials.map((sn, idx) => (
+                <label key={sn} className="flex items-center justify-between p-1 rounded bg-white border border-gray-100 hover:bg-gray-50 cursor-pointer">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={pendingPalletVerification.selectedSerials.has(sn)}
+                      onChange={e => {
+                        const next = new Set(pendingPalletVerification.selectedSerials);
+                        if (e.target.checked) next.add(sn);
+                        else next.delete(sn);
+                        setPendingPalletVerification(prev => prev ? { ...prev, selectedSerials: next } : null);
+                      }}
+                      className="rounded text-green-700"
+                    />
+                    <span className="font-mono text-gray-800">{idx + 1}. {sn}</span>
+                  </div>
+                  <span className="text-[10px] text-green-700 font-bold">Valid</span>
+                </label>
+              ))}
+
+              {/* Duplicate Panels */}
+              {pendingPalletVerification.duplicateSerials.map((sn, idx) => (
+                <div key={sn} className="flex items-center justify-between p-1 rounded bg-red-50 border border-red-200">
+                  <div className="flex items-center gap-2">
+                    <span className="text-red-500 font-bold">✕</span>
+                    <span className="font-mono text-red-900 line-through">{sn}</span>
+                  </div>
+                  <span className="text-[9px] bg-red-200 text-red-800 font-bold px-1.5 py-0.2 rounded">
+                    Duplicate (Skipped)
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Action Buttons: Smart Options */}
+            <div className="pt-2 shrink-0 space-y-1.5">
+              {pendingPalletVerification.duplicateSerials.length > 0 ? (
+                <button
+                  onClick={() => {
+                    const toInsert = Array.from(pendingPalletVerification.selectedSerials);
+                    confirmPalletInsert(toInsert);
+                  }}
+                  className="w-full py-2.5 bg-green-700 hover:bg-green-800 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  ✓ Skip Duplicates & Insert {pendingPalletVerification.selectedSerials.size} Valid Panels
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    confirmPalletInsert(pendingPalletVerification.validSerials);
+                  }}
+                  className="w-full py-2.5 bg-green-700 hover:bg-green-800 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  ✓ Insert Entire Pallet ({pendingPalletVerification.validSerials.length} Panels)
+                </button>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => {
+                    // Quarantine pallet
+                    const toInsert = Array.from(pendingPalletVerification.selectedSerials);
+                    confirmPalletInsert(toInsert, true);
+                  }}
+                  className="py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 font-semibold rounded-lg text-xs"
+                >
+                  📦 Quarantine Pallet
+                </button>
+
+                <button
+                  onClick={() => setPendingPalletVerification(null)}
+                  className="py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg text-xs"
+                >
+                  ✕ Cancel / Rescan
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 3. DUAL BLUETOOTH GUN PAIRING MODAL (BT SEARCH & PAIRING QR CODE)         */}
+      {/* ========================================================================= */}
+      {showBluetoothModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl border">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <h3 className="font-bold text-sm text-gray-900 flex items-center gap-1.5">
+                <Bluetooth className="w-4 h-4 text-blue-600" />
+                Connect Bluetooth Scanner Gun
+              </h3>
+              <button onClick={() => setShowBluetoothModal(false)} className="text-gray-400 hover:text-gray-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="my-3 space-y-3.5 text-xs">
+              {/* Method 1: Web Bluetooth Search */}
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-2">
+                <strong className="text-blue-900 flex items-center gap-1.5">
+                  <BluetoothSearching className="w-4 h-4 text-blue-700" />
+                  Method 1: Direct Bluetooth Search
+                </strong>
+                <p className="text-[11px] text-blue-800">
+                  Search nearby Bluetooth barcode scanners to pair directly.
+                </p>
+                <button
+                  onClick={connectBluetoothGunViaBT}
+                  className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  Search & Pair Bluetooth Gun
+                </button>
+              </div>
+
+              {/* Method 2: Gun Pairing by Scanning QR */}
+              <div className="p-3 bg-green-50 border border-green-200 rounded-xl space-y-2">
+                <strong className="text-green-900 flex items-center gap-1.5">
+                  <QrCode className="w-4 h-4 text-green-700" />
+                  Method 2: Scan Pairing Barcode with Gun
+                </strong>
+                <p className="text-[11px] text-green-800">
+                  Point your Bluetooth gun and scan this pairing code, or pull trigger into the box below:
+                </p>
+
+                <div className="bg-white p-2 border border-green-300 rounded-lg text-center font-mono font-extrabold text-sm tracking-wider text-green-900 select-all">
+                  SUNVINE-GUN-PAIR-2026
+                </div>
+
+                <input
+                  type="text"
+                  placeholder="Scan pairing code with gun here..."
+                  value={pairingScanInput}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setPairingScanInput(val);
+                    if (val.trim().length >= 4) {
+                      handleGunPairingScan(val);
+                    }
+                  }}
+                  className="w-full p-2 border rounded-lg text-xs font-mono bg-white outline-none focus:ring-2 focus:ring-green-600"
+                />
+              </div>
+            </div>
+
+            <button
+              onClick={() => setShowBluetoothModal(false)}
+              className="w-full py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Add Brand Modal */}
       {showAddBrandModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xs w-full p-4 shadow-xl border">
@@ -992,9 +1306,7 @@ export function App() {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* 3. ADD NEW WATTAGE / CAPACITY MODAL                       */}
-      {/* ========================================================= */}
+      {/* Add Wattage Modal */}
       {showAddWattModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xs w-full p-4 shadow-xl border">
@@ -1030,9 +1342,7 @@ export function App() {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* 4. ADD NEW WAREHOUSE MODAL                                */}
-      {/* ========================================================= */}
+      {/* Add Warehouse Modal */}
       {showAddWarehouseModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xs w-full p-4 shadow-xl border">
@@ -1060,55 +1370,6 @@ export function App() {
                 Add Warehouse
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================= */}
-      {/* 5. BLUETOOTH GUN PAIRING & STATUS MODAL                   */}
-      {/* ========================================================= */}
-      {showBluetoothModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl border">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <h3 className="font-bold text-sm text-gray-900 flex items-center gap-1.5">
-                <Bluetooth className="w-4 h-4 text-blue-600" />
-                Bluetooth Scanner Gun Setup
-              </h3>
-              <button onClick={() => setShowBluetoothModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="my-3 space-y-3 text-xs text-gray-600">
-              <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg">
-                <strong className="text-blue-900 block mb-0.5">Device Name / ID:</strong>
-                <span className="font-mono text-[11px] text-blue-800 font-semibold">{gunDevice.name}</span>
-                <span className="block text-[10px] text-blue-600 font-mono mt-0.5">{gunDevice.id}</span>
-              </div>
-
-              <div className="space-y-1.5 bg-gray-50 p-2.5 rounded-lg border">
-                <strong className="text-gray-800 block text-xs">How to pair on Android Phone:</strong>
-                <p>1. Gun ka Bluetooth switch on karein.</p>
-                <p>2. Phone ki <strong>Bluetooth Settings</strong> me jakar gun ko pair karein.</p>
-                <p>3. Paired hone ke baad gun HID Keyboard ban jati hai aur scanner ready rehta hai.</p>
-              </div>
-
-              <button
-                onClick={connectBluetoothGun}
-                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 shadow-sm"
-              >
-                <BluetoothSearching className="w-4 h-4" />
-                Search & Connect via Web Bluetooth
-              </button>
-            </div>
-
-            <button
-              onClick={() => setShowBluetoothModal(false)}
-              className="w-full py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold"
-            >
-              Close
-            </button>
           </div>
         </div>
       )}

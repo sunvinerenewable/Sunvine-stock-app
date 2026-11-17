@@ -9,6 +9,7 @@ export function exportScansToExcel(scans: LocalScanRecord[], customFilename?: st
 
   const rows = scans.map((s, index) => ({
     'Sr No': index + 1,
+    'Pallet ID': s.palletBatchId || '-',
     'Serial Number': s.normalizedSerial,
     'Item Type': s.itemType === 'SOLAR_PANEL' ? 'Solar Panel' : 'Inverter',
     'Brand': s.brandName || 'Sunvine Solar',
@@ -17,10 +18,9 @@ export function exportScansToExcel(scans: LocalScanRecord[], customFilename?: st
     'Transaction Mode': s.transactionType,
     'Status': s.syncStatus === 'CLOUD_CONFIRMED' ? 'Confirmed' : s.syncStatus,
     'Warehouse': s.warehouseName || 'Surat Central Warehouse',
-    'Party / Dealer': s.partyName || '-',
+    'Supplier / Party': s.partyName || '-',
     'Reference / Challan': s.referenceNo || '-',
     'Scan Channel': s.sourceChannel || 'SCANNER',
-    'Pallet / Batch ID': s.palletBatchId || '-',
     'Timestamp (IST)': new Date(s.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
   }));
 
@@ -29,6 +29,7 @@ export function exportScansToExcel(scans: LocalScanRecord[], customFilename?: st
   // Set column widths
   worksheet['!cols'] = [
     { wch: 6 },  // Sr No
+    { wch: 18 }, // Pallet ID
     { wch: 24 }, // Serial Number
     { wch: 14 }, // Item Type
     { wch: 16 }, // Brand
@@ -37,15 +38,50 @@ export function exportScansToExcel(scans: LocalScanRecord[], customFilename?: st
     { wch: 16 }, // Transaction Mode
     { wch: 14 }, // Status
     { wch: 22 }, // Warehouse
-    { wch: 24 }, // Party / Dealer
+    { wch: 24 }, // Supplier / Party
     { wch: 20 }, // Reference
     { wch: 14 }, // Scan Channel
-    { wch: 18 }, // Pallet / Batch ID
     { wch: 22 }, // Timestamp (IST)
   ];
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Master Stock Scans');
+
+  // Pallet Summary Sheet
+  const palletGroups: Record<string, { palletId: string; brand: string; wattage: string; dcr: string; total: number }> = {};
+  for (const s of scans) {
+    const pid = s.palletBatchId || 'Loose Panels';
+    if (!palletGroups[pid]) {
+      palletGroups[pid] = {
+        palletId: pid,
+        brand: s.brandName,
+        wattage: s.capacity,
+        dcr: s.dcrType === 'DCR' ? 'DCR' : 'Non-DCR',
+        total: 0,
+      };
+    }
+    palletGroups[pid].total++;
+  }
+
+  const palletRows = Object.values(palletGroups).map((g, i) => ({
+    'Sr No': i + 1,
+    'Pallet ID': g.palletId,
+    'Brand': g.brand,
+    'Capacity / Wattage': g.wattage,
+    'DCR Category': g.dcr,
+    'Total Panels': g.total,
+  }));
+
+  const palletSheet = XLSX.utils.json_to_sheet(palletRows);
+  palletSheet['!cols'] = [
+    { wch: 6 },
+    { wch: 20 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 14 },
+  ];
+  XLSX.utils.book_append_sheet(workbook, palletSheet, 'Pallet Summary');
 
   const dateStr = new Date().toISOString().slice(0, 10);
   const filename = customFilename || `SUNVINE_STOCK_SCANS_${dateStr}.xlsx`;
