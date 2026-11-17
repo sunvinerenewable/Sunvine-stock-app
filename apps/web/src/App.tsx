@@ -10,9 +10,7 @@ import {
   WifiOff,
   CheckCircle2,
   AlertTriangle,
-  XCircle,
   Keyboard,
-  FileSpreadsheet,
   Download,
   Upload,
   Layers,
@@ -21,9 +19,11 @@ import {
   Copy,
   Check,
   Plus,
-  RefreshCw,
-  Radio,
-  CheckCircle
+  Bluetooth,
+  BluetoothSearching,
+  CheckCircle,
+  X,
+  Truck
 } from 'lucide-react';
 import { api } from './api';
 import { localDb, LocalScanRecord } from './db';
@@ -34,8 +34,7 @@ import {
   splitPalletSerials,
   ItemType,
   DcrType,
-  SyncStatus,
-  TransactionType
+  SyncStatus
 } from '@sunvine/shared';
 
 // Initial master lists
@@ -45,8 +44,7 @@ const DEFAULT_INVERTER_BRANDS = ['Growatt', 'Sungrow', 'Deye', 'Solis', 'Havells
 const DEFAULT_PANEL_WATTS = ['540W', '545W', '550W', '575W', '580W', '585W', '590W', '600W', '660W', '700W'];
 const DEFAULT_INVERTER_CAPACITIES = ['3kW', '5kW', '6kW', '8kW', '10kW', '15kW', '20kW', '25kW', '30kW', '50kW', '100kW'];
 
-const WAREHOUSES = ['Surat Central Warehouse', 'Ahmedabad Depot', 'Site Transit'];
-const PARTIES = ['Sunvine Factory', 'Gujarat Clean Energy Distributors', 'Surat Rooftop Solar Pvt Ltd', 'Reliance Green Projects', 'Direct Customer'];
+const DEFAULT_WAREHOUSES = ['Surat Central Warehouse', 'Ahmedabad Depot', 'Site Transit'];
 
 // Web Audio API feedback
 function playFeedback(success: boolean) {
@@ -82,7 +80,7 @@ function playFeedback(success: boolean) {
 }
 
 export function App() {
-  // Dynamic Brands & Wattages (persisted in localStorage)
+  // Dynamic Brands & Wattages & Warehouses (persisted in localStorage)
   const [panelBrands, setPanelBrands] = useState<string[]>(() => {
     const saved = localStorage.getItem('sunvine_panel_brands');
     return saved ? JSON.parse(saved) : DEFAULT_PANEL_BRANDS;
@@ -99,15 +97,21 @@ export function App() {
     const saved = localStorage.getItem('sunvine_inverter_capacities');
     return saved ? JSON.parse(saved) : DEFAULT_INVERTER_CAPACITIES;
   });
+  const [warehouses, setWarehouses] = useState<string[]>(() => {
+    const saved = localStorage.getItem('sunvine_warehouses');
+    return saved ? JSON.parse(saved) : DEFAULT_WAREHOUSES;
+  });
 
   // Pre-Scan Attributes
   const [itemType, setItemType] = useState<ItemType>('SOLAR_PANEL');
   const [brand, setBrand] = useState(panelBrands[0] || 'Sunvine Solar');
   const [capacity, setCapacity] = useState(panelWatts[2] || '550W');
   const [dcrType, setDcrType] = useState<DcrType>('DCR');
-  const [warehouse, setWarehouse] = useState(WAREHOUSES[0]);
+  const [warehouse, setWarehouse] = useState(warehouses[0] || 'Surat Central Warehouse');
   const [mode, setMode] = useState<'INWARD' | 'OUTWARD' | 'RETURN'>('INWARD');
-  const [party, setParty] = useState(PARTIES[0]);
+
+  // Supplier / Party: Manually typed text input (no restrictive dropdown)
+  const [supplierOrParty, setSupplierOrParty] = useState('');
   const [referenceNo, setReferenceNo] = useState('');
 
   // Scanner Input & Gun State
@@ -119,22 +123,27 @@ export function App() {
   const [lastMessage, setLastMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Gun Connection Status
-  const [gunActive, setGunActive] = useState(false);
-  const [lastKeystrokeTime, setLastKeystrokeTime] = useState<number | null>(null);
+  // Bluetooth Gun Details & Name
+  const [gunDevice, setGunDevice] = useState<{ name: string; id: string; connected: boolean }>(() => {
+    const saved = localStorage.getItem('sunvine_gun_device');
+    return saved ? JSON.parse(saved) : { name: 'Bluetooth Scanner Gun (HID)', id: 'Ready (Pair in Android/PC BT Settings)', connected: false };
+  });
 
-  // Scan Verification Popup State
+  // Scan Verification Popup State (Single Scan & Pallet QR)
   const [pendingVerification, setPendingVerification] = useState<{
     serials: string[];
     isPallet: boolean;
     source: 'SCANNER' | 'CAMERA_SCAN';
   } | null>(null);
 
-  // New Brand / New Wattage Modal
+  // Modals for Adding Brand, Wattage, Warehouse
   const [showAddBrandModal, setShowAddBrandModal] = useState(false);
   const [newBrandName, setNewBrandName] = useState('');
   const [showAddWattModal, setShowAddWattModal] = useState(false);
   const [newWattValue, setNewWattValue] = useState('');
+  const [showAddWarehouseModal, setShowAddWarehouseModal] = useState(false);
+  const [newWarehouseName, setNewWarehouseName] = useState('');
+  const [showBluetoothModal, setShowBluetoothModal] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -143,12 +152,6 @@ export function App() {
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
-
-  // Track Bluetooth Gun Activity
-  const markGunActive = () => {
-    setGunActive(true);
-    setLastKeystrokeTime(Date.now());
-  };
 
   // Load history from IndexedDB on startup
   useEffect(() => {
@@ -181,20 +184,48 @@ export function App() {
     }
   };
 
-  // Add New Brand handler
+  // Dropdown change handlers with "+ Add New" inside dropdown
+  const handleBrandSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    if (val === '__ADD_NEW__') {
+      setShowAddBrandModal(true);
+    } else {
+      setBrand(val);
+    }
+  };
+
+  const handleWattageSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    if (val === '__ADD_NEW__') {
+      setShowAddWattModal(true);
+    } else {
+      setCapacity(val);
+    }
+  };
+
+  const handleWarehouseSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    if (val === '__ADD_NEW__') {
+      setShowAddWarehouseModal(true);
+    } else {
+      setWarehouse(val);
+    }
+  };
+
+  // Create Brand
   const handleCreateBrand = () => {
     const trimmed = newBrandName.trim();
     if (!trimmed) return;
 
     if (itemType === 'SOLAR_PANEL') {
       if (!panelBrands.includes(trimmed)) {
-        const updated = [trimmed, ...panelBrands];
+        const updated = [...panelBrands, trimmed];
         setPanelBrands(updated);
         localStorage.setItem('sunvine_panel_brands', JSON.stringify(updated));
       }
     } else {
       if (!inverterBrands.includes(trimmed)) {
-        const updated = [trimmed, ...inverterBrands];
+        const updated = [...inverterBrands, trimmed];
         setInverterBrands(updated);
         localStorage.setItem('sunvine_inverter_brands', JSON.stringify(updated));
       }
@@ -205,7 +236,7 @@ export function App() {
     setShowAddBrandModal(false);
   };
 
-  // Add New Wattage handler
+  // Create Wattage
   const handleCreateWattage = () => {
     const trimmed = newWattValue.trim();
     if (!trimmed) return;
@@ -213,7 +244,7 @@ export function App() {
     if (itemType === 'SOLAR_PANEL') {
       const formatted = trimmed.toUpperCase().endsWith('W') ? trimmed.toUpperCase() : `${trimmed}W`;
       if (!panelWatts.includes(formatted)) {
-        const updated = [formatted, ...panelWatts];
+        const updated = [...panelWatts, formatted];
         setPanelWatts(updated);
         localStorage.setItem('sunvine_panel_watts', JSON.stringify(updated));
       }
@@ -221,7 +252,7 @@ export function App() {
     } else {
       const formatted = trimmed.toUpperCase().endsWith('KW') ? trimmed.toUpperCase() : `${trimmed}kW`;
       if (!inverterCapacities.includes(formatted)) {
-        const updated = [formatted, ...inverterCapacities];
+        const updated = [...inverterCapacities, formatted];
         setInverterCapacities(updated);
         localStorage.setItem('sunvine_inverter_capacities', JSON.stringify(updated));
       }
@@ -232,11 +263,54 @@ export function App() {
     setShowAddWattModal(false);
   };
 
+  // Create Warehouse
+  const handleCreateWarehouse = () => {
+    const trimmed = newWarehouseName.trim();
+    if (!trimmed) return;
+
+    if (!warehouses.includes(trimmed)) {
+      const updated = [...warehouses, trimmed];
+      setWarehouses(updated);
+      localStorage.setItem('sunvine_warehouses', JSON.stringify(updated));
+    }
+    setWarehouse(trimmed);
+    setNewWarehouseName('');
+    setShowAddWarehouseModal(false);
+  };
+
+  // Connect Web Bluetooth Device (Shows real Gun Name & ID)
+  const connectBluetoothGun = async () => {
+    try {
+      if (!(navigator as any).bluetooth) {
+        alert('Web Bluetooth is supported on Android Chrome and Desktop Chrome. If paired via Android Settings, gun types directly as HID keyboard.');
+        return;
+      }
+      const device = await (navigator as any).bluetooth.requestDevice({
+        acceptAllDevices: true,
+      });
+
+      const gunInfo = {
+        name: device.name || 'Bluetooth Barcode Scanner',
+        id: device.id ? `ID: ${device.id.slice(0, 10)}...` : 'Paired via Bluetooth',
+        connected: true,
+      };
+
+      setGunDevice(gunInfo);
+      localStorage.setItem('sunvine_gun_device', JSON.stringify(gunInfo));
+      setShowBluetoothModal(false);
+    } catch (err: any) {
+      if (err.name !== 'NotFoundError') {
+        console.warn('Bluetooth connection dismissed or failed', err);
+      }
+    }
+  };
+
   // Step 1: Scan Received -> Open Verification Card
   const handleIncomingScan = (rawPayload: string, source: 'SCANNER' | 'CAMERA_SCAN') => {
     if (!rawPayload || !rawPayload.trim()) return;
 
-    markGunActive();
+    // Mark gun as connected and receiving data
+    setGunDevice(prev => ({ ...prev, connected: true }));
 
     // Extract serial numbers (splits pallet QRs by newline, comma, tab, etc.)
     const serials = splitPalletSerials(rawPayload);
@@ -246,12 +320,12 @@ export function App() {
       return;
     }
 
-    // Check duplicate in current local session & IndexedDB
+    // Check duplicate against current local session & IndexedDB
     const existing = scans.find(s => s.brandName === brand && serials.includes(s.normalizedSerial));
     if (existing) {
       playFeedback(false);
       setLastMessage({
-        text: `⚠️ DUPLICATE REJECTED: Serial ${existing.normalizedSerial} is already scanned in this session!`,
+        text: `⚠️ DUPLICATE REJECTED: Serial "${existing.normalizedSerial}" is already scanned!`,
         isError: true
       });
       return;
@@ -291,7 +365,7 @@ export function App() {
         warehouseId: '00000000-0000-0000-0000-000000000001',
         warehouseName: warehouse,
         transactionType: mode,
-        partyName: party,
+        partyName: supplierOrParty || '-',
         referenceNo: referenceNo || undefined,
         timestamp: new Date().toISOString(),
         syncStatus: 'LOCAL_SAVED',
@@ -311,7 +385,7 @@ export function App() {
 
     setLastMessage({
       text: isPallet
-        ? `✓ INSERTED ${added} PALLET SERIALS SUCCESSFULLY!`
+        ? `✓ INSERTED ${added} PALLET SERIALS INTO INDIVIDUAL ROWS!`
         : `✓ INSERTED: ${newRecords[0].normalizedSerial} (${brand} ${capacity})`,
       isError: false
     });
@@ -330,7 +404,7 @@ export function App() {
   const cancelAndRetry = () => {
     setPendingVerification(null);
     setInputValue('');
-    setLastMessage({ text: 'Scan discarded. Ready to rescan.', isError: false });
+    setLastMessage({ text: 'Scan cancelled. Ready for rescan.', isError: false });
     inputRef.current?.focus();
   };
 
@@ -497,50 +571,37 @@ export function App() {
           </div>
         </div>
 
-        {/* Brand with "+ Add Brand" button */}
+        {/* Brand & Capacity Selection (Clean Dropdown, "+ Add New" inside dropdown to prevent accidental clicks) */}
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-[11px] font-semibold text-gray-500 uppercase">Brand</label>
-              <button
-                onClick={() => setShowAddBrandModal(true)}
-                className="text-[11px] text-green-700 font-bold hover:underline flex items-center gap-0.5"
-              >
-                <Plus className="w-3 h-3" /> New
-              </button>
-            </div>
+            <label className="text-[11px] font-semibold text-gray-500 uppercase block mb-1">Brand</label>
             <select
               value={brand}
-              onChange={e => setBrand(e.target.value)}
+              onChange={handleBrandSelect}
               className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
             >
               {(itemType === 'SOLAR_PANEL' ? panelBrands : inverterBrands).map(b => (
                 <option key={b} value={b}>{b}</option>
               ))}
+              <option disabled>──────────</option>
+              <option value="__ADD_NEW__" className="font-bold text-green-700">+ Add New Brand...</option>
             </select>
           </div>
 
-          {/* Wattage / Capacity with "+ Add Wattage" button */}
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-[11px] font-semibold text-gray-500 uppercase">
-                {itemType === 'SOLAR_PANEL' ? 'Wattage' : 'Capacity'}
-              </label>
-              <button
-                onClick={() => setShowAddWattModal(true)}
-                className="text-[11px] text-green-700 font-bold hover:underline flex items-center gap-0.5"
-              >
-                <Plus className="w-3 h-3" /> New
-              </button>
-            </div>
+            <label className="text-[11px] font-semibold text-gray-500 uppercase block mb-1">
+              {itemType === 'SOLAR_PANEL' ? 'Wattage (Wp)' : 'Capacity (kW)'}
+            </label>
             <select
               value={capacity}
-              onChange={e => setCapacity(e.target.value)}
+              onChange={handleWattageSelect}
               className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
             >
               {(itemType === 'SOLAR_PANEL' ? panelWatts : inverterCapacities).map(w => (
                 <option key={w} value={w}>{w}</option>
               ))}
+              <option disabled>──────────</option>
+              <option value="__ADD_NEW__" className="font-bold text-green-700">+ Add New Wattage...</option>
             </select>
           </div>
         </div>
@@ -574,60 +635,81 @@ export function App() {
           </div>
         </div>
 
-        {/* Warehouse & Party / Reference */}
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="text-[11px] font-semibold text-gray-500 uppercase">Warehouse</label>
-            <select
-              value={warehouse}
-              onChange={e => setWarehouse(e.target.value)}
-              className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
-            >
-              {WAREHOUSES.map(w => (
-                <option key={w} value={w}>{w}</option>
-              ))}
-            </select>
-          </div>
+        {/* Warehouse Selection */}
+        <div>
+          <label className="text-[11px] font-semibold text-gray-500 uppercase block mb-1">Warehouse / Location</label>
+          <select
+            value={warehouse}
+            onChange={handleWarehouseSelect}
+            className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
+          >
+            {warehouses.map(w => (
+              <option key={w} value={w}>{w}</option>
+            ))}
+            <option disabled>──────────</option>
+            <option value="__ADD_NEW__" className="font-bold text-green-700">+ Add New Warehouse...</option>
+          </select>
+        </div>
 
-          <div>
-            <label className="text-[11px] font-semibold text-gray-500 uppercase">
-              {mode === 'OUTWARD' ? 'Party / Dealer' : 'Source / Supplier'}
-            </label>
-            <select
-              value={party}
-              onChange={e => setParty(e.target.value)}
-              className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
-            >
-              {PARTIES.map(p => (
-                <option key={p} value={p}>{p}</option>
-              ))}
-            </select>
-          </div>
+        {/* Supplier / Party: Manual Freeform Text Input (NO RESTRICTIVE DROPDOWN) */}
+        <div>
+          <label className="text-[11px] font-semibold text-gray-500 uppercase block mb-1 flex items-center gap-1">
+            <Truck className="w-3.5 h-3.5 text-gray-600" />
+            {mode === 'OUTWARD' ? 'Customer / Dealer Name (Type Manually)' : 'Supplier / Source (Type Manually)'}
+          </label>
+          <input
+            type="text"
+            placeholder={mode === 'OUTWARD' ? 'Type Customer or Dealer Name...' : 'Type Supplier Name (e.g. Sunvine Module Factory)...'}
+            value={supplierOrParty}
+            onChange={e => setSupplierOrParty(e.target.value)}
+            className="w-full text-xs p-2 border rounded-lg font-medium bg-white"
+          />
         </div>
 
         <div>
-          <label className="text-[11px] font-semibold text-gray-500 uppercase">Reference / Batch / PO / Challan</label>
+          <label className="text-[11px] font-semibold text-gray-500 uppercase block mb-1">Reference / PO / Challan / Batch No.</label>
           <input
             type="text"
-            placeholder="e.g. GRN-2026-001 or INV-8801"
+            placeholder="e.g. GRN-2026-001, INV-8801, PO-1044"
             value={referenceNo}
             onChange={e => setReferenceNo(e.target.value)}
-            className="w-full text-xs p-2 border rounded-lg font-mono"
+            className="w-full text-xs p-2 border rounded-lg font-mono bg-white"
           />
         </div>
       </div>
 
-      {/* Dual Scanner Controls */}
-      <div className="p-3 bg-white border-b border-gray-200 space-y-2">
-        <div className="flex items-center justify-between">
-          {/* Scanner Gun Connection Status Indicator */}
-          <div className="flex items-center gap-1.5">
-            <span className={`w-2.5 h-2.5 rounded-full ${gunActive ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`} />
-            <span className="text-xs font-bold text-gray-800">
-              {gunActive ? 'Bluetooth Gun: Connected & Ready' : 'Bluetooth Gun: Ready'}
-            </span>
+      {/* Dual Scanner Controls & Detailed Bluetooth Gun Status */}
+      <div className="p-3 bg-white border-b border-gray-200 space-y-2.5">
+        {/* Bluetooth Gun Live Details Card */}
+        <div className="p-2.5 bg-gray-50 rounded-xl border border-gray-200 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className={`p-1.5 rounded-full ${gunDevice.connected ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-500'}`}>
+              <Bluetooth className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
+                {gunDevice.name}
+                <span className={`w-2 h-2 rounded-full ${gunDevice.connected ? 'bg-green-500 animate-pulse' : 'bg-amber-400'}`} />
+              </div>
+              <div className="text-[10px] text-gray-500 font-mono">
+                {gunDevice.id}
+              </div>
+            </div>
           </div>
 
+          <button
+            onClick={() => setShowBluetoothModal(true)}
+            className="text-[11px] bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 px-2.5 py-1 rounded-lg font-semibold shadow-2xs"
+          >
+            Pair Gun
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
+            <Barcode className="w-4 h-4 text-green-700" />
+            Active Scan Input (Point Gun & Pull Trigger)
+          </label>
           <button
             onClick={() => {
               setSoftKeyboard(v => !v);
@@ -647,10 +729,7 @@ export function App() {
           id="barcode_scanner_field"
           type="text"
           value={inputValue}
-          onChange={e => {
-            setInputValue(e.target.value);
-            markGunActive();
-          }}
+          onChange={e => setInputValue(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -660,7 +739,7 @@ export function App() {
               }
             }
           }}
-          placeholder="Point Bluetooth Gun & Pull Trigger (Single or Pallet QR)..."
+          placeholder="Pull Bluetooth Gun trigger or scan pallet QR..."
           className="w-full p-3 border-2 border-green-700 rounded-lg text-sm font-mono bg-[#FAFDFB] focus:outline-none focus:ring-2 focus:ring-green-600"
           autoComplete="new-password"
           autoCorrect="off"
@@ -772,7 +851,7 @@ export function App() {
                   {s.brandName} • {s.capacity} • <span className={s.dcrType === 'DCR' ? 'text-emerald-700 font-semibold' : 'text-blue-700 font-semibold'}>{s.dcrType === 'DCR' ? 'DCR' : 'Non-DCR'}</span>
                 </div>
                 <div className="text-[10px] text-gray-400">
-                  {s.warehouseName} • {new Date(s.timestamp).toLocaleTimeString()} • {s.sourceChannel}
+                  {s.warehouseName} {s.partyName && s.partyName !== '-' ? `• ${s.partyName}` : ''} • {new Date(s.timestamp).toLocaleTimeString()}
                 </div>
               </div>
 
@@ -849,8 +928,8 @@ export function App() {
                   <span className="text-gray-700 text-[11px] truncate block">{warehouse}</span>
                 </div>
                 <div>
-                  <span className="text-gray-400 block text-[10px]">TRANSACTION</span>
-                  <span className="text-gray-700 text-[11px] font-bold">{mode}</span>
+                  <span className="text-gray-400 block text-[10px]">SUPPLIER / PARTY</span>
+                  <span className="text-gray-700 text-[11px] truncate block">{supplierOrParty || '-'}</span>
                 </div>
               </div>
             </div>
@@ -883,7 +962,7 @@ export function App() {
       {showAddBrandModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xs w-full p-4 shadow-xl border">
-            <h3 className="font-bold text-sm text-gray-900 mb-2">Create New Brand</h3>
+            <h3 className="font-bold text-sm text-gray-900 mb-1">Create New Brand</h3>
             <p className="text-xs text-gray-500 mb-3">
               Enter brand name for {itemType === 'SOLAR_PANEL' ? 'Solar Panels' : 'Inverters'}.
             </p>
@@ -919,7 +998,7 @@ export function App() {
       {showAddWattModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xs w-full p-4 shadow-xl border">
-            <h3 className="font-bold text-sm text-gray-900 mb-2">
+            <h3 className="font-bold text-sm text-gray-900 mb-1">
               Create New {itemType === 'SOLAR_PANEL' ? 'Wattage' : 'Capacity'}
             </h3>
             <p className="text-xs text-gray-500 mb-3">
@@ -947,6 +1026,89 @@ export function App() {
                 Add Value
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* 4. ADD NEW WAREHOUSE MODAL                                */}
+      {/* ========================================================= */}
+      {showAddWarehouseModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xs w-full p-4 shadow-xl border">
+            <h3 className="font-bold text-sm text-gray-900 mb-1">Add New Warehouse</h3>
+            <p className="text-xs text-gray-500 mb-3">Enter warehouse or site location name.</p>
+            <input
+              type="text"
+              placeholder="e.g. Surat Main Hub, Vadodara Depot"
+              value={newWarehouseName}
+              onChange={e => setNewWarehouseName(e.target.value)}
+              className="w-full p-2 border rounded-lg text-xs font-medium mb-3 focus:ring-2 focus:ring-green-600 outline-none"
+              autoFocus
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowAddWarehouseModal(false)}
+                className="py-1.5 px-3 text-xs text-gray-600 bg-gray-100 rounded-lg font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleCreateWarehouse}
+                className="py-1.5 px-4 text-xs text-white bg-green-700 rounded-lg font-bold hover:bg-green-800"
+              >
+                Add Warehouse
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* 5. BLUETOOTH GUN PAIRING & STATUS MODAL                   */}
+      {/* ========================================================= */}
+      {showBluetoothModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl border">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <h3 className="font-bold text-sm text-gray-900 flex items-center gap-1.5">
+                <Bluetooth className="w-4 h-4 text-blue-600" />
+                Bluetooth Scanner Gun Setup
+              </h3>
+              <button onClick={() => setShowBluetoothModal(false)} className="text-gray-400 hover:text-gray-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="my-3 space-y-3 text-xs text-gray-600">
+              <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg">
+                <strong className="text-blue-900 block mb-0.5">Device Name / ID:</strong>
+                <span className="font-mono text-[11px] text-blue-800 font-semibold">{gunDevice.name}</span>
+                <span className="block text-[10px] text-blue-600 font-mono mt-0.5">{gunDevice.id}</span>
+              </div>
+
+              <div className="space-y-1.5 bg-gray-50 p-2.5 rounded-lg border">
+                <strong className="text-gray-800 block text-xs">How to pair on Android Phone:</strong>
+                <p>1. Gun ka Bluetooth switch on karein.</p>
+                <p>2. Phone ki <strong>Bluetooth Settings</strong> me jakar gun ko pair karein.</p>
+                <p>3. Paired hone ke baad gun HID Keyboard ban jati hai aur scanner ready rehta hai.</p>
+              </div>
+
+              <button
+                onClick={connectBluetoothGun}
+                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <BluetoothSearching className="w-4 h-4" />
+                Search & Connect via Web Bluetooth
+              </button>
+            </div>
+
+            <button
+              onClick={() => setShowBluetoothModal(false)}
+              className="w-full py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-bold"
+            >
+              Close
+            </button>
           </div>
         </div>
       )}
