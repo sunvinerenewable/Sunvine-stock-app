@@ -12,11 +12,17 @@ export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 export const TRANSACTION_STATUSES = ['DRAFT', 'PENDING_SYNC', 'POSTED', 'REJECTED', 'CANCELLED'] as const;
 export type TransactionStatus = (typeof TRANSACTION_STATUSES)[number];
 
-export const SOURCE_CHANNELS = ['SCANNER', 'EXCEL_ACTION', 'MANUAL'] as const;
+export const SOURCE_CHANNELS = ['SCANNER', 'CAMERA_SCAN', 'EXCEL_ACTION', 'MANUAL'] as const;
 export type SourceChannel = (typeof SOURCE_CHANNELS)[number];
 
 export const SYNC_STATUSES = ['LOCAL_SAVED', 'CLOUD_CONFIRMED', 'EXCEL_UPDATED', 'PENDING', 'REJECTED', 'CONFLICT'] as const;
 export type SyncStatus = (typeof SYNC_STATUSES)[number];
+
+export const ITEM_TYPES = ['SOLAR_PANEL', 'INVERTER'] as const;
+export type ItemType = (typeof ITEM_TYPES)[number];
+
+export const DCR_TYPES = ['DCR', 'NON_DCR'] as const;
+export type DcrType = (typeof DCR_TYPES)[number];
 
 export const EXCEL_ACTION_TYPES = ['INWARD', 'OUTWARD', 'RETURN'] as const;
 export type ExcelActionType = (typeof EXCEL_ACTION_TYPES)[number];
@@ -42,19 +48,45 @@ export const ERROR_CODES = {
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
 
-// Normalization function per Master Plan:
-// "Capture keyboard input into dedicated scan field; Enter ends a scan; ignore empty Enter;
-// normalize only safe whitespace and line endings. Do not strip leading zeroes or arbitrarily change case unless a confirmed brand-specific rule allows it.
-// Preserve raw input for audit and normalized comparison value."
+// Normalization function:
+// Strip non-printable control chars, trim, preserve exact case and leading zeros
 export function normalizeSerial(raw: string): string {
   if (!raw) return '';
-  // Strip null bytes, carriage returns, newlines, and trailing/leading spaces while preserving exact case and leading zeros
   return raw.replace(/[\r\n\x00-\x1F\x7F]/g, '').trim();
 }
 
-// Formula Injection Sanitization per Master Plan Section 7:
-// "Treat spreadsheet cells as untrusted; prevent formula injection in exported user-controlled text
-// (including values beginning `=`, `+`, `-`, `@`), and never execute macros."
+// Multi-Serial / Pallet QR Splitting Engine:
+// Automatically detects and parses multiple serials separated by newlines, commas, semicolons, tabs, or pipes
+export function splitPalletSerials(rawPayload: string): string[] {
+  if (!rawPayload || !rawPayload.trim()) return [];
+
+  // Split on newlines, carriage returns, commas, semicolons, tabs, and pipes
+  const rawParts = rawPayload.split(/[\r\n,;\t|]+/);
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  for (let part of rawParts) {
+    let clean = normalizeSerial(part);
+    if (!clean) continue;
+
+    // Filter out obvious metadata headers or label text often found in pallet QR codes
+    if (/^(PALLET|PALLET_NO|QTY|TOTAL|BATCH|MODEL|WATT|COUNT|NO|SR_NO|DATE|INVOICE):/i.test(clean)) {
+      continue;
+    }
+
+    // Skip short noise strings (less than 3 characters) unless it's a valid ID
+    if (clean.length < 3) continue;
+
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      result.push(clean);
+    }
+  }
+
+  return result;
+}
+
+// Formula Injection Defense
 export function sanitizeForExcel(value: string | null | undefined): string {
   if (value === null || value === undefined) return '';
   const str = String(value);
@@ -125,6 +157,8 @@ export const ScanItemSchema = z.object({
   warehouseId: z.string().uuid(),
   timestamp: z.string().datetime(),
   overrideNote: z.string().optional(),
+  itemType: z.enum(['SOLAR_PANEL', 'INVERTER']).optional(),
+  dcrType: z.enum(['DCR', 'NON_DCR']).optional(),
 });
 
 export const ScanEventBatchRequestSchema = z.object({

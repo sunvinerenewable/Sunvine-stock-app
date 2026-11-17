@@ -470,8 +470,8 @@ export async function startServer() {
   const db = await getDb();
   await runMigrationsAndSeeds(db);
 
-  return app.listen(PORT, () => {
-    console.log(`[API] Sunvine Scanner Bridge API listening on port ${PORT}`);
+  return app.listen(Number(PORT), '0.0.0.0', () => {
+    console.log(`[API] Sunvine Scanner Bridge API listening on 0.0.0.0:${PORT}`);
   });
 }
 

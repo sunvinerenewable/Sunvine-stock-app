@@ -116,8 +116,19 @@ export async function getDb(): Promise<DbPool> {
   // Use embedded PGlite for local development and test stability
   const dataDir = path.resolve(process.cwd(), 'local_data/postgres');
   await fs.mkdir(dataDir, { recursive: true });
+
+  // Clear stale postmaster.pid if leftover from an unclean server shutdown
+  const pidFile = path.join(dataDir, 'postmaster.pid');
+  try {
+    await fs.unlink(pidFile);
+    console.log('[DB] Removed stale postmaster.pid');
+  } catch (e: any) {
+    // Ignore ENOENT (file not found)
+  }
+
   console.log(`[DB] Initializing embedded PostgreSQL (PGlite) at ${dataDir}...`);
   const pglite = new PGlite(dataDir);
+  await pglite.waitReady;
   dbInstance = new PGliteAdapter(pglite);
   return dbInstance;
 }

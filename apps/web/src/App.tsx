@@ -2,32 +2,50 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Sun,
   Barcode,
+  Camera,
   ArrowDownLeft,
   ArrowUpRight,
   RotateCcw,
   Wifi,
   WifiOff,
-  CheckCircle,
+  CheckCircle2,
   AlertTriangle,
   XCircle,
-  Settings,
   Keyboard,
   LogOut,
-  PackageCheck
+  FileSpreadsheet,
+  Download,
+  Upload,
+  Layers,
+  Zap,
+  Box,
+  Copy,
+  Check
 } from 'lucide-react';
 import { api } from './api';
 import { localDb, LocalScanRecord } from './db';
+import { CameraScannerModal } from './CameraScannerModal';
+import { exportScansToExcel, parseExcelToScans } from './excelUtils';
 import {
   normalizeSerial,
-  Brand,
-  PanelModel,
-  Warehouse,
-  Party,
-  TransactionType,
-  SyncStatus
+  splitPalletSerials,
+  ItemType,
+  DcrType,
+  SyncStatus,
+  TransactionType
 } from '@sunvine/shared';
 
-// Web Audio API beep synthesizer
+// Pre-defined master lists for quick selection
+const PANEL_BRANDS = ['Sunvine Solar', 'Waaree', 'Goldi Solar', 'Adani Solar', 'Vikram Solar', 'Rayzon Solar'];
+const INVERTER_BRANDS = ['Growatt', 'Sungrow', 'Deye', 'Solis', 'Havells', 'Polycab'];
+
+const PANEL_WATTS = ['540W', '550W', '580W', '600W', '660W', '700W'];
+const INVERTER_CAPACITIES = ['3kW', '5kW', '8kW', '10kW', '15kW', '20kW', '50kW', '100kW'];
+
+const WAREHOUSES = ['Surat Central Warehouse', 'Ahmedabad Depot', 'Site Transit'];
+const PARTIES = ['Sunvine Factory', 'Gujarat Clean Energy Distributors', 'Surat Rooftop Solar Pvt Ltd', 'Reliance Green Projects', 'Direct Customer'];
+
+// Web Audio API feedback
 function playFeedback(success: boolean) {
   try {
     const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
@@ -56,59 +74,47 @@ function playFeedback(success: boolean) {
       if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
     }
   } catch (e) {
-    console.warn('Audio/Haptic not allowed yet', e);
+    console.warn('Audio not allowed yet', e);
   }
 }
 
 export function App() {
-  // Auth state
-  const [token, setToken] = useState<string | null>(api.getToken());
-  const [user, setUser] = useState<any>(null);
-  const [loginEmail, setLoginEmail] = useState('operator@sunvine.in');
-  const [loginPassword, setLoginPassword] = useState('Sunvine@2026');
-  const [authError, setAuthError] = useState('');
-
-  // Mode and Master state
+  // Pre-Scan Attributes
+  const [itemType, setItemType] = useState<ItemType>('SOLAR_PANEL');
+  const [brand, setBrand] = useState('Sunvine Solar');
+  const [capacity, setCapacity] = useState('550W');
+  const [dcrType, setDcrType] = useState<DcrType>('DCR');
+  const [warehouse, setWarehouse] = useState(WAREHOUSES[0]);
   const [mode, setMode] = useState<'INWARD' | 'OUTWARD' | 'RETURN'>('INWARD');
-  const [brands, setBrands] = useState<Brand[]>([]);
-  const [models, setModels] = useState<PanelModel[]>([]);
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [parties, setParties] = useState<Party[]>([]);
-
-  // Batch Context
-  const [selectedBrandId, setSelectedBrandId] = useState('');
-  const [selectedModelId, setSelectedModelId] = useState('');
-  const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
-  const [selectedPartyId, setSelectedPartyId] = useState('');
+  const [party, setParty] = useState(PARTIES[0]);
   const [referenceNo, setReferenceNo] = useState('');
 
   // Scanner Input State
   const [inputValue, setInputValue] = useState('');
   const [softKeyboard, setSoftKeyboard] = useState(false);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [scans, setScans] = useState<LocalScanRecord[]>([]);
-  const [lastMessage, setLastMessage] = useState<{ text: string; isError: boolean } | null>(null);
-
-  // Sync / Summary counts
-  const [summary, setSummary] = useState<Record<string, number>>({ AVAILABLE: 0, DISPATCHED: 0 });
-  const [syncing, setSyncing] = useState(false);
+  const [lastMessage, setLastMessage] = useState<{ text: string; isError: boolean; count?: number } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Focus lock
+  // Keep scanner focused
   useEffect(() => {
     const keepFocus = () => {
-      if (token && document.activeElement !== inputRef.current) {
+      if (!isCameraOpen && document.activeElement !== inputRef.current && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'SELECT') {
         inputRef.current?.focus();
       }
     };
-    const timer = setInterval(keepFocus, 1000);
+    const timer = setInterval(keepFocus, 1200);
     window.addEventListener('click', keepFocus);
     return () => {
       clearInterval(timer);
       window.removeEventListener('click', keepFocus);
     };
-  }, [token]);
+  }, [isCameraOpen]);
 
   // Online / Offline listener
   useEffect(() => {
@@ -120,290 +126,287 @@ export function App() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [selectedBrandId, selectedModelId, selectedWarehouseId]);
+  }, [brand, capacity, warehouse, dcrType]);
 
-  // Load masters upon login
+  // Load history from IndexedDB on startup
   useEffect(() => {
-    if (token) {
-      loadInitialData();
+    localDb.scans.orderBy('timestamp').reverse().limit(100).toArray().then(items => {
+      setScans(items);
+    });
+  }, []);
+
+  // Update default brand & capacity when itemType changes
+  const handleItemTypeChange = (type: ItemType) => {
+    setItemType(type);
+    if (type === 'SOLAR_PANEL') {
+      setBrand(PANEL_BRANDS[0]);
+      setCapacity('550W');
+    } else {
+      setBrand(INVERTER_BRANDS[0]);
+      setCapacity('5kW');
     }
-  }, [token]);
+  };
 
-  // Load models whenever brand changes
-  useEffect(() => {
-    if (selectedBrandId) {
-      api.getPanelModels(selectedBrandId).then(res => {
-        setModels(res.panelModels);
-        if (res.panelModels.length > 0) {
-          setSelectedModelId(res.panelModels[0].id);
-        }
-      }).catch(console.error);
-    }
-  }, [selectedBrandId]);
+  // Main Scan Processing Engine: Handles Single Barcode AND Multi-Serial Pallet QR
+  const processScannedPayload = async (rawPayload: string, source: 'SCANNER' | 'CAMERA_SCAN') => {
+    if (!rawPayload || !rawPayload.trim()) return;
 
-  async function loadInitialData() {
-    try {
-      const [meRes, bRes, wRes, pRes, sRes] = await Promise.all([
-        api.getMe(),
-        api.getBrands(),
-        api.getWarehouses(),
-        api.getParties(),
-        api.getInventorySummary(),
-      ]);
-      setUser(meRes.user);
-      setBrands(bRes.brands);
-      setWarehouses(wRes.warehouses);
-      setParties(pRes.parties);
-      setSummary(sRes.summary);
-
-      if (bRes.brands.length > 0) setSelectedBrandId(bRes.brands[0].id);
-      if (wRes.warehouses.length > 0) setSelectedWarehouseId(wRes.warehouses[0].id);
-      if (pRes.parties.length > 0) setSelectedPartyId(pRes.parties[0].id);
-
-      // Load session history from IndexedDB
-      const history = await localDb.scans.orderBy('timestamp').reverse().limit(50).toArray();
-      setScans(history);
-    } catch (e: any) {
-      console.error('Failed to load initial data', e);
-      if (e.message?.includes('401') || e.message?.includes('UNAUTHORIZED')) {
-        handleLogout();
-      }
-    }
-  }
-
-  async function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthError('');
-    try {
-      const res = await api.login(loginEmail, loginPassword);
-      setToken(res.token);
-    } catch (err: any) {
-      setAuthError(err.message || 'Login failed');
-    }
-  }
-
-  function handleLogout() {
-    api.setToken(null);
-    setToken(null);
-    setUser(null);
-  }
-
-  async function handleScanSubmit(raw: string) {
-    if (!raw || !raw.trim()) return;
-    const normalized = normalizeSerial(raw);
-    if (!normalized) return;
-
-    const selectedModel = models.find(m => m.id === selectedModelId);
-    const wattage = selectedModel ? selectedModel.wattageWp : 550;
-
-    // Check duplicate in current memory / recent scans
-    const existing = scans.find(s => s.normalizedSerial === normalized && s.brandId === selectedBrandId);
-    if (existing) {
+    // Split on newlines, commas, semicolons, tabs, etc.
+    const extractedSerials = splitPalletSerials(rawPayload);
+    if (extractedSerials.length === 0) {
       playFeedback(false);
-      setLastMessage({ text: `DUPLICATE SCANNED: ${normalized}`, isError: true });
+      setLastMessage({ text: 'No valid serial numbers detected in scan.', isError: true });
       return;
     }
 
-    const clientEventId = crypto.randomUUID();
-    const newRecord: LocalScanRecord = {
-      clientEventId,
-      rawSerial: raw,
-      normalizedSerial: normalized,
-      brandId: selectedBrandId,
-      panelModelId: selectedModelId,
-      wattageWp: wattage,
-      warehouseId: selectedWarehouseId,
-      transactionType: mode,
-      partyId: selectedPartyId || undefined,
-      referenceNo: referenceNo || undefined,
-      timestamp: new Date().toISOString(),
-      syncStatus: isOnline ? 'PENDING' : (mode === 'OUTWARD' ? 'CONFLICT' : 'LOCAL_SAVED'),
-      retryCount: 0,
-    };
+    const isPallet = extractedSerials.length > 1;
+    const palletBatchId = isPallet ? `PALLET-${Date.now().toString().slice(-6)}` : undefined;
 
-    // 1. Commit to IndexedDB first (LOCAL SAVED guarantee)
-    await localDb.scans.add(newRecord);
-    setScans(prev => [newRecord, ...prev]);
-    playFeedback(true);
-    setLastMessage({ text: `LOCAL SAVED: ${normalized}`, isError: false });
+    let addedCount = 0;
+    let dupCount = 0;
+    const newRecords: LocalScanRecord[] = [];
 
-    // 2. If online, trigger cloud sync
-    if (isOnline) {
-      syncSingleScan(newRecord);
+    // Check duplicates against current session
+    const seenInSession = new Set(scans.map(s => `${s.brandName}::${s.normalizedSerial}`));
+
+    for (const serial of extractedSerials) {
+      const key = `${brand}::${serial}`;
+      if (seenInSession.has(key)) {
+        dupCount++;
+        continue;
+      }
+      seenInSession.add(key);
+
+      const clientEventId = crypto.randomUUID();
+      const wattageVal = parseInt(capacity.replace(/\D/g, ''), 10) || 550;
+
+      const record: LocalScanRecord = {
+        clientEventId,
+        rawSerial: serial,
+        normalizedSerial: serial,
+        itemType,
+        brandId: '00000000-0000-0000-0000-000000000001',
+        brandName: brand,
+        panelModelId: '00000000-0000-0000-0000-000000000001',
+        capacity,
+        wattageWp: wattageVal,
+        dcrType,
+        warehouseId: '00000000-0000-0000-0000-000000000001',
+        warehouseName: warehouse,
+        transactionType: mode,
+        partyId: undefined,
+        partyName: party,
+        referenceNo: referenceNo || undefined,
+        timestamp: new Date().toISOString(),
+        syncStatus: 'LOCAL_SAVED',
+        sourceChannel: source,
+        palletBatchId,
+        retryCount: 0,
+      };
+
+      newRecords.push(record);
+      addedCount++;
     }
-  }
 
-  async function syncSingleScan(scan: LocalScanRecord) {
-    if (!user) return;
-    try {
-      const res = await api.syncBatch({
-        organizationId: user.organizationId,
-        deviceId: 'BROWSER-GUN-SESSION',
-        operatorId: user.id,
-        transactionType: scan.transactionType,
-        partyId: scan.partyId,
-        referenceNo: scan.referenceNo,
-        items: [{
-          clientEventId: scan.clientEventId,
-          rawSerial: scan.rawSerial,
-          normalizedSerial: scan.normalizedSerial,
-          brandId: scan.brandId,
-          panelModelId: scan.panelModelId,
-          wattageWp: scan.wattageWp,
-          warehouseId: scan.warehouseId,
-          timestamp: scan.timestamp,
-        }],
-      });
+    if (newRecords.length > 0) {
+      // 1. Commit to IndexedDB first (Offline Guaranteed)
+      await localDb.scans.bulkAdd(newRecords);
+      setScans(prev => [...newRecords, ...prev]);
+      playFeedback(true);
 
-      const outcome = res.results[0];
-      let newStatus: SyncStatus = 'CLOUD_CONFIRMED';
-      let isErr = false;
-
-      if (outcome.status === 'ACCEPTED') {
-        newStatus = 'CLOUD_CONFIRMED';
-        setLastMessage({ text: `CLOUD CONFIRMED: ${scan.normalizedSerial}`, isError: false });
-      } else if (outcome.status === 'DUPLICATE') {
-        newStatus = 'REJECTED';
-        isErr = true;
-        playFeedback(false);
-        setLastMessage({ text: `DUPLICATE (Server): ${scan.normalizedSerial}`, isError: true });
-      } else if (outcome.status === 'CONFLICT') {
-        newStatus = 'CONFLICT';
-        isErr = true;
-        playFeedback(false);
-        setLastMessage({ text: `CONFLICT: ${outcome.errorMessage}`, isError: true });
+      if (isPallet) {
+        setLastMessage({
+          text: `PALLET QR DETECTED: ${addedCount} serials split & saved into individual rows! (${dupCount} duplicates skipped)`,
+          isError: false,
+          count: addedCount
+        });
       } else {
-        newStatus = 'REJECTED';
-        isErr = true;
-        playFeedback(false);
-        setLastMessage({ text: `REJECTED: ${outcome.errorMessage || 'Unknown error'}`, isError: true });
+        setLastMessage({
+          text: `SAVED: ${newRecords[0].normalizedSerial} (${brand} ${capacity} ${dcrType})`,
+          isError: false
+        });
       }
 
-      await localDb.scans.update(scan.clientEventId, {
-        syncStatus: newStatus,
-        errorCode: outcome.errorCode,
-        errorMessage: outcome.errorMessage,
+      // 2. Background cloud sync if online
+      if (isOnline) {
+        syncScansToCloud(newRecords);
+      }
+    } else {
+      playFeedback(false);
+      setLastMessage({
+        text: `ALL ${dupCount} SERIAL(S) WERE DUPLICATES in current session!`,
+        isError: true
       });
+    }
+  };
+
+  const syncScansToCloud = async (records: LocalScanRecord[]) => {
+    try {
+      const items = records.map(r => ({
+        clientEventId: r.clientEventId,
+        rawSerial: r.rawSerial,
+        normalizedSerial: r.normalizedSerial,
+        brandId: r.brandId,
+        panelModelId: r.panelModelId,
+        wattageWp: r.wattageWp,
+        warehouseId: r.warehouseId,
+        timestamp: r.timestamp,
+        itemType: r.itemType,
+        dcrType: r.dcrType,
+      }));
+
+      // Call API if server is up
+      const res = await api.syncBatch({
+        organizationId: '00000000-0000-0000-0000-000000000001',
+        deviceId: 'MOBILE-DEVICE-SESSION',
+        operatorId: '10000000-0000-0000-0000-000000000002',
+        transactionType: mode,
+        referenceNo: referenceNo || undefined,
+        items,
+      });
+
+      // Update sync statuses
+      const updated = records.map(r => {
+        const found = res.results.find(resItem => resItem.clientEventId === r.clientEventId);
+        return {
+          ...r,
+          syncStatus: (found?.status === 'ACCEPTED' ? 'CLOUD_CONFIRMED' : 'REJECTED') as SyncStatus,
+        };
+      });
+
+      for (const u of updated) {
+        await localDb.scans.update(u.clientEventId, { syncStatus: u.syncStatus });
+      }
 
       setScans(prev =>
-        prev.map(s => s.clientEventId === scan.clientEventId ? { ...s, syncStatus: newStatus, errorMessage: outcome.errorMessage } : s)
+        prev.map(s => {
+          const u = updated.find(x => x.clientEventId === s.clientEventId);
+          return u ? { ...s, syncStatus: u.syncStatus } : s;
+        })
       );
-
-      // Refresh inventory summary
-      api.getInventorySummary().then(s => setSummary(s.summary)).catch(() => {});
-    } catch (err: any) {
-      console.warn('Sync failed, kept in local queue', err);
-      setLastMessage({ text: `OFFLINE QUEUED: ${scan.normalizedSerial}`, isError: false });
+    } catch (e) {
+      console.warn('Sync delayed, saved locally in IndexedDB', e);
     }
-  }
+  };
 
-  async function triggerSync() {
-    if (syncing || !user) return;
-    setSyncing(true);
+  const triggerSync = async () => {
+    const pending = await localDb.scans.where('syncStatus').equals('LOCAL_SAVED').toArray();
+    if (pending.length > 0) {
+      await syncScansToCloud(pending);
+    }
+  };
+
+  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
     try {
-      const pendingScans = await localDb.scans.where('syncStatus').equals('LOCAL_SAVED').toArray();
-      for (const s of pendingScans) {
-        await syncSingleScan(s);
+      const rows = await parseExcelToScans(file);
+      if (!rows || rows.length === 0) {
+        alert('Uploaded Excel file has no rows.');
+        return;
       }
-    } finally {
-      setSyncing(false);
+
+      let importedCount = 0;
+      const importedRecords: LocalScanRecord[] = [];
+
+      for (const r of rows) {
+        const serial = String(r['Serial Number'] || r['serial'] || r['Serial'] || '').trim();
+        if (!serial) continue;
+
+        const clean = normalizeSerial(serial);
+        const record: LocalScanRecord = {
+          clientEventId: crypto.randomUUID(),
+          rawSerial: clean,
+          normalizedSerial: clean,
+          itemType: (r['Item Type']?.toLowerCase().includes('inverter') ? 'INVERTER' : 'SOLAR_PANEL') as ItemType,
+          brandId: '00000000-0000-0000-0000-000000000001',
+          brandName: r['Brand'] || brand,
+          panelModelId: '00000000-0000-0000-0000-000000000001',
+          capacity: r['Capacity / Wattage'] || capacity,
+          wattageWp: 550,
+          dcrType: (r['DCR Category']?.toUpperCase() === 'NON-DCR' ? 'NON_DCR' : 'DCR') as DcrType,
+          warehouseId: '00000000-0000-0000-0000-000000000001',
+          warehouseName: r['Warehouse'] || warehouse,
+          transactionType: mode,
+          partyName: r['Party / Dealer'] || party,
+          referenceNo: r['Reference / Challan'] || referenceNo,
+          timestamp: new Date().toISOString(),
+          syncStatus: 'LOCAL_SAVED',
+          sourceChannel: 'EXCEL_ACTION',
+          retryCount: 0,
+        };
+
+        importedRecords.push(record);
+        importedCount++;
+      }
+
+      if (importedRecords.length > 0) {
+        await localDb.scans.bulkAdd(importedRecords);
+        setScans(prev => [...importedRecords, ...prev]);
+        alert(`Successfully imported ${importedCount} items from Excel into local stock!`);
+      }
+    } catch (err: any) {
+      alert(`Excel import failed: ${err.message}`);
     }
-  }
+  };
 
-  // Login Screen
-  if (!token) {
-    return (
-      <div className="min-h-screen bg-[#F8FAF9] flex flex-col justify-center px-4 py-8">
-        <div className="max-w-sm w-full mx-auto bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <div className="flex items-center gap-2 mb-6 text-sunvine-700">
-            <Sun className="w-8 h-8 text-sunvine-700" />
-            <div>
-              <h1 className="font-bold text-lg leading-tight">Sunvine Renewable Energy</h1>
-              <p className="text-xs text-gray-500">Scanner Bridge v1.0</p>
-            </div>
-          </div>
+  const copyMobileLink = () => {
+    const url = 'http://10.164.38.32:3000';
+    navigator.clipboard.writeText(url).then(() => {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    });
+  };
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 uppercase mb-1">Email or Username</label>
-              <input
-                type="text"
-                value={loginEmail}
-                onChange={e => setLoginEmail(e.target.value)}
-                className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-sunvine-600 focus:border-transparent"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 uppercase mb-1">Password</label>
-              <input
-                type="password"
-                value={loginPassword}
-                onChange={e => setLoginPassword(e.target.value)}
-                className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-sunvine-600 focus:border-transparent"
-                required
-              />
-            </div>
-
-            {authError && (
-              <div className="text-xs text-red-600 bg-red-50 p-2 rounded border border-red-200">
-                {authError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="w-full py-2.5 bg-sunvine-700 hover:bg-sunvine-800 text-white font-semibold rounded-lg text-sm shadow-sm transition"
-            >
-              Sign In to Scanner Bridge
-            </button>
-          </form>
-
-          <div className="mt-6 pt-4 border-t text-center text-xs text-gray-400">
-            Standard operator accounts: operator@sunvine.in
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Main Mobile Scanner Interface
   return (
     <div className="min-h-screen bg-[#F8FAF9] flex flex-col max-w-lg mx-auto border-x border-gray-200">
-      {/* Top Header Bar */}
-      <header className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between sticky top-0 z-20">
-        <div className="flex items-center gap-2">
-          <Sun className="w-6 h-6 text-sunvine-700" />
-          <div>
-            <h1 className="font-bold text-sm text-gray-900 leading-tight">Sunvine Renewable Energy</h1>
-            <p className="text-[11px] text-gray-500">Scanner Bridge • {user?.username || 'Operator'}</p>
+      {/* Top Header */}
+      <header className="bg-white border-b border-gray-200 px-4 py-3 sticky top-0 z-20">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Sun className="w-6 h-6 text-green-700" />
+            <div>
+              <h1 className="font-bold text-sm text-gray-900 leading-tight">Sunvine Renewable Energy</h1>
+              <p className="text-[11px] text-gray-500 font-medium">Scanner Bridge • Mobile & PC Ready</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isOnline ? (
+              <span className="flex items-center gap-1 text-[11px] text-green-700 bg-green-50 px-2 py-0.5 rounded-full font-medium">
+                <Wifi className="w-3.5 h-3.5" /> Online
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full font-medium">
+                <WifiOff className="w-3.5 h-3.5" /> Offline Mode
+              </span>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {isOnline ? (
-            <span className="flex items-center gap-1 text-[11px] text-sunvine-700 bg-green-50 px-2 py-0.5 rounded-full font-medium">
-              <Wifi className="w-3.5 h-3.5" /> Online
-            </span>
-          ) : (
-            <span className="flex items-center gap-1 text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full font-medium">
-              <WifiOff className="w-3.5 h-3.5" /> Offline
-            </span>
-          )}
-          <button onClick={handleLogout} className="text-gray-400 hover:text-gray-600 p-1">
-            <LogOut className="w-4 h-4" />
+        {/* Hotspot Direct Link Banner */}
+        <div className="mt-2 py-1.5 px-2.5 bg-green-50 border border-green-200 rounded-lg flex items-center justify-between text-xs">
+          <div className="truncate mr-2">
+            <span className="text-gray-600">Phone Hotspot Link: </span>
+            <strong className="text-green-800 font-mono">http://10.164.38.32:3000</strong>
+          </div>
+          <button
+            onClick={copyMobileLink}
+            className="flex items-center gap-1 text-[11px] bg-green-700 hover:bg-green-800 text-white px-2 py-0.5 rounded font-semibold shrink-0"
+          >
+            {copiedLink ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+            {copiedLink ? 'Copied' : 'Copy'}
           </button>
         </div>
       </header>
 
-      {/* Mode Selector Tabs */}
+      {/* Mode Selector */}
       <div className="bg-white px-3 py-2 border-b border-gray-200 grid grid-cols-3 gap-2">
         <button
           onClick={() => setMode('INWARD')}
           className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition ${
-            mode === 'INWARD'
-              ? 'bg-sunvine-700 text-white shadow-sm'
-              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            mode === 'INWARD' ? 'bg-green-700 text-white shadow-sm' : 'bg-gray-100 text-gray-600'
           }`}
         >
           <ArrowDownLeft className="w-4 h-4" /> Inward
@@ -412,9 +415,7 @@ export function App() {
         <button
           onClick={() => setMode('OUTWARD')}
           className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition ${
-            mode === 'OUTWARD'
-              ? 'bg-sunvine-700 text-white shadow-sm'
-              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            mode === 'OUTWARD' ? 'bg-green-700 text-white shadow-sm' : 'bg-gray-100 text-gray-600'
           }`}
         >
           <ArrowUpRight className="w-4 h-4" /> Outward
@@ -423,103 +424,150 @@ export function App() {
         <button
           onClick={() => setMode('RETURN')}
           className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition ${
-            mode === 'RETURN'
-              ? 'bg-sunvine-700 text-white shadow-sm'
-              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            mode === 'RETURN' ? 'bg-green-700 text-white shadow-sm' : 'bg-gray-100 text-gray-600'
           }`}
         >
           <RotateCcw className="w-4 h-4" /> Return
         </button>
       </div>
 
-      {/* Stock Summary Strip */}
-      <div className="bg-[#FAFDFB] border-b border-gray-200 px-4 py-2 flex items-center justify-between text-xs">
-        <div className="flex items-center gap-4">
-          <span>Available: <strong className="text-sunvine-700 font-bold">{summary.AVAILABLE || 0}</strong></span>
-          <span>Dispatched: <strong className="text-gray-700 font-bold">{summary.DISPATCHED || 0}</strong></span>
+      {/* Pre-Scan Configuration Card */}
+      <div className="bg-white p-3 border-b border-gray-200 space-y-2.5">
+        {/* Product Type Toggle: Solar Panel vs Inverter */}
+        <div>
+          <label className="text-[11px] font-bold text-gray-500 uppercase block mb-1">Item Category</label>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => handleItemTypeChange('SOLAR_PANEL')}
+              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+                itemType === 'SOLAR_PANEL'
+                  ? 'bg-green-700 text-white border-green-700'
+                  : 'bg-gray-50 text-gray-700 border-gray-200'
+              }`}
+            >
+              <Zap className="w-4 h-4" /> Solar Panel
+            </button>
+            <button
+              onClick={() => handleItemTypeChange('INVERTER')}
+              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+                itemType === 'INVERTER'
+                  ? 'bg-green-700 text-white border-green-700'
+                  : 'bg-gray-50 text-gray-700 border-gray-200'
+              }`}
+            >
+              <Box className="w-4 h-4" /> Inverter
+            </button>
+          </div>
         </div>
-        <div className="text-[11px] text-gray-500">
-          Session Scans: <strong className="text-gray-800">{scans.length}</strong>
-        </div>
-      </div>
 
-      {/* Active Batch Context Controls */}
-      <div className="bg-white p-3 border-b border-gray-200 space-y-2">
+        {/* Brand & Capacity Selection */}
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="text-[11px] font-semibold text-gray-500 uppercase">Brand</label>
             <select
-              value={selectedBrandId}
-              onChange={e => setSelectedBrandId(e.target.value)}
-              className="w-full text-xs p-1.5 border rounded bg-white font-medium"
+              value={brand}
+              onChange={e => setBrand(e.target.value)}
+              className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
             >
-              {brands.map(b => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[11px] font-semibold text-gray-500 uppercase">Warehouse</label>
-            <select
-              value={selectedWarehouseId}
-              onChange={e => setSelectedWarehouseId(e.target.value)}
-              className="w-full text-xs p-1.5 border rounded bg-white font-medium"
-            >
-              {warehouses.map(w => (
-                <option key={w.id} value={w.id}>{w.name}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="text-[11px] font-semibold text-gray-500 uppercase">Model / Wattage</label>
-            <select
-              value={selectedModelId}
-              onChange={e => setSelectedModelId(e.target.value)}
-              className="w-full text-xs p-1.5 border rounded bg-white font-medium"
-            >
-              {models.map(m => (
-                <option key={m.id} value={m.id}>{m.modelCode} ({m.wattageWp}W)</option>
+              {(itemType === 'SOLAR_PANEL' ? PANEL_BRANDS : INVERTER_BRANDS).map(b => (
+                <option key={b} value={b}>{b}</option>
               ))}
             </select>
           </div>
 
           <div>
             <label className="text-[11px] font-semibold text-gray-500 uppercase">
-              {mode === 'OUTWARD' ? 'Party / Dealer' : 'Supplier / Source'}
+              {itemType === 'SOLAR_PANEL' ? 'Wattage (Wp)' : 'Capacity (kW)'}
             </label>
             <select
-              value={selectedPartyId}
-              onChange={e => setSelectedPartyId(e.target.value)}
-              className="w-full text-xs p-1.5 border rounded bg-white font-medium"
+              value={capacity}
+              onChange={e => setCapacity(e.target.value)}
+              className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
             >
-              {parties.map(p => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+              {(itemType === 'SOLAR_PANEL' ? PANEL_WATTS : INVERTER_CAPACITIES).map(w => (
+                <option key={w} value={w}>{w}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* DCR vs Non-DCR Selector */}
+        <div>
+          <label className="text-[11px] font-bold text-gray-500 uppercase block mb-1">
+            DCR Category (Subsidy vs Non-Subsidy)
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => setDcrType('DCR')}
+              className={`py-1.5 px-3 rounded-lg text-xs font-bold border transition ${
+                dcrType === 'DCR'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-gray-50 text-gray-700 border-gray-200'
+              }`}
+            >
+              ✓ DCR (Subsidy Approved)
+            </button>
+            <button
+              onClick={() => setDcrType('NON_DCR')}
+              className={`py-1.5 px-3 rounded-lg text-xs font-bold border transition ${
+                dcrType === 'NON_DCR'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-gray-50 text-gray-700 border-gray-200'
+              }`}
+            >
+              Non-DCR (Commercial)
+            </button>
+          </div>
+        </div>
+
+        {/* Warehouse & Party / Reference */}
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] font-semibold text-gray-500 uppercase">Warehouse</label>
+            <select
+              value={warehouse}
+              onChange={e => setWarehouse(e.target.value)}
+              className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
+            >
+              {WAREHOUSES.map(w => (
+                <option key={w} value={w}>{w}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-[11px] font-semibold text-gray-500 uppercase">
+              {mode === 'OUTWARD' ? 'Party / Dealer' : 'Source / Supplier'}
+            </label>
+            <select
+              value={party}
+              onChange={e => setParty(e.target.value)}
+              className="w-full text-xs p-2 border rounded-lg bg-white font-medium"
+            >
+              {PARTIES.map(p => (
+                <option key={p} value={p}>{p}</option>
               ))}
             </select>
           </div>
         </div>
 
         <div>
-          <label className="text-[11px] font-semibold text-gray-500 uppercase">Reference / Batch / PO No.</label>
+          <label className="text-[11px] font-semibold text-gray-500 uppercase">Reference / Batch / PO / Challan</label>
           <input
             type="text"
-            placeholder="e.g. GRN-2026-001 or DISP-8801"
+            placeholder="e.g. GRN-2026-001 or INV-8801"
             value={referenceNo}
             onChange={e => setReferenceNo(e.target.value)}
-            className="w-full text-xs p-1.5 border rounded font-mono"
+            className="w-full text-xs p-2 border rounded-lg font-mono"
           />
         </div>
       </div>
 
-      {/* Dedicated Scanner Input Section */}
-      <div className="p-3 bg-white border-b border-gray-200">
-        <div className="flex items-center justify-between mb-1.5">
-          <label className="text-xs font-bold text-sunvine-900 flex items-center gap-1.5">
-            <Barcode className="w-4 h-4 text-sunvine-700" />
+      {/* Dual Scanner Controls: Bluetooth Gun + Camera Scanner */}
+      <div className="p-3 bg-white border-b border-gray-200 space-y-2">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
+            <Barcode className="w-4 h-4 text-green-700" />
             Scanner Gun Ready (Auto-focused)
           </label>
           <button
@@ -530,10 +578,11 @@ export function App() {
             className="text-[11px] text-gray-600 bg-gray-100 hover:bg-gray-200 px-2 py-0.5 rounded flex items-center gap-1"
           >
             <Keyboard className="w-3.5 h-3.5" />
-            {softKeyboard ? 'Hide Soft Keyboard' : 'Enable Soft Keyboard'}
+            {softKeyboard ? 'Hide Soft Keyboard' : 'Manual Keyboard'}
           </button>
         </div>
 
+        {/* Barcode Gun Input (With Pallet QR Detection) */}
         <input
           ref={inputRef}
           type="text"
@@ -542,12 +591,12 @@ export function App() {
           onKeyDown={e => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              handleScanSubmit(inputValue);
+              processScannedPayload(inputValue, 'SCANNER');
               setInputValue('');
             }
           }}
-          placeholder="Point Bluetooth gun & pull trigger..."
-          className="w-full p-3 border-2 border-sunvine-700 rounded-lg text-base font-mono bg-[#FAFDFB] focus:outline-none focus:ring-2 focus:ring-sunvine-600"
+          placeholder="Point Bluetooth Gun & Pull Trigger (Single or Pallet QR)..."
+          className="w-full p-3 border-2 border-green-700 rounded-lg text-sm font-mono bg-[#FAFDFB] focus:outline-none focus:ring-2 focus:ring-green-600"
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="off"
@@ -555,93 +604,134 @@ export function App() {
           inputMode={softKeyboard ? 'text' : 'none'}
         />
 
+        {/* Live Camera Scanner Button */}
+        <button
+          onClick={() => setIsCameraOpen(true)}
+          className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-2 shadow-sm transition"
+        >
+          <Camera className="w-4 h-4" />
+          Scan with Mobile Camera (QR / Barcode / Pallet)
+        </button>
+
+        {/* Status Alert Banner */}
         {lastMessage && (
           <div
-            className={`mt-2 p-2 rounded text-xs font-semibold flex items-center gap-1.5 ${
+            className={`p-2.5 rounded-lg text-xs font-semibold flex items-center gap-2 ${
               lastMessage.isError
                 ? 'bg-red-50 text-red-700 border border-red-200'
                 : 'bg-green-50 text-green-800 border border-green-200'
             }`}
           >
-            {lastMessage.isError ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
-            {lastMessage.text}
+            {lastMessage.isError ? (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
+            <div className="leading-tight">{lastMessage.text}</div>
           </div>
         )}
       </div>
 
-      {/* Recent Scans Session List */}
+      {/* Excel Mobile-to-PC Import & Export Bar */}
+      <div className="bg-[#FAFDFB] border-b border-gray-200 p-3 flex items-center justify-between gap-2">
+        <button
+          onClick={() => exportScansToExcel(scans)}
+          className="flex-1 py-2 px-3 bg-green-700 hover:bg-green-800 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
+        >
+          <Download className="w-4 h-4" /> Export to Excel (.xlsx)
+        </button>
+
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          className="py-2 px-3 bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5"
+        >
+          <Upload className="w-4 h-4" /> Import Excel
+        </button>
+
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={handleImportExcel}
+          accept=".xlsx,.xls,.csv"
+          className="hidden"
+        />
+      </div>
+
+      {/* Session History & Scanned Serials List */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2">
         <div className="flex items-center justify-between text-xs text-gray-500 font-semibold mb-1">
-          <span>Scanned Serials ({scans.length})</span>
+          <span>Recorded Serials ({scans.length})</span>
           {scans.length > 0 && (
             <button
-              onClick={() => {
-                if (confirm('Clear local session list?')) {
+              onClick={async () => {
+                if (confirm('Clear all local scans from this device?')) {
+                  await localDb.scans.clear();
                   setScans([]);
                 }
               }}
-              className="text-[11px] text-gray-400 hover:text-gray-600"
+              className="text-[11px] text-red-500 hover:text-red-700"
             >
-              Clear View
+              Clear All
             </button>
           )}
         </div>
 
         {scans.length === 0 ? (
           <div className="text-center py-12 text-gray-400 text-xs">
-            <PackageCheck className="w-8 h-8 mx-auto mb-2 text-gray-300" />
-            No scans in this session yet. Pull the scanner trigger to record solar panels.
+            <Layers className="w-8 h-8 mx-auto mb-2 text-gray-300" />
+            No panels or inverters recorded yet.<br />
+            Scan with your Bluetooth gun or tap "Scan with Mobile Camera".
           </div>
         ) : (
-          scans.map(s => (
+          scans.map((s, idx) => (
             <div
-              key={s.clientEventId}
+              key={s.clientEventId || idx}
               className={`p-2.5 bg-white rounded-lg border text-xs flex items-center justify-between shadow-2xs ${
                 s.syncStatus === 'REJECTED'
-                  ? 'border-red-200 bg-red-50/30'
-                  : s.syncStatus === 'CONFLICT'
-                  ? 'border-amber-200 bg-amber-50/30'
+                  ? 'border-red-200 bg-red-50/40'
                   : 'border-gray-200'
               }`}
             >
               <div>
-                <div className="font-mono font-bold text-gray-900 text-sm">{s.normalizedSerial}</div>
-                <div className="text-[11px] text-gray-500">
-                  {s.transactionType} • {new Date(s.timestamp).toLocaleTimeString()}
+                <div className="font-mono font-bold text-gray-900 text-sm flex items-center gap-1.5">
+                  {s.normalizedSerial}
+                  {s.palletBatchId && (
+                    <span className="text-[9px] bg-purple-100 text-purple-800 font-sans px-1.5 py-0.2 rounded font-bold">
+                      PALLET
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-gray-500 mt-0.5">
+                  {s.brandName} • {s.capacity} • <span className={s.dcrType === 'DCR' ? 'text-emerald-700 font-semibold' : 'text-blue-700 font-semibold'}>{s.dcrType === 'DCR' ? 'DCR' : 'Non-DCR'}</span>
+                </div>
+                <div className="text-[10px] text-gray-400">
+                  {s.warehouseName} • {new Date(s.timestamp).toLocaleTimeString()} • {s.sourceChannel}
                 </div>
               </div>
 
-              <div>
-                {s.syncStatus === 'CLOUD_CONFIRMED' && (
-                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-green-100 text-green-800">
-                    CONFIRMED
-                  </span>
-                )}
-                {s.syncStatus === 'LOCAL_SAVED' && (
-                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-100 text-blue-800">
-                    LOCAL SAVED
-                  </span>
-                )}
-                {s.syncStatus === 'PENDING' && (
-                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-yellow-100 text-yellow-800">
-                    SYNCING...
-                  </span>
-                )}
-                {s.syncStatus === 'CONFLICT' && (
-                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800">
-                    PROVISIONAL / CONFLICT
-                  </span>
-                )}
-                {s.syncStatus === 'REJECTED' && (
-                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-red-100 text-red-800">
-                    {s.errorCode === 'DUPLICATE_SERIAL' ? 'DUPLICATE' : 'REJECTED'}
-                  </span>
-                )}
+              <div className="text-right">
+                <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
+                  s.syncStatus === 'CLOUD_CONFIRMED'
+                    ? 'bg-green-100 text-green-800'
+                    : 'bg-blue-100 text-blue-800'
+                }`}>
+                  {s.syncStatus === 'CLOUD_CONFIRMED' ? 'CONFIRMED' : 'LOCAL SAVED'}
+                </span>
+                <div className="text-[10px] text-gray-500 mt-1">{s.transactionType}</div>
               </div>
             </div>
           ))
         )}
       </div>
+
+      {/* Camera Scanner Modal Component */}
+      <CameraScannerModal
+        isOpen={isCameraOpen}
+        onClose={() => setIsCameraOpen(false)}
+        onScan={(text) => {
+          processScannedPayload(text, 'CAMERA_SCAN');
+        }}
+      />
     </div>
   );
 }
