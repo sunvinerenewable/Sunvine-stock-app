@@ -119,6 +119,7 @@ export function App() {
   const [inputValue, setInputValue] = useState('');
   const [softKeyboard, setSoftKeyboard] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [cameraMode, setCameraMode] = useState<'INVENTORY' | 'GUN_PAIRING'>('INVENTORY');
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [scans, setScans] = useState<LocalScanRecord[]>([]);
   const [lastMessage, setLastMessage] = useState<{ text: string; isError: boolean } | null>(null);
@@ -306,23 +307,45 @@ export function App() {
     }
   };
 
-  // Method B: Connect Gun by Scanning Pairing Barcode / Test Trigger
+  // Connect Gun by Scanning Gun's QR Code or Serial
   const handleGunPairingScan = (scannedCode: string) => {
     const clean = scannedCode.trim();
     if (!clean) return;
 
-    const name = `Bluetooth Gun (${clean.slice(0, 12)})`;
-    const id = `SCAN-PAIR-${Date.now().toString().slice(-4)}`;
+    let detectedName = 'Bluetooth Gun';
+    let detectedId = clean;
+
+    const macMatch = clean.match(/([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})/);
+    if (macMatch) {
+      detectedId = macMatch[0].toUpperCase();
+      detectedName = `Bluetooth Gun [${detectedId.slice(-5)}]`;
+    } else if (/^[0-9A-Fa-f]{12}$/.test(clean)) {
+      detectedId = clean.match(/.{2}/g)!.join(':').toUpperCase();
+      detectedName = `Bluetooth Gun [${detectedId.slice(-5)}]`;
+    } else {
+      if (/netum/i.test(clean)) detectedName = 'Netum Barcode Gun';
+      else if (/honeywell/i.test(clean)) detectedName = 'Honeywell Scanner';
+      else if (/zebra/i.test(clean)) detectedName = 'Zebra Scanner';
+      else if (/eyoyo/i.test(clean)) detectedName = 'Eyoyo Barcode Gun';
+      else if (/trohestar/i.test(clean)) detectedName = 'Trohestar Scanner';
+      else detectedName = `Scanner Gun (${clean.slice(0, 14)})`;
+
+      detectedId = clean.length > 22 ? clean.slice(0, 22) + '...' : clean;
+    }
 
     setGunConnected(true);
-    setGunDeviceName(name);
-    setGunDeviceId(id);
+    setGunDeviceName(detectedName);
+    setGunDeviceId(detectedId);
     localStorage.setItem('sunvine_gun_connected', 'true');
-    localStorage.setItem('sunvine_gun_name', name);
-    localStorage.setItem('sunvine_gun_id', id);
+    localStorage.setItem('sunvine_gun_name', detectedName);
+    localStorage.setItem('sunvine_gun_id', detectedId);
     setShowBluetoothModal(false);
     playFeedback(true);
-    setLastMessage({ text: `✓ Gun Paired & Connected via QR Scan: ${name}`, isError: false });
+    setLastMessage({ text: `✓ Bluetooth Gun Connected via QR: ${detectedName} (${detectedId})`, isError: false });
+
+    setTimeout(() => {
+      inputRef.current?.focus();
+    }, 300);
   };
 
   const disconnectGun = () => {
@@ -339,6 +362,7 @@ export function App() {
       setLastMessage({ text: '🔫 Gun is active: Point Bluetooth gun at barcode and pull trigger.', isError: false });
     } else {
       // Gun not connected: open mobile camera scanner by default!
+      setCameraMode('INVENTORY');
       setIsCameraOpen(true);
     }
   };
@@ -866,7 +890,10 @@ export function App() {
           <div>
             {/* If gun NOT connected -> Big Camera Button by default! */}
             <button
-              onClick={() => setIsCameraOpen(true)}
+              onClick={() => {
+                setCameraMode('INVENTORY');
+                setIsCameraOpen(true);
+              }}
               className="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-extrabold rounded-xl flex items-center justify-center gap-2 shadow-md transition"
             >
               <Camera className="w-5 h-5" />
@@ -1215,14 +1242,36 @@ export function App() {
             </div>
 
             <div className="my-3 space-y-3.5 text-xs">
-              {/* Method 1: Web Bluetooth Search */}
+              {/* Method 1: Scan Gun's QR Code with Phone Camera (PRIMARY) */}
+              <div className="p-3.5 bg-emerald-50 border-2 border-emerald-400 rounded-xl space-y-2.5 shadow-sm">
+                <div className="flex items-center gap-1.5 text-emerald-900 font-extrabold text-xs">
+                  <Camera className="w-4 h-4 text-emerald-700" />
+                  Method 1: Scan Gun's QR Code with Phone Camera
+                </div>
+                <p className="text-[11px] text-emerald-800 leading-snug">
+                  Gun par lage hue QR Code ya Barcode sticker ko phone camera se scan karke gun ko turant connect karein:
+                </p>
+                <button
+                  onClick={() => {
+                    setCameraMode('GUN_PAIRING');
+                    setShowBluetoothModal(false);
+                    setIsCameraOpen(true);
+                  }}
+                  className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 shadow-sm transition"
+                >
+                  <Camera className="w-4 h-4" />
+                  Open Camera to Scan Gun's QR
+                </button>
+              </div>
+
+              {/* Method 2: Direct Web Bluetooth Search */}
               <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-2">
                 <strong className="text-blue-900 flex items-center gap-1.5">
                   <BluetoothSearching className="w-4 h-4 text-blue-700" />
-                  Method 1: Direct Bluetooth Search
+                  Method 2: Direct Bluetooth Search
                 </strong>
                 <p className="text-[11px] text-blue-800">
-                  Search nearby Bluetooth barcode scanners to pair directly.
+                  Search nearby Bluetooth barcode scanners to pair directly without QR.
                 </p>
                 <button
                   onClick={connectBluetoothGunViaBT}
@@ -1232,23 +1281,18 @@ export function App() {
                 </button>
               </div>
 
-              {/* Method 2: Gun Pairing by Scanning QR */}
-              <div className="p-3 bg-green-50 border border-green-200 rounded-xl space-y-2">
-                <strong className="text-green-900 flex items-center gap-1.5">
-                  <QrCode className="w-4 h-4 text-green-700" />
-                  Method 2: Scan Pairing Barcode with Gun
+              {/* Method 3: Gun Pairing by Manual Serial or Trigger */}
+              <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl space-y-2">
+                <strong className="text-gray-800 flex items-center gap-1.5">
+                  <QrCode className="w-4 h-4 text-gray-700" />
+                  Method 3: Enter Gun Serial or Pull Trigger
                 </strong>
-                <p className="text-[11px] text-green-800">
-                  Point your Bluetooth gun and scan this pairing code, or pull trigger into the box below:
+                <p className="text-[11px] text-gray-600">
+                  Type gun serial/MAC manually or pull the gun trigger directly into this box:
                 </p>
-
-                <div className="bg-white p-2 border border-green-300 rounded-lg text-center font-mono font-extrabold text-sm tracking-wider text-green-900 select-all">
-                  SUNVINE-GUN-PAIR-2026
-                </div>
-
                 <input
                   type="text"
-                  placeholder="Scan pairing code with gun here..."
+                  placeholder="Enter gun serial or pull trigger..."
                   value={pairingScanInput}
                   onChange={e => {
                     const val = e.target.value;
@@ -1377,11 +1421,25 @@ export function App() {
       {/* Camera Scanner Modal Component */}
       <CameraScannerModal
         isOpen={isCameraOpen}
-        onClose={() => setIsCameraOpen(false)}
+        onClose={() => {
+          setIsCameraOpen(false);
+          setCameraMode('INVENTORY');
+        }}
         onScan={(text) => {
           setIsCameraOpen(false);
-          handleIncomingScan(text, 'CAMERA_SCAN');
+          if (cameraMode === 'GUN_PAIRING') {
+            handleGunPairingScan(text);
+          } else {
+            handleIncomingScan(text, 'CAMERA_SCAN');
+          }
+          setCameraMode('INVENTORY');
         }}
+        title={cameraMode === 'GUN_PAIRING' ? "Scan Gun's QR Code / Sticker" : 'Sunvine Live Camera Scanner'}
+        instructionText={
+          cameraMode === 'GUN_PAIRING'
+            ? 'Point camera at the QR code / sticker on your Gun'
+            : 'Align Barcode or Pallet QR inside square box'
+        }
       />
     </div>
   );

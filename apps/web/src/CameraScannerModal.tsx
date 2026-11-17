@@ -6,9 +6,11 @@ interface CameraScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onScan: (scannedText: string) => void;
+  title?: string;
+  instructionText?: string;
 }
 
-export function CameraScannerModal({ isOpen, onClose, onScan }: CameraScannerModalProps) {
+export function CameraScannerModal({ isOpen, onClose, onScan, title, instructionText }: CameraScannerModalProps) {
   const [cameras, setCameras] = useState<any[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState<string>('');
   const [torchOn, setTorchOn] = useState<boolean>(false);
@@ -132,7 +134,7 @@ export function CameraScannerModal({ isOpen, onClose, onScan }: CameraScannerMod
       <div className="flex items-center justify-between text-white pb-2 z-10">
         <div className="flex items-center gap-2">
           <Camera className="w-5 h-5 text-green-400" />
-          <span className="font-semibold text-sm">Sunvine Live Camera Scanner</span>
+          <span className="font-semibold text-sm">{title || 'Sunvine Live Camera Scanner'}</span>
         </div>
         <button
           onClick={() => {
@@ -155,8 +157,8 @@ export function CameraScannerModal({ isOpen, onClose, onScan }: CameraScannerMod
           </div>
         )}
 
-        <div className="absolute bottom-4 text-center text-xs text-gray-300 bg-black/60 px-3 py-1.5 rounded-full pointer-events-none">
-          Align Barcode or Pallet QR inside square box
+        <div className="absolute bottom-4 text-center text-xs text-gray-200 bg-black/75 px-3 py-1.5 rounded-full pointer-events-none font-medium">
+          {instructionText || 'Align Barcode or Pallet QR inside square box'}
         </div>
       </div>
 
