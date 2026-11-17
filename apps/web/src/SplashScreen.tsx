@@ -6,23 +6,23 @@ interface SplashScreenProps {
 
 export function SplashScreen({ onFinish }: SplashScreenProps) {
   // Steps:
-  // 0: Symbol in center (0 - 600ms)
-  // 1: Scanner laser beam sweeps down across 'S' symbol (600ms - 1700ms)
-  // 2: Scan success BEEP + laser flash (1700ms - 2000ms)
-  // 3: 'SUNVINE RENEWABLE' text smoothly expands and reveals beside the symbol (2000ms - 2800ms)
-  // 4: Simple elegant tagline fades in (2800ms - 3800ms)
-  // 5: Finish & enter app (3800ms)
+  // 0: Symbol in center (0 - 400ms)
+  // 1: Scanner laser beam sweeps down across 'S' symbol (400ms - 1500ms)
+  // 2: Scan success BEEP + laser lock (1500ms - 1800ms)
+  // 3: 'SUNVINE RENEWABLE' text smoothly reveals beside symbol with fluid ease (1800ms - 2900ms)
+  // 4: 'Scan with Sunvine' title fades in gently (2900ms - 4200ms)
+  // 5: Finish & enter app (4200ms)
   const [step, setStep] = useState<number>(0);
 
   useEffect(() => {
-    const t1 = setTimeout(() => setStep(1), 500);   // Laser starts sweeping
+    const t1 = setTimeout(() => setStep(1), 400);   // Laser starts sweeping
     const t2 = setTimeout(() => {
       setStep(2);                                    // Beep & scan locked
       playScannerBeep();
-    }, 1600);
-    const t3 = setTimeout(() => setStep(3), 1900);  // Reveal text
-    const t4 = setTimeout(() => setStep(4), 2600);  // Simple tagline
-    const t5 = setTimeout(() => onFinish(), 3900);  // Enter main app
+    }, 1500);
+    const t3 = setTimeout(() => setStep(3), 1800);  // Smooth fluid reveal
+    const t4 = setTimeout(() => setStep(4), 2800);  // "Scan with Sunvine" fades in
+    const t5 = setTimeout(() => onFinish(), 4300);  // Enter main app
 
     return () => {
       clearTimeout(t1);
@@ -80,21 +80,23 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
       {/* Center Stage: Scanner & Brand Reveal */}
       <div className="flex-1 flex flex-col items-center justify-center w-full max-w-xl px-4">
         {/* Horizontal Brand Container (Always in one row on mobile and desktop) */}
-        <div className="flex flex-row items-center justify-center gap-2 sm:gap-3 transition-all duration-700 ease-out">
+        <div className="flex flex-row items-center justify-center gap-2.5 sm:gap-4">
           {/* Symbol Container (Target of the laser scanner) */}
           <div className="relative shrink-0 flex items-center justify-center p-1">
             {/* The 'S' Symbol Image */}
             <img
               src="/sunvine-symbol.png"
               alt="Sunvine Symbol"
-              className="h-16 sm:h-20 w-auto object-contain transition-transform duration-500"
+              className={`h-16 sm:h-20 w-auto object-contain transition-transform duration-700 ease-out ${
+                step >= 2 ? 'scale-105' : 'scale-100'
+              }`}
             />
 
             {/* Realistic Barcode Scanner Red Laser Beam */}
             {step === 1 && (
               <div className="absolute inset-x-0 pointer-events-none animate-laser-sweep">
                 <div className="w-full h-[2.5px] bg-red-600 shadow-[0_0_8px_#EF4444,0_0_16px_#DC2626]" />
-                <div className="w-full h-4 bg-gradient-to-b from-red-500/25 to-transparent" />
+                <div className="w-full h-4 bg-gradient-to-b from-red-500/20 to-transparent" />
               </div>
             )}
 
@@ -104,12 +106,12 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
             )}
           </div>
 
-          {/* 'SUNVINE RENEWABLE' Text: Decoded and Revealed beside S Symbol */}
+          {/* 'SUNVINE RENEWABLE' Text: Fluid Decoded Reveal beside S Symbol */}
           <div
-            className={`transition-all duration-800 ease-out overflow-hidden flex items-center ${
+            className={`flex items-center overflow-hidden transition-all duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)] ${
               step >= 3
-                ? 'max-w-[320px] sm:max-w-[420px] opacity-100 translate-x-0'
-                : 'max-w-0 opacity-0 -translate-x-4'
+                ? 'max-w-[340px] sm:max-w-[440px] opacity-100 translate-x-0 scale-100'
+                : 'max-w-0 opacity-0 -translate-x-6 scale-95'
             }`}
           >
             <img
@@ -120,18 +122,15 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
           </div>
         </div>
 
-        {/* Clean, Simple Typography Tagline (No Capsules, No Badges) */}
+        {/* Clean, Simple Typography Tagline: Only "Scan with Sunvine" */}
         <div
-          className={`mt-8 text-center transition-all duration-700 ease-out ${
+          className={`mt-8 text-center transition-all duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             step >= 4 ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
           }`}
         >
           <h2 className="text-base sm:text-lg font-semibold tracking-wide text-gray-800">
             Scan with Sunvine
           </h2>
-          <p className="text-xs sm:text-sm text-gray-500 font-normal mt-1 tracking-normal">
-            Precision Solar Stock Bridge
-          </p>
         </div>
       </div>
 
