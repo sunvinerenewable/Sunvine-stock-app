@@ -1,16 +1,38 @@
 {
-  "short_name": "Sunvine Scanner",
+  "short_name": "Sunvine Scan",
   "name": "Sunvine Renewable Energy Scanner Bridge",
+  "description": "Solar Barcode, QR & Pallet Inward-Outward Scanner Bridge with Excel Sync",
   "icons": [
     {
-      "src": "/icon.svg",
-      "type": "image/svg+xml",
-      "sizes": "192x192 512x512"
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
     }
   ],
   "start_url": "/",
-  "background_color": "#F8FAF9",
+  "scope": "/",
+  "background_color": "#FFFFFF",
   "theme_color": "#16803C",
   "display": "standalone",
-  "orientation": "portrait"
+  "orientation": "portrait-primary",
+  "categories": ["business", "productivity", "utilities"]
 }

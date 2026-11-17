@@ -128,6 +128,26 @@ export function App() {
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Bluetooth Gun State (Dual Connect: Bluetooth Search or Pairing QR Scan)
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
+
+  useEffect(() => {
+    const handler = (e: any) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    if (outcome === 'accepted') {
+      setDeferredInstallPrompt(null);
+    }
+  };
+
   const [gunConnected, setGunConnected] = useState<boolean>(() => {
     const saved = localStorage.getItem('sunvine_gun_connected');
     return saved === 'true';
@@ -644,6 +664,21 @@ export function App() {
             {copiedLink ? 'Copied' : 'Copy'}
           </button>
         </div>
+
+        {/* 📲 PWA 1-Click Mobile Install Banner */}
+        {deferredInstallPrompt && (
+          <div className="mt-2 py-1.5 px-3 bg-gradient-to-r from-emerald-600 to-green-700 text-white rounded-lg flex items-center justify-between text-xs shadow-sm">
+            <span className="font-semibold flex items-center gap-1.5">
+              📲 Install Sunvine App on Phone
+            </span>
+            <button
+              onClick={handleInstallPwa}
+              className="bg-white text-emerald-800 text-[11px] font-bold px-2.5 py-0.5 rounded shadow hover:bg-gray-100 transition"
+            >
+              Install
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Mode Selector */}
