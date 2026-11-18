@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sunvine Scanner</string>
+    <string name="title_activity_main">Sunvine Scanner</string>
+    <string name="package_name">com.sunvine.scanner</string>
+    <string name="custom_url_scheme">com.sunvine.scanner</string>
+</resources>

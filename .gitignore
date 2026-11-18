@@ -6,6 +6,7 @@ node_modules/
 dist/
 build/
 .cache/
+*.apk
 
 # Environment variables & secrets
 .env
