@@ -5,6 +5,10 @@
 
 ## 1. System Overview
 
+**Migration status at `58d8f11`.** This specification describes the target architecture. The current browser has both an Express client and a Supabase client that can commit inward batches and outward dispatches directly. Dexie stores local records. The API supports pg and PGlite, and its database initialization code includes migration and seed execution. Check the configured database before starting it. The Drive worker below is planned; this checkout contains a reconciliation proof of concept and no apps/worker workspace.
+
+Before moving writes between backends, identify the active writer for each operation and reconcile pending events by client event ID. Validate a retry and rollback against disposable inventory before switching traffic. See [the implementation baseline](tech-stack.md) for source locations.
+
 Sunvine Renewable Energy Scanner Bridge links mobile barcode scanners directly to an authoritative central PostgreSQL inventory database, keeping a canonical `SUNVINE_MASTER_STOCK.xlsx` workbook on Google Drive continuously synchronized.
 
 ```text
@@ -41,6 +45,18 @@ Sunvine Renewable Energy Scanner Bridge links mobile barcode scanners directly t
 ---
 
 ## 2. Component Design
+
+### Proposed API migration and rollout
+
+| Target path | Responsibility |
+| --- | --- |
+| `apps/api/src/bootstrap/` | Validate configuration, initialize approved services, configure Helmet, logging and telemetry, and handle graceful shutdown. |
+| `apps/api/src/modules/<feature>/` | Group routes, controllers, services, repositories and a dedicated `<feature>.types.ts` by feature. Candidate boundaries include authentication, inventory and scan events. |
+| `apps/api/src/shared/` | API-wide error handling, request context and common schemas. Cross-workspace contracts belong in `packages/shared`. |
+
+Start with one existing feature on the current database. Preserve its endpoint, authorization, request and response contracts. Before cutover, trace the active writer and test acknowledgement, replay of the same client event ID and queued scans from an installed client using disposable data. Keep the previous endpoint implementation available for rollback. Reconcile event IDs and stock state before resuming traffic on the prior writer. Obtain owner agreement on any writer, database or sync change before implementation.
+
+MongoDB adoption requires a separate storage decision covering tenant-scoped uniqueness, atomic dispatch, migration, reconciliation and rollback. Define the purpose and failure behavior of Redis before adding it. For PM2 clustering, separate migrations and seeds from worker startup and verify stateless request handling across workers. Place Nginx in front of the API for TLS, trusted proxy headers and Gzip. Verify health checks and graceful reload before rollout.
 
 ### 2.1 Frontend PWA (`apps/web`)
 - **Framework:** React 19 + TypeScript + Vite + Tailwind CSS.

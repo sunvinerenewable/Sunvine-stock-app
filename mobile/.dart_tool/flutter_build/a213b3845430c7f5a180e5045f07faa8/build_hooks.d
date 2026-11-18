@@ -1,0 +1,1 @@
+ D:\\Repo\\sunvine-scanner-bridge\\mobile\\.dart_tool\\flutter_build\\a213b3845430c7f5a180e5045f07faa8\\build_hooks_result.json:  D:\\Repo\\sunvine-scanner-bridge\\mobile\\.dart_tool\\package_config.json D:\\Repo\\sunvine-scanner-bridge\\mobile\\pubspec.yaml d:\\repo\\sunvine-scanner-bridge\\mobile\\.dart_tool\\package_config.json

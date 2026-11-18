@@ -8,10 +8,11 @@
     "apps/*"
   ],
   "scripts": {
+    "hooks:install": "node scripts/install-hooks.mjs",
+    "guard:staged": "node scripts/guardrails.mjs staged",
     "build": "npm run --workspaces --if-present build",
     "test": "npm run --workspaces --if-present test",
     "lint": "npm run --workspaces --if-present lint",
-    "dev:web": "npm --workspace=apps/web run dev",
     "dev:api": "npm --workspace=apps/api run dev",
     "dev:worker": "npm --workspace=apps/worker run dev",
     "poc:scanner": "node tests/poc/scanner_test.mjs",
