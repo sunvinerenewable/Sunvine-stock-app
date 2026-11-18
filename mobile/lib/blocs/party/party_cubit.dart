@@ -1,0 +1,44 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../services/supabase_service.dart';
+import '../../models/party_model.dart';
+import 'party_state.dart';
+
+class PartyCubit extends Cubit<PartyState> {
+  final SupabaseService _supabaseService;
+
+  PartyCubit(this._supabaseService) : super(PartyInitial());
+
+  Future<void> loadParties(String type) async {
+    emit(PartyLoading());
+    try {
+      final list = await _supabaseService.getParties(type);
+      emit(PartyLoaded(list));
+    } catch (e) {
+      emit(PartyError(e.toString()));
+    }
+  }
+
+  Future<PartyModel?> addParty({
+    required String name,
+    required String type,
+    String? phone,
+    String? city,
+  }) async {
+    try {
+      final added = await _supabaseService.addParty(
+        name: name,
+        type: type,
+        phone: phone,
+        city: city,
+      );
+      if (state is PartyLoaded) {
+        final current = (state as PartyLoaded).parties;
+        emit(PartyLoaded([added, ...current]));
+      }
+      return added;
+    } catch (e) {
+      emit(PartyError(e.toString()));
+      return null;
+    }
+  }
+}
