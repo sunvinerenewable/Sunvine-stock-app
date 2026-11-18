@@ -58,27 +58,10 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
 
   return (
     <div
-      onClick={onFinish}
-      className="fixed inset-0 z-50 flex flex-col justify-between items-center bg-white text-gray-900 p-6 select-none cursor-pointer overflow-hidden"
+      className="fixed inset-0 z-50 flex flex-col justify-center items-center bg-white text-gray-900 p-6 select-none cursor-default overflow-hidden"
     >
-      {/* Top Header */}
-      <div className="w-full max-w-lg flex items-center justify-between text-xs text-gray-400 pt-2">
-        <span className="font-mono text-[11px] tracking-wider text-gray-400">
-          SUNVINE SCANNER
-        </span>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onFinish();
-          }}
-          className="text-[12px] font-medium text-gray-500 hover:text-gray-800 transition px-2 py-1 rounded"
-        >
-          Skip →
-        </button>
-      </div>
-
       {/* Center Stage: Scanner & Brand Reveal */}
-      <div className="flex-1 flex flex-col items-center justify-center w-full max-w-xl px-4">
+      <div className="flex flex-col items-center justify-center w-full max-w-xl px-4">
         {/* Horizontal Brand Container (Always in one row on mobile and desktop) */}
         <div className="flex flex-row items-center justify-center gap-2.5 sm:gap-4">
           {/* Symbol Container (Target of the laser scanner) */}
@@ -132,14 +115,6 @@ export function SplashScreen({ onFinish }: SplashScreenProps) {
             Scan with Sunvine
           </h2>
         </div>
-      </div>
-
-      {/* Footer Hint */}
-      <div className="w-full max-w-lg flex items-center justify-between text-[11px] text-gray-400 border-t border-gray-100 pt-3">
-        <span className="font-mono text-[10px] text-green-700 font-medium">
-          {step >= 2 ? '● System Ready' : 'Scanning Symbol...'}
-        </span>
-        <span className="text-gray-400 text-[10px]">Tap anywhere to continue</span>
       </div>
 
       {/* Laser Sweep Animation */}

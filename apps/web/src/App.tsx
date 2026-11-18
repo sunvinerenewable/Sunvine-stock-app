@@ -622,8 +622,13 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#F8FAF9] flex flex-col max-w-lg mx-auto border-x border-gray-200">
-      {/* Top Header Bar */}
-      <header className="bg-white border-b border-gray-200 px-4 py-3 sticky top-0 z-20 shadow-2xs">
+      {/* Top Header Bar with Camera Notch & Status Bar Blank Space */}
+      <header
+        className="bg-white border-b border-gray-200 px-4 pb-3 sticky top-0 z-20 shadow-2xs"
+        style={{
+          paddingTop: 'max(env(safe-area-inset-top, 0px), 38px)'
+        }}
+      >
         <div className="flex items-center justify-between">
           <div
             className="flex items-center gap-2.5 cursor-pointer"

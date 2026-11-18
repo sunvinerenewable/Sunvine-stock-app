@@ -129,7 +129,12 @@ export function CameraScannerModal({ isOpen, onClose, onScan, title, instruction
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex flex-col justify-between p-4">
+    <div
+      className="fixed inset-0 z-50 bg-black/80 flex flex-col justify-between p-4"
+      style={{
+        paddingTop: 'max(env(safe-area-inset-top, 0px), 38px)'
+      }}
+    >
       {/* Header Controls */}
       <div className="flex items-center justify-between text-white pb-2 z-10">
         <div className="flex items-center gap-2">
