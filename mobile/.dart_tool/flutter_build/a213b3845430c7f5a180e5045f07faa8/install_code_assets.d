@@ -1,1 +1,0 @@
- D:\\Repo\\sunvine-scanner-bridge\\mobile\\.dart_tool\\flutter_build\\a213b3845430c7f5a180e5045f07faa8\\native_assets.json: 

@@ -34,5 +34,13 @@ local_data/
 Thumbs.db
 .vscode/
 .idea/
+# Flutter & Android build artifacts
+.dart_tool/
+mobile/.dart_tool/
+.gradle/
+*.gradle/
+mobile/.gradle/
+mobile/android/.gradle/
+mobile/build/
+mobile/android/app/build/
 mobile/*.png
-R
