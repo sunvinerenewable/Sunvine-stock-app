@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -12,36 +16,147 @@ import 'widgets/staging_tray_list.dart';
 import 'modals/outward_merge_dialog.dart';
 
 class ContinuousScannerView extends StatefulWidget {
-  const ContinuousScannerView({super.key});
+  const ContinuousScannerView({super.key, required this.active});
+
+  final bool active;
 
   @override
   State<ContinuousScannerView> createState() => _ContinuousScannerViewState();
 }
 
-class _ContinuousScannerViewState extends State<ContinuousScannerView> {
-  final MobileScannerController _cameraController = MobileScannerController(
-    detectionSpeed: DetectionSpeed.normal,
-    facing: CameraFacing.back,
-    torchEnabled: false,
-  );
+class _ContinuousScannerViewState extends State<ContinuousScannerView>
+    with WidgetsBindingObserver {
+  MobileScannerController _cameraController = _newController();
+
+  static MobileScannerController _newController() => MobileScannerController(
+        autoStart: false,
+        detectionSpeed: DetectionSpeed.normal,
+      );
 
   final TextEditingController _manualInputCtrl = TextEditingController();
-  bool _torchOn = false;
+  final _challanCtrl = TextEditingController();
+  final _vehicleCtrl = TextEditingController();
+  // The native camera is shared even across scanner view instances.
+  static Future<void> _cameraWork = Future.value();
+  static const _cameraReleaseDelay = Duration(milliseconds: 250);
+  late StreamSubscription<BarcodeCapture> _detections;
+  CameraFacing _cameraDirection = CameraFacing.back;
+  bool _retrying = false;
+
+  bool get _shouldScan =>
+      mounted &&
+      widget.active &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  void _queueCamera(Future<void> Function() operation) {
+    _cameraWork =
+        _cameraWork.then((_) => operation()).catchError((Object error) {
+      debugPrint('Camera operation failed: $error');
+    });
+  }
+
+  Future<void> _syncCamera() async {
+    if (!mounted) return;
+    if (_shouldScan) {
+      if (!_cameraController.value.isRunning &&
+          _cameraController.value.error == null) {
+        await _cameraController.start(cameraDirection: _cameraDirection);
+        final error = _cameraController.value.error;
+        if (!kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            error?.errorDetails?.message ==
+                'Called start() while already started') {
+          // In 5.2.3 both public stop paths return early without a Dart texture.
+          // Android still owns a session after a hot restart. Release it once.
+          const channel =
+              MethodChannel('dev.steenbakker.mobile_scanner/scanner/method');
+          await channel.invokeMethod<void>('stop');
+          await _resetCameraController();
+          if (_shouldScan) {
+            await _cameraController.start(cameraDirection: _cameraDirection);
+          }
+        }
+      }
+    } else if (_cameraController.value.isRunning) {
+      await _cameraController.stop();
+      await Future<void>.delayed(_cameraReleaseDelay);
+    }
+  }
+
+  Future<void> _resetCameraController() async {
+    await _cameraController.stop();
+    await _detections.cancel();
+    await _cameraController.dispose();
+    if (!mounted) return;
+    setState(() => _cameraController = _newController());
+    _detections = _cameraController.barcodes.listen(_onBarcodeDetected);
+    await Future<void>.delayed(_cameraReleaseDelay);
+  }
+
+  Future<void> _flipCamera() async {
+    final camera = _cameraController.value;
+    if (!_shouldScan || !camera.isRunning || (camera.availableCameras ?? 2) < 2)
+      return;
+
+    _cameraDirection = camera.cameraDirection == CameraFacing.front
+        ? CameraFacing.back
+        : CameraFacing.front;
+    await _cameraController.stop();
+    await Future<void>.delayed(_cameraReleaseDelay);
+    await _syncCamera();
+  }
+
+  void _restartCameraSafely() {
+    if (_retrying || !_shouldScan) return;
+    setState(() => _retrying = true);
+    _queueCamera(() async {
+      try {
+        if (!_shouldScan) return;
+        // 5.2.3 retains permission errors when stop() sees an idle controller.
+        await _resetCameraController();
+        await _syncCamera();
+      } finally {
+        if (mounted) setState(() => _retrying = false);
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(ContinuousScannerView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) _queueCamera(_syncCamera);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) =>
+      _queueCamera(_syncCamera);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _detections = _cameraController.barcodes.listen(_onBarcodeDetected);
+    _queueCamera(_syncCamera);
     context.read<PartyCubit>().loadParties('CUSTOMER');
   }
 
   @override
   void dispose() {
-    _cameraController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_detections.cancel());
+    _queueCamera(() async {
+      await _cameraController.stop();
+      await _cameraController.dispose();
+      await Future<void>.delayed(_cameraReleaseDelay);
+    });
     _manualInputCtrl.dispose();
+    _challanCtrl.dispose();
+    _vehicleCtrl.dispose();
     super.dispose();
   }
 
   void _onBarcodeDetected(BarcodeCapture capture) {
+    if (!_shouldScan || !_cameraController.value.isRunning) return;
     for (final barcode in capture.barcodes) {
       final code = barcode.rawValue;
       if (code != null && code.trim().isNotEmpty) {
@@ -53,37 +168,38 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<ContinuousScannerCubit, ContinuousScannerState>(
-      listener: (context, state) {
-        if (state.showMergeDialog) {
-          showDialog(
-            context: context,
-            barrierDismissible: false,
-            builder: (_) => OutwardMergeDialog(
-              partyName: state.customerName,
-              existingSessions: state.existingTodayDispatches,
-              newItemsCount: state.stagingItems.length,
-              onMergeSelected: () {
-                Navigator.of(context).pop();
-                context
-                    .read<ContinuousScannerCubit>()
-                    .executeOutwardSave(mergeWithPrevious: true);
-              },
-              onSeparateSelected: () {
-                Navigator.of(context).pop();
-                context
-                    .read<ContinuousScannerCubit>()
-                    .executeOutwardSave(mergeWithPrevious: false);
-              },
-              onDismiss: () {
-                Navigator.of(context).pop();
-                context.read<ContinuousScannerCubit>().dismissMergeDialog();
-              },
-            ),
-          );
+      listenWhen: (previous, next) =>
+          (!previous.showMergeDialog && next.showMergeDialog) ||
+          (previous.challanNo.isNotEmpty && next.challanNo.isEmpty) ||
+          (previous.vehicleNo.isNotEmpty && next.vehicleNo.isEmpty),
+      listener: (context, state) async {
+        if (state.challanNo.isEmpty) _challanCtrl.clear();
+        if (state.vehicleNo.isEmpty) _vehicleCtrl.clear();
+        if (!state.showMergeDialog) return;
+
+        final cubit = context.read<ContinuousScannerCubit>();
+        final merge = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => OutwardMergeDialog(
+            partyName: state.customerName,
+            existingSessions: state.existingTodayDispatches,
+            newItemsCount: state.stagingItems.length,
+            onMergeSelected: () => Navigator.of(dialogContext).pop(true),
+            onSeparateSelected: () => Navigator.of(dialogContext).pop(false),
+            onDismiss: () => Navigator.of(dialogContext).pop(),
+          ),
+        );
+        if (cubit.isClosed) return;
+        if (merge == null) {
+          cubit.dismissMergeDialog();
+        } else {
+          await cubit.executeOutwardSave(mergeWithPrevious: merge);
         }
       },
       builder: (context, state) {
         final cubit = context.read<ContinuousScannerCubit>();
+        final batchLocked = state.isSaving || state.showMergeDialog;
 
         return SingleChildScrollView(
           padding: const EdgeInsets.only(
@@ -146,39 +262,109 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
                     children: [
                       MobileScanner(
                         controller: _cameraController,
-                        onDetect: _onBarcodeDetected,
+                        key: ObjectKey(_cameraController),
+                        errorBuilder: (context, error, child) {
+                          return Center(
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.videocam_off_outlined,
+                                      color: Colors.amber, size: 36),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    error.errorCode ==
+                                            MobileScannerErrorCode
+                                                .permissionDenied
+                                        ? 'Camera permission required'
+                                        : 'Camera paused (${error.errorCode.name})',
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  if (error.errorDetails?.message != null) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      error.errorDetails!.message!,
+                                      style: const TextStyle(
+                                          color: Colors.white60, fontSize: 10),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ],
+                                  const SizedBox(height: 10),
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppTheme.primaryGreen,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 16, vertical: 8),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                    ),
+                                    icon: const Icon(Icons.refresh, size: 16),
+                                    label: const Text('Start Camera',
+                                        style: TextStyle(fontSize: 12)),
+                                    onPressed:
+                                        _retrying ? null : _restartCameraSafely,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
 
                       // Floating Torch & Flip Controls
                       Positioned(
                         top: 10,
                         right: 10,
-                        child: Row(
-                          children: [
-                            IconButton(
-                              style: IconButton.styleFrom(
-                                backgroundColor: _torchOn
-                                    ? Colors.amber
-                                    : Colors.black.withOpacity(0.5),
-                                foregroundColor:
-                                    _torchOn ? Colors.black : Colors.white,
+                        child: ValueListenableBuilder<MobileScannerState>(
+                          valueListenable: _cameraController,
+                          builder: (_, camera, __) {
+                            if (!camera.isRunning)
+                              return const SizedBox.shrink();
+                            final torchOn = camera.torchState == TorchState.on;
+                            return Row(children: [
+                              IconButton(
+                                style: IconButton.styleFrom(
+                                  backgroundColor: torchOn
+                                      ? Colors.amber
+                                      : Colors.black.withOpacity(0.5),
+                                  foregroundColor:
+                                      torchOn ? Colors.black : Colors.white,
+                                ),
+                                icon: const Icon(LucideIcons.flashlight,
+                                    size: 18),
+                                onPressed:
+                                    camera.torchState == TorchState.unavailable
+                                        ? null
+                                        : () => _queueCamera(() async {
+                                              if (_shouldScan &&
+                                                  _cameraController
+                                                      .value.isRunning) {
+                                                await _cameraController
+                                                    .toggleTorch();
+                                              }
+                                            }),
                               ),
-                              icon: const Icon(LucideIcons.flashlight, size: 18),
-                              onPressed: () {
-                                _cameraController.toggleTorch();
-                                setState(() => _torchOn = !_torchOn);
-                              },
-                            ),
-                            const SizedBox(width: 6),
-                            IconButton(
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.black.withOpacity(0.5),
-                                foregroundColor: Colors.white,
+                              const SizedBox(width: 6),
+                              IconButton(
+                                style: IconButton.styleFrom(
+                                  backgroundColor:
+                                      Colors.black.withOpacity(0.5),
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon:
+                                    const Icon(LucideIcons.refreshCw, size: 18),
+                                onPressed: () => _queueCamera(_flipCamera),
                               ),
-                              icon: const Icon(LucideIcons.refreshCw, size: 18),
-                              onPressed: () => _cameraController.switchCamera(),
-                            ),
-                          ],
+                            ]);
+                          },
                         ),
                       ),
 
@@ -186,29 +372,35 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
                       Positioned(
                         bottom: 10,
                         left: 12,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.7),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: const [
-                              CircleAvatar(
-                                radius: 4,
-                                backgroundColor: AppTheme.accentLime,
-                              ),
-                              SizedBox(width: 6),
-                              Text(
-                                'Continuous Camera Active',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
+                        child: ValueListenableBuilder<MobileScannerState>(
+                          valueListenable: _cameraController,
+                          builder: (_, camera, badge) => camera.isRunning
+                              ? badge!
+                              : const SizedBox.shrink(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.7),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              children: const [
+                                CircleAvatar(
+                                  radius: 4,
+                                  backgroundColor: AppTheme.accentLime,
                                 ),
-                              ),
-                            ],
+                                SizedBox(width: 6),
+                                Text(
+                                  'Continuous Camera Active',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -231,6 +423,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
                   Expanded(
                     child: TextField(
                       controller: _manualInputCtrl,
+                      enabled: !batchLocked,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 12,
@@ -268,7 +461,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 14),
                     ),
-                    onPressed: () {
+                    onPressed: batchLocked ? null : () {
                       final val = _manualInputCtrl.text;
                       if (val.trim().isNotEmpty) {
                         cubit.processBarcode(val);
@@ -317,27 +510,11 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
                     ),
                     elevation: 3,
                   ),
-                  onPressed: state.isSaving || state.stagingItems.isEmpty
+                  onPressed: batchLocked || state.isReading || state.stagingItems.isEmpty
                       ? null
-                      : () async {
-                          if (state.scanMode == ScanMode.inward) {
-                            await cubit.saveInwardBatch();
-                          } else {
-                            if (state.customerName.trim().isEmpty) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                    content: Text('Please select Customer Name!')),
-                              );
-                              return;
-                            }
-                            final existing =
-                                await cubit.checkOutwardSavePrerequisites();
-                            if (existing.isEmpty) {
-                              await cubit.executeOutwardSave(
-                                  mergeWithPrevious: false);
-                            }
-                          }
-                        },
+                      : state.scanMode == ScanMode.inward
+                          ? cubit.saveInwardBatch
+                          : cubit.beginOutwardSave,
                   icon: state.isSaving
                       ? const SizedBox(
                           width: 18,
@@ -418,39 +595,82 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
           Row(
             children: [
               Expanded(
-                child: DropdownButtonFormField<String>(
-                  value: state.brand,
-                  decoration: const InputDecoration(
-                    labelText: 'Brand',
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    border: OutlineInputBorder(),
-                  ),
-                  items: ['Sunvine Solar', 'Waaree', 'Adani', 'Goldi', 'Vikram', 'Growatt', 'Sungrow']
-                      .map((b) => DropdownMenuItem(value: b, child: Text(b, style: const TextStyle(fontSize: 12))))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) cubit.setBrand(v);
+                child: Builder(
+                  builder: (context) {
+                    const brandItems = [
+                      'Sunvine Solar',
+                      'Sunvine Power',
+                      'Waaree',
+                      'Adani',
+                      'Goldi',
+                      'Vikram',
+                      'Growatt',
+                      'Sungrow'
+                    ];
+                    final currentBrand = brandItems.contains(state.brand)
+                        ? state.brand
+                        : brandItems.first;
+                    return DropdownButtonFormField<String>(
+                      key: ValueKey(state.inwardSubBatch),
+                      value: currentBrand,
+                      decoration: const InputDecoration(
+                        labelText: 'Brand',
+                        isDense: true,
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        border: OutlineInputBorder(),
+                      ),
+                      items: brandItems
+                          .map((b) => DropdownMenuItem(
+                              value: b,
+                              child: Text(b,
+                                  style: const TextStyle(fontSize: 12))))
+                          .toList(),
+                      onChanged: state.isSaving || state.isReading ||
+                              state.stagingItems.isNotEmpty
+                          ? null
+                          : (v) {
+                        if (v != null) cubit.setBrand(v);
+                      },
+                    );
                   },
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: DropdownButtonFormField<String>(
-                  value: state.wattageOrCap,
-                  decoration: const InputDecoration(
-                    labelText: 'Wattage/Cap',
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    border: OutlineInputBorder(),
-                  ),
-                  items: (state.inwardSubBatch == InwardSubBatch.inverter
-                          ? ['3kW', '5kW', '8kW', '10kW', '15kW', '20kW']
-                          : ['540W', '550W', '580W', '600W'])
-                      .map((w) => DropdownMenuItem(value: w, child: Text(w, style: const TextStyle(fontSize: 12))))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) cubit.setWattageOrCap(v);
+                child: Builder(
+                  builder: (context) {
+                    final wattageItems = state.inwardSubBatch ==
+                            InwardSubBatch.inverter
+                        ? ['3kW', '5kW', '8kW', '10kW', '15kW', '20kW']
+                        : ['540W', '550W', '580W', '600W'];
+                    final currentWattage =
+                        wattageItems.contains(state.wattageOrCap)
+                            ? state.wattageOrCap
+                            : wattageItems.first;
+                    return DropdownButtonFormField<String>(
+                      key: ValueKey(state.inwardSubBatch),
+                      value: currentWattage,
+                      decoration: const InputDecoration(
+                        labelText: 'Wattage/Cap',
+                        isDense: true,
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        border: OutlineInputBorder(),
+                      ),
+                      items: wattageItems
+                          .map((w) => DropdownMenuItem(
+                              value: w,
+                              child: Text(w,
+                                  style: const TextStyle(fontSize: 12))))
+                          .toList(),
+                      onChanged: state.isSaving || state.isReading ||
+                              state.stagingItems.isNotEmpty
+                          ? null
+                          : (v) {
+                        if (v != null) cubit.setWattageOrCap(v);
+                      },
+                    );
                   },
                 ),
               ),
@@ -458,7 +678,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
           ),
           const SizedBox(height: 10),
           TextFormField(
-            initialValue: state.challanNo,
+            controller: _challanCtrl,
+                  enabled: !state.isSaving && !state.showMergeDialog,
             onChanged: cubit.setChallanNo,
             style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
             decoration: const InputDecoration(
@@ -497,13 +718,25 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
           // Party Dropdown
           BlocBuilder<PartyCubit, PartyState>(
             builder: (context, partyState) {
-              final parties = partyState is PartyLoaded
-                  ? partyState.parties.map((p) => p.name).toList()
-                  : ['Surat Solar Energy', 'Tata Power Hub', 'Adani Solar Dealer'];
+              if (partyState is PartyError) {
+                return TextButton.icon(
+                  onPressed: () => context.read<PartyCubit>().loadParties('CUSTOMER'),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Could not load customers. Retry'),
+                );
+              }
+              final customerName = state.customerName.trim();
+              final parties = <String>{
+                if (partyState is PartyLoaded)
+                  ...partyState.parties.map((p) => p.name.trim()).where((name) => name.isNotEmpty),
+                if (customerName.isNotEmpty) customerName,
+              };
+              final selectedValue = customerName.isEmpty ? null : customerName;
 
               return DropdownButtonFormField<String>(
-                value: state.customerName.isNotEmpty ? state.customerName : null,
-                hint: const Text('Select Customer / Party Name *', style: TextStyle(fontSize: 12)),
+                isExpanded: true,
+                value: selectedValue,
+                hint: Text(partyState is PartyLoading ? 'Loading customers...' : 'Select customer', style: const TextStyle(fontSize: 12)),
                 decoration: const InputDecoration(
                   labelText: 'Customer Name *',
                   isDense: true,
@@ -513,7 +746,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
                 items: parties
                     .map((p) => DropdownMenuItem(value: p, child: Text(p, style: const TextStyle(fontSize: 12))))
                     .toList(),
-                onChanged: (v) {
+                onChanged: state.isSaving || state.showMergeDialog || parties.isEmpty ? null : (v) {
                   if (v != null) cubit.setCustomerName(v);
                 },
               );
@@ -526,7 +759,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
             children: [
               Expanded(
                 child: TextFormField(
-                  initialValue: state.challanNo,
+                  controller: _challanCtrl,
+                  enabled: !state.isSaving && !state.showMergeDialog,
                   onChanged: cubit.setChallanNo,
                   style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
                   decoration: const InputDecoration(
@@ -540,7 +774,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView> {
               const SizedBox(width: 10),
               Expanded(
                 child: TextFormField(
-                  initialValue: state.vehicleNo,
+                  controller: _vehicleCtrl,
+                  enabled: !state.isSaving && !state.showMergeDialog,
                   onChanged: cubit.setVehicleNo,
                   style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
                   decoration: const InputDecoration(
@@ -642,14 +877,15 @@ class _ModeSwitchButton extends StatelessWidget {
           children: [
             Icon(icon, size: 16, color: isSelected ? Colors.white : AppTheme.textMuted),
             const SizedBox(width: 6),
-            Text(
+            Flexible(child: Text(
               label,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 color: isSelected ? Colors.white : AppTheme.textMuted,
               ),
-            ),
+            )),
           ],
         ),
       ),

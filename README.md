@@ -6,12 +6,15 @@ Warehouse operators use handheld scanners to record inward stock, dispatch panel
 
 | Location | Responsibility |
 | --- | --- |
-| `apps/web/src` | React scanner UI, Dexie local storage, Express and Supabase clients, spreadsheet utilities |
-| `apps/web/android` | Native Capacitor wrapper for installed Android clients |
+| `mobile/` | Flutter Android scanner, inventory dashboard, Supabase client and dispatch exports |
 | `apps/api/src` | Express routes in `server.ts`, authentication in `auth.ts`, database initialization in `db.ts` |
 | `packages/shared/src` | Shared TypeScript contracts and Zod schemas |
 | `tests/poc` | Simulation and integration proofs of concept |
 | `.githooks`, `scripts`, `.github/workflows` | Local Git checks, policy scripts and CI |
+
+Earlier installed Capacitor clients may have IndexedDB scan records. See the [Flutter release gates](docs/architecture.md#flutter-production-release-gates) before replacing them.
+
+For local Flutter development, create `mobile/.env` from `mobile/.env.example` with the project URL and public Supabase client key. Run `flutter run --dart-define-from-file=.env` from `mobile/`. Build definitions are embedded in the client. Keep privileged credentials on the server.
 
 ## Start here
 

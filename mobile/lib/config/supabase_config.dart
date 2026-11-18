@@ -1,14 +1,6 @@
 class SupabaseConfig {
-  // Replace these with your actual Supabase project credentials or pass via --dart-define
-  static const String url = String.fromEnvironment(
-    'SUPABASE_URL',
-    defaultValue: 'https://sunvine-inventory.supabase.co',
-  );
-
-  static const String anonKey = String.fromEnvironment(
-    'SUPABASE_ANON_KEY',
-    defaultValue: 'public-anon-key',
-  );
+  static const url = String.fromEnvironment('SUPABASE_URL');
+  static const anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
   // Table Names
   static const String tableParties = 'parties';

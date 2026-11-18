@@ -3,10 +3,10 @@ import 'package:excel/excel.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/dispatch_item_model.dart';
-import '../models/dispatch_session_model.dart';
 
 class ExcelExportService {
   static Future<File> generateDispatchExcel({
+    required String dispatchId,
     required String partyName,
     required String dispatchDate,
     String? challanNo,
@@ -21,13 +21,6 @@ class ExcelExportService {
     }
 
     final sheet = excel['Dispatch Serials'];
-
-    // Header styling
-    final headerStyle = CellStyle(
-      bold: true,
-      backgroundColorHex: ExcelColor.fromHexString('#15803D'),
-      fontColorHex: ExcelColor.fromHexString('#FFFFFF'),
-    );
 
     // Company Header
     sheet.appendRow([TextCellValue('SUNVINE RENEWABLE ENERGY')]);
@@ -82,7 +75,7 @@ class ExcelExportService {
       final item = items[i];
       sheet.appendRow([
         IntCellValue(i + 1),
-        TextCellValue(item.serialNormalized),
+        TextCellValue(item.serialRaw),
         TextCellValue(item.itemType),
         TextCellValue(item.brand),
         TextCellValue(item.wattageOrCapacity),
@@ -94,7 +87,7 @@ class ExcelExportService {
     // Save to temp file
     final tempDir = await getTemporaryDirectory();
     final cleanParty = partyName.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
-    final fileName = 'Sunvine_Dispatch_${cleanParty}_$dispatchDate.xlsx';
+    final fileName = 'Sunvine_Dispatch_${cleanParty}_${dispatchDate}_$dispatchId.xlsx';
     final filePath = '${tempDir.path}/$fileName';
 
     final bytes = excel.save();

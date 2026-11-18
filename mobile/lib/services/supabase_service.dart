@@ -6,7 +6,13 @@ import '../models/dispatch_session_model.dart';
 import '../models/dispatch_item_model.dart';
 
 class SupabaseService {
-  final SupabaseClient _client = Supabase.instance.client;
+  SupabaseClient? get _client {
+    try {
+      return Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
 
   String normalizeSerial(String raw) {
     return raw.trim().toUpperCase().replaceAll(RegExp(r'[\s\-_]'), '');
@@ -14,9 +20,14 @@ class SupabaseService {
 
   // 1. Check Serial Status
   Future<Map<String, dynamic>> checkSerialStatus(String rawSerial) async {
+    final client = _client;
+    if (client == null) {
+      return {'status': 'LOOKUP_ERROR', 'error': 'Database offline'};
+    }
+
     final norm = normalizeSerial(rawSerial);
     try {
-      final res = await _client
+      final res = await client
           .from(SupabaseConfig.tableInventoryStock)
           .select()
           .eq('serial_normalized', norm)
@@ -31,7 +42,7 @@ class SupabaseService {
       }
       return {'status': 'NOT_FOUND'};
     } catch (e) {
-      return {'status': 'NOT_FOUND', 'error': e.toString()};
+      return {'status': 'LOOKUP_ERROR', 'error': e.toString()};
     }
   }
 
@@ -41,6 +52,11 @@ class SupabaseService {
     required String supplierName,
     String? challanNo,
   }) async {
+    final client = _client;
+    if (client == null) {
+      throw Exception('Database offline: Supabase not initialized');
+    }
+
     final today = DateTime.now().toIso8601String().split('T').first;
     final now = DateTime.now().toIso8601String();
 
@@ -62,10 +78,7 @@ class SupabaseService {
       };
     }).toList();
 
-    await _client.from(SupabaseConfig.tableInventoryStock).upsert(
-          payload,
-          onConflict: 'serial_normalized',
-        );
+    await client.from(SupabaseConfig.tableInventoryStock).insert(payload);
 
     return payload.length;
   }
@@ -77,6 +90,15 @@ class SupabaseService {
     String? challanNo,
     String? vehicleNo,
   }) async {
+    if (partyName.trim().isEmpty || items.isEmpty) {
+      throw ArgumentError('Select a customer and add stock before dispatching.');
+    }
+
+    final client = _client;
+    if (client == null) {
+      throw Exception('Database offline: Supabase not initialized');
+    }
+
     final today = DateTime.now().toIso8601String().split('T').first;
     final now = DateTime.now();
     final sessionId = 'DS-${now.millisecondsSinceEpoch.toString().substring(7)}';
@@ -86,10 +108,30 @@ class SupabaseService {
 
     final dispatchItemsPayload = <Map<String, dynamic>>[];
     final stockUpdatePayload = <Map<String, dynamic>>[];
+    final serials = <String>{};
 
     for (final item in items) {
-      final norm = normalizeSerial(item['rawSerial'] as String);
-      final isPanel = item['itemType'] == 'PANEL';
+      final rawSerial = item['rawSerial'];
+      if (rawSerial is! String || item['status'] != 'AVAILABLE') {
+        throw ArgumentError('Dispatch requires verified available stock.');
+      }
+      final norm = normalizeSerial(rawSerial);
+      if (norm.isEmpty || !serials.add(norm)) {
+        throw ArgumentError('Dispatch contains a blank or duplicate serial.');
+      }
+      final itemType = item['itemType'];
+      final brand = item['brand'];
+      final capacity = item['wattageOrCapacity'];
+      final dcrType = item['dcrType'];
+      if ((itemType != 'PANEL' && itemType != 'INVERTER') ||
+          brand is! String ||
+          brand.trim().isEmpty ||
+          capacity is! String ||
+          capacity.trim().isEmpty ||
+          (dcrType != 'DCR' && dcrType != 'NON_DCR')) {
+        throw ArgumentError('Stock metadata is incomplete for serial $norm.');
+      }
+      final isPanel = itemType == 'PANEL';
       if (isPanel) {
         totalPanels++;
       } else {
@@ -99,11 +141,11 @@ class SupabaseService {
       dispatchItemsPayload.add({
         'session_id': sessionId,
         'serial_normalized': norm,
-        'serial_raw': item['rawSerial'],
-        'item_type': item['itemType'],
-        'brand': item['brand'],
-        'wattage_or_capacity': item['wattageOrCapacity'],
-        'dcr_type': item['dcrType'],
+        'serial_raw': rawSerial,
+        'item_type': itemType,
+        'brand': brand,
+        'wattage_or_capacity': capacity,
+        'dcr_type': dcrType,
         'scanned_at': now.toIso8601String(),
       });
 
@@ -130,13 +172,13 @@ class SupabaseService {
     );
 
     // Save session
-    await _client.from(SupabaseConfig.tableDispatchSessions).insert(session.toJson());
+    await client.from(SupabaseConfig.tableDispatchSessions).insert(session.toJson());
 
     // Save line items
-    await _client.from(SupabaseConfig.tableDispatchItems).insert(dispatchItemsPayload);
+    await client.from(SupabaseConfig.tableDispatchItems).insert(dispatchItemsPayload);
 
     // Update stock to DISPATCHED
-    await _client.from(SupabaseConfig.tableInventoryStock).upsert(
+    await client.from(SupabaseConfig.tableInventoryStock).upsert(
           stockUpdatePayload,
           onConflict: 'serial_normalized',
         );
@@ -149,19 +191,18 @@ class SupabaseService {
     String partyName,
     String dateStr,
   ) async {
-    try {
-      final res = await _client
-          .from(SupabaseConfig.tableDispatchSessions)
-          .select()
-          .ilike('party_name', partyName.trim())
-          .eq('dispatch_date', dateStr);
-
-      return (res as List)
-          .map((json) => DispatchSessionModel.fromJson(json))
-          .toList();
-    } catch (e) {
-      return [];
+    final client = _client;
+    if (client == null) {
+      throw StateError('Database offline: Supabase not initialized');
     }
+
+    final rows = await client
+        .from(SupabaseConfig.tableDispatchSessions)
+        .select()
+        .eq('party_name', partyName.trim())
+        .eq('dispatch_date', dateStr);
+
+    return rows.map(DispatchSessionModel.fromJson).toList();
   }
 
   // 5. Get Dispatch Items for Sessions
@@ -169,27 +210,39 @@ class SupabaseService {
     List<String> sessionIds,
   ) async {
     if (sessionIds.isEmpty) return [];
-    try {
-      final res = await _client
-          .from(SupabaseConfig.tableDispatchItems)
-          .select()
-          .filter('session_id', 'in', sessionIds);
-
-      return (res as List)
-          .map((json) => DispatchItemModel.fromJson(json))
-          .toList();
-    } catch (e) {
-      return [];
+    final client = _client;
+    if (client == null) {
+      throw StateError('Database offline: Supabase not initialized');
     }
+
+    final rows = await client
+        .from(SupabaseConfig.tableDispatchItems)
+        .select()
+        .filter('session_id', 'in', sessionIds);
+
+    return rows.map(DispatchItemModel.fromJson).toList();
   }
 
   // 6. Live Stock Summary
   Future<Map<String, dynamic>> getLiveStockSummary() async {
+    final client = _client;
+    if (client == null) {
+      return {'error': 'Database offline', 'allItems': <InventoryItemModel>[]};
+    }
+
     try {
-      final res = await _client.from(SupabaseConfig.tableInventoryStock).select();
-      final items = (res as List)
-          .map((json) => InventoryItemModel.fromJson(json))
-          .toList();
+      final items = <InventoryItemModel>[];
+      String? lastId;
+      while (true) {
+        final query = client.from(SupabaseConfig.tableInventoryStock).select();
+        final page = await (lastId == null ? query : query.gt('id', lastId))
+            .order('id', ascending: true)
+            .limit(500);
+        // A deployment's API row cap can be lower than the requested size.
+        if (page.isEmpty) break;
+        items.addAll(page.map(InventoryItemModel.fromJson));
+        lastId = page.last['id'] as String;
+      }
 
       int totalPanels = 0;
       int availablePanels = 0;
@@ -206,6 +259,7 @@ class SupabaseService {
       for (final item in items) {
         final isPanel = item.itemType == 'PANEL';
         final isAvail = item.status == 'AVAILABLE';
+        final isDispatched = item.status == 'DISPATCHED';
 
         if (isPanel) {
           totalPanels++;
@@ -213,13 +267,13 @@ class SupabaseService {
             availablePanels++;
             if (item.dcrType == 'DCR') dcrPanels++;
             else nonDcrPanels++;
-          } else {
+          } else if (isDispatched) {
             dispatchedPanels++;
           }
         } else {
           totalInverters++;
           if (isAvail) availableInverters++;
-          else dispatchedInverters++;
+          else if (isDispatched) dispatchedInverters++;
         }
 
         if (!brandBreakdown.containsKey(item.brand)) {
@@ -236,7 +290,7 @@ class SupabaseService {
         if (isAvail) {
           brandBreakdown[item.brand]!['available'] =
               (brandBreakdown[item.brand]!['available'] as int) + 1;
-        } else {
+        } else if (isDispatched) {
           brandBreakdown[item.brand]!['dispatched'] =
               (brandBreakdown[item.brand]!['dispatched'] as int) + 1;
         }
@@ -264,16 +318,15 @@ class SupabaseService {
 
   // 7. Parties Directory
   Future<List<PartyModel>> getParties(String type) async {
-    try {
-      final res = await _client
-          .from(SupabaseConfig.tableParties)
-          .select()
-          .eq('type', type)
-          .order('name');
-      return (res as List).map((j) => PartyModel.fromJson(j)).toList();
-    } catch (e) {
-      return [];
-    }
+    final client = _client;
+    if (client == null) throw StateError('Stock database is unavailable.');
+
+    final res = await client
+        .from(SupabaseConfig.tableParties)
+        .select()
+        .eq('type', type)
+        .order('name');
+    return res.map(PartyModel.fromJson).toList();
   }
 
   Future<PartyModel> addParty({
@@ -282,7 +335,12 @@ class SupabaseService {
     String? phone,
     String? city,
   }) async {
-    final res = await _client
+    final client = _client;
+    if (client == null) {
+      throw Exception('Database offline: Supabase not initialized');
+    }
+
+    final res = await client
         .from(SupabaseConfig.tableParties)
         .insert({
           'name': name.trim(),

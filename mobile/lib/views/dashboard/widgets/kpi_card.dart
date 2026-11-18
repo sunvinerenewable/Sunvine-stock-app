@@ -23,16 +23,20 @@ class KpiCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final parsedTotal = int.tryParse(totalCount);
+    final parsedAvail = int.tryParse(availableCount);
+    final parsedSold = int.tryParse(soldCount);
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.cardBorder),
+        border: Border.all(color: AppTheme.cardBorder, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
-            blurRadius: 10,
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 12,
             offset: const Offset(0, 4),
           ),
         ],
@@ -45,8 +49,15 @@ class KpiCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Icon(icon, size: 16, color: accentColor),
-                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: accentColor.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(icon, size: 16, color: accentColor),
+                  ),
+                  const SizedBox(width: 8),
                   Text(
                     title.toUpperCase(),
                     style: TextStyle(
@@ -59,72 +70,184 @@ class KpiCard extends StatelessWidget {
                 ],
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                 decoration: BoxDecoration(
                   color: AppTheme.primaryGreen.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '$availableCount Avail',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.darkGreen,
+                  border: Border.all(
+                    color: AppTheme.primaryGreen.withOpacity(0.2),
+                    width: 1,
                   ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(
+                        color: AppTheme.primaryGreen,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    if (parsedAvail != null)
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: parsedAvail.toDouble()),
+                        duration: const Duration(milliseconds: 900),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, val, child) {
+                          return Text(
+                            '${val.toInt()} Avail',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.darkGreen,
+                            ),
+                          );
+                        },
+                      )
+                    else
+                      Text(
+                        '$availableCount Avail',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.darkGreen,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(
-                totalCount,
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.textDark,
+              if (parsedTotal != null)
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: parsedTotal.toDouble()),
+                  duration: const Duration(milliseconds: 1000),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, val, child) {
+                    return Text(
+                      '${val.toInt()}',
+                      style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w900,
+                        color: AppTheme.textDark,
+                        letterSpacing: -0.5,
+                      ),
+                    );
+                  },
+                )
+              else
+                Text(
+                  totalCount,
+                  style: const TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w900,
+                    color: AppTheme.textDark,
+                    letterSpacing: -0.5,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               const Text(
                 'total units',
                 style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                   color: AppTheme.textMuted,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           const Divider(height: 1, color: AppTheme.cardBorder),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'In Stock: $availableCount',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.darkGreen,
-                ),
+              Row(
+                children: [
+                  const Text(
+                    'In Stock: ',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppTheme.textMuted,
+                    ),
+                  ),
+                  if (parsedAvail != null)
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: parsedAvail.toDouble()),
+                      duration: const Duration(milliseconds: 800),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, val, child) {
+                        return Text(
+                          '${val.toInt()}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.darkGreen,
+                          ),
+                        );
+                      },
+                    )
+                  else
+                    Text(
+                      availableCount,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.darkGreen,
+                      ),
+                    ),
+                ],
               ),
-              Text(
-                'Sold: $soldCount',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.warningRed,
-                ),
+              Row(
+                children: [
+                  const Text(
+                    'Dispatched: ',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppTheme.textMuted,
+                    ),
+                  ),
+                  if (parsedSold != null)
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: parsedSold.toDouble()),
+                      duration: const Duration(milliseconds: 800),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, val, child) {
+                        return Text(
+                          '${val.toInt()}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.warningRed,
+                          ),
+                        );
+                      },
+                    )
+                  else
+                    Text(
+                      soldCount,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.warningRed,
+                      ),
+                    ),
+                ],
               ),
             ],
           ),
           if (subDetail != null) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             subDetail!,
           ],
         ],

@@ -4,13 +4,17 @@ import 'dashboard_state.dart';
 
 class DashboardCubit extends Cubit<DashboardState> {
   final SupabaseService _supabaseService;
+  int _refreshId = 0;
 
   DashboardCubit(this._supabaseService) : super(DashboardInitial());
 
   Future<void> loadStockSummary() async {
+    if (isClosed) return;
+    final refreshId = ++_refreshId;
     emit(DashboardLoading());
     try {
       final summary = await _supabaseService.getLiveStockSummary();
+      if (isClosed || refreshId != _refreshId) return;
       if (summary.containsKey('error')) {
         emit(DashboardError(summary['error'] as String));
         return;
@@ -29,7 +33,9 @@ class DashboardCubit extends Cubit<DashboardState> {
         allItems: summary['allItems'] ?? [],
       ));
     } catch (e) {
-      emit(DashboardError(e.toString()));
+      if (!isClosed && refreshId == _refreshId) {
+        emit(DashboardError(e.toString()));
+      }
     }
   }
 }

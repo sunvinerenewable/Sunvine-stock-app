@@ -106,3 +106,18 @@ MongoDB adoption requires a separate storage decision covering tenant-scoped uni
 2. **Serial Normalization:** Preserves exact case and leading zeros. Strips non-printable ASCII control characters, newlines, and trailing/leading spaces.
 3. **Outward Validation:** Serials must exist in `AVAILABLE` status within the specified source warehouse.
 4. **Returns & Quarantine:** Returned panels must reference a previously dispatched serial and immediately enter `QUARANTINED` status until an authorized inspector disposition is performed.
+
+## Flutter production release gates
+
+As reviewed on November 18, 2026, the Flutter inventory path captures camera, manual and Bluetooth HID input into the same in-memory tray. Inward and outward operations write directly to Supabase. The tray is cleared after a successful database response. There is no durable Flutter outbox or stable event ID for replay after an ambiguous acknowledgement.
+
+- **Dispatch transaction.** The current Flutter writer inserts the session, inserts its lines, then upserts stock through separate requests. The stock payload omits the non-null `serial_raw` required by migration 002. Earlier writes can persist after a stock update fails. Availability observed during capture can also change before save.
+- **Authorization and serial identity.** Migration 002 defines unrestricted policies and a globally unique normalized serial. The Flutter client uses anonymous Supabase access and folds case and separators for lookup. Verify the deployed policies and reconcile legacy serial keys before changing this behavior.
+- **Express compatibility.** The Express bootstrap runs both numbered SQL files even though they expect different `parties` schemas. It also runs demo seeds and can switch to embedded storage after a configured remote connection fails. Some older Android clients store pending event IDs in Dexie and submit them to Express. Inventory and pending scans from installed versions require reconciliation.
+
+### Proposed cutover, pending owner agreement
+
+1. On a disposable database, verify the installed client versions and deployed Supabase schema. Snapshot inventory, dispatch sessions and lines. Reconcile partial dispatches and legacy event IDs before writing.
+2. Define the authoritative writer and introduce authenticated organization, role and warehouse scoping. Use a new numbered migration to add an atomic, idempotent dispatch operation that locks each serial, checks availability in the selected warehouse, records the session and lines, and acknowledges a stable client event ID. Preserve serial case and leading zeros and scope uniqueness to organization and brand.
+3. Validate durable queue replay, lost acknowledgements, two-device contention, quarantine, serial collisions, export retry and access denial. Separate Express and Supabase migration targets and exercise installed-client compatibility before enabling writes on the new path.
+4. Roll out to a controlled device group. If rollback is needed, stop new writes and retain all queued events. Reconcile server acknowledgements by client event ID and compare inventory with the dispatch ledger before allowing writes through the restored client and endpoint pair.

@@ -13,13 +13,20 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Initialize Supabase Client
-  try {
-    await Supabase.initialize(
-      url: SupabaseConfig.url,
-      anonKey: SupabaseConfig.anonKey,
-    );
-  } catch (e) {
-    debugPrint('Supabase initialization fallback: $e');
+  final url = SupabaseConfig.url;
+  final anonKey = SupabaseConfig.anonKey;
+
+  if (url.isNotEmpty && anonKey.isNotEmpty) {
+    try {
+      await Supabase.initialize(
+        url: url,
+        anonKey: anonKey,
+      );
+    } catch (e) {
+      debugPrint('Supabase initialization error: $e');
+    }
+  } else {
+    debugPrint('Supabase credentials not found in environment');
   }
 
   runApp(const SunvineScannerApp());

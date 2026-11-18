@@ -13,7 +13,7 @@ class SoundFeedbackService {
     try {
       HapticFeedback.mediumImpact();
       final hasVibrator = await Vibration.hasVibrator();
-      if (hasVibrator ?? false) {
+      if (hasVibrator) {
         Vibration.vibrate(duration: 60);
       }
       // Audio cue (synthesized alert or source)
@@ -25,7 +25,7 @@ class SoundFeedbackService {
     try {
       HapticFeedback.heavyImpact();
       final hasVibrator = await Vibration.hasVibrator();
-      if (hasVibrator ?? false) {
+      if (hasVibrator) {
         Vibration.vibrate(pattern: [0, 150, 80, 150]);
       }
       SystemSound.play(SystemSoundType.alert);

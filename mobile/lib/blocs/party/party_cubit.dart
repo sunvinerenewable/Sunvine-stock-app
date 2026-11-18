@@ -12,9 +12,9 @@ class PartyCubit extends Cubit<PartyState> {
     emit(PartyLoading());
     try {
       final list = await _supabaseService.getParties(type);
-      emit(PartyLoaded(list));
+      if (!isClosed) emit(PartyLoaded(list));
     } catch (e) {
-      emit(PartyError(e.toString()));
+      if (!isClosed) emit(PartyError(e.toString()));
     }
   }
 

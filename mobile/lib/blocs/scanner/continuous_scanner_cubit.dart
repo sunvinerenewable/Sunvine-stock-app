@@ -2,22 +2,41 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../services/supabase_service.dart';
 import '../../services/sound_feedback_service.dart';
 import '../../services/excel_export_service.dart';
-import '../../models/dispatch_session_model.dart';
 import 'continuous_scanner_state.dart';
 
 class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
   final SupabaseService _supabaseService;
   final SoundFeedbackService _soundService = SoundFeedbackService();
   final Map<String, int> _lastScannedTime = {};
+  final Set<String> _pendingSerials = {};
+  int _activeReads = 0;
+
+  bool get _locked => state.isSaving || state.showMergeDialog;
+  bool get _canEditTray => !_locked && !state.isReading;
+  bool get _canSave => _canEditTray && state.stagingItems.isNotEmpty;
 
   ContinuousScannerCubit(this._supabaseService)
       : super(const ContinuousScannerState());
 
   void setScanMode(ScanMode mode) {
-    emit(state.copyWith(scanMode: mode, clearAlert: true));
+    if (!_canEditTray || mode == state.scanMode) return;
+    if (state.stagingItems.isNotEmpty) {
+      _alert(
+          AlertType.warning, 'Save or clear the tray before switching modes.');
+      return;
+    }
+    _lastScannedTime.clear();
+    emit(state.copyWith(
+        scanMode: mode, challanNo: '', vehicleNo: '', clearAlert: true));
   }
 
   void setInwardSubBatch(InwardSubBatch sub) {
+    if (!_canEditTray || sub == state.inwardSubBatch) return;
+    if (state.stagingItems.isNotEmpty) {
+      _alert(AlertType.warning,
+          'Save or clear the tray before changing the batch type.');
+      return;
+    }
     String brand = 'Sunvine Solar';
     String watt = '550W';
     int cap = 36;
@@ -40,17 +59,37 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     ));
   }
 
-  void setBrand(String brand) => emit(state.copyWith(brand: brand));
-  void setWattageOrCap(String watt) => emit(state.copyWith(wattageOrCap: watt));
-  void setSupplierName(String name) => emit(state.copyWith(supplierName: name));
-  void setCustomerName(String name) => emit(state.copyWith(customerName: name));
-  void setChallanNo(String challan) => emit(state.copyWith(challanNo: challan));
-  void setVehicleNo(String vehicle) => emit(state.copyWith(vehicleNo: vehicle));
+  void setBrand(String brand) {
+    if (_canEditTray && state.stagingItems.isEmpty)
+      emit(state.copyWith(brand: brand));
+  }
+
+  void setWattageOrCap(String watt) {
+    if (_canEditTray && state.stagingItems.isEmpty)
+      emit(state.copyWith(wattageOrCap: watt));
+  }
+
+  void setSupplierName(String name) {
+    if (_canEditTray && state.stagingItems.isEmpty)
+      emit(state.copyWith(supplierName: name));
+  }
+
+  void setCustomerName(String name) {
+    if (!_locked) emit(state.copyWith(customerName: name));
+  }
+
+  void setChallanNo(String challan) {
+    if (!_locked) emit(state.copyWith(challanNo: challan));
+  }
+
+  void setVehicleNo(String vehicle) {
+    if (!_locked) emit(state.copyWith(vehicleNo: vehicle));
+  }
 
   // Process Scanned Code / Multiple serials
   Future<void> processBarcode(String rawCode) async {
     final clean = rawCode.trim();
-    if (clean.isEmpty) return;
+    if (clean.isEmpty || _locked || isClosed) return;
 
     // Master Pallet multi-serial unpack
     final lines = clean
@@ -59,17 +98,35 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         .where((s) => s.isNotEmpty)
         .toList();
 
-    for (final raw in lines) {
-      await _processSingleSerial(raw);
+    if (lines.isEmpty) return;
+    _activeReads++;
+    if (!state.isReading) emit(state.copyWith(isReading: true));
+    try {
+      for (final raw in lines) {
+        if (isClosed) break;
+        await _processSingleSerial(raw);
+      }
+    } finally {
+      _activeReads--;
+      if (!isClosed && _activeReads == 0)
+        emit(state.copyWith(isReading: false));
     }
   }
 
   Future<void> _processSingleSerial(String raw) async {
     final norm = _supabaseService.normalizeSerial(raw);
-    if (norm.isEmpty) return;
+    if (norm.isEmpty || !_pendingSerials.add(norm)) return;
+    try {
+      await _stageSerial(raw, norm);
+    } finally {
+      _pendingSerials.remove(norm);
+    }
+  }
 
+  Future<void> _stageSerial(String raw, String norm) async {
     // Cooldown check (2.5 seconds debounce)
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _lastScannedTime.removeWhere((_, time) => nowMs - time >= 2500);
     final lastTime = _lastScannedTime[norm] ?? 0;
     if (nowMs - lastTime < 2500) return;
     _lastScannedTime[norm] = nowMs;
@@ -78,6 +135,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     final exists = state.stagingItems.any((i) => i['serialNormalized'] == norm);
     if (exists) {
       await _soundService.playErrorWarning();
+      if (isClosed) return;
       emit(state.copyWith(
         lastAlert: ScanAlert(
           type: AlertType.warning,
@@ -90,7 +148,15 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     if (state.scanMode == ScanMode.inward) {
       // INWARD
       final isPanel = state.inwardSubBatch != InwardSubBatch.inverter;
-      final dcr = state.inwardSubBatch == InwardSubBatch.dcrPallet ? 'DCR' : 'NON_DCR';
+      final dcr =
+          state.inwardSubBatch == InwardSubBatch.dcrPallet ? 'DCR' : 'NON_DCR';
+      final capacity = int.tryParse(
+        state.wattageOrCap.replaceAll(RegExp(r'[^0-9]'), ''),
+      );
+      if (capacity == null || capacity <= 0) {
+        _alert(AlertType.error, 'Select a valid wattage or capacity.');
+        return;
+      }
 
       final item = {
         'id': norm,
@@ -99,13 +165,14 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         'itemType': isPanel ? 'PANEL' : 'INVERTER',
         'brand': state.brand,
         'wattageOrCapacity': state.wattageOrCap,
-        'wattageWp': int.tryParse(state.wattageOrCap.replaceAll(RegExp(r'[^0-9]'), '')) ?? 550,
+        'wattageWp': isPanel ? capacity : capacity * 1000,
         'dcrType': dcr,
         'scannedAt': DateTime.now().toIso8601String(),
         'status': 'AVAILABLE',
       };
 
       await _soundService.playSuccessBeep();
+      if (isClosed) return;
       final updated = [item, ...state.stagingItems];
       emit(state.copyWith(
         stagingItems: updated,
@@ -120,59 +187,72 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
 
       if (check['status'] == 'DISPATCHED') {
         await _soundService.playErrorWarning();
+        if (isClosed) return;
         final party = check['item']?.outwardParty ?? 'Customer';
         final date = check['item']?.outwardDate ?? 'earlier';
         emit(state.copyWith(
           lastAlert: ScanAlert(
             type: AlertType.error,
-            message: '⚠️ ALREADY SOLD! Serial $norm dispatched to $party on $date.',
+            message:
+                '⚠️ ALREADY SOLD! Serial $norm dispatched to $party on $date.',
           ),
         ));
         return;
       }
 
-      final isAvail = check['status'] == 'AVAILABLE';
       final itemObj = check['item'];
+      if (check['status'] != 'AVAILABLE' || itemObj == null) {
+        _alert(
+            AlertType.error,
+            check['error'] != null
+                ? 'Could not verify stock. Scan $norm again.'
+                : 'Serial $norm is unavailable for dispatch.');
+        await _soundService.playErrorWarning();
+        return;
+      }
 
       final item = {
         'id': norm,
         'rawSerial': raw,
         'serialNormalized': norm,
-        'itemType': itemObj?.itemType ?? 'PANEL',
-        'brand': itemObj?.brand ?? 'Sunvine Solar',
-        'wattageOrCapacity': itemObj?.wattageOrCapacity ?? '550W',
-        'wattageWp': itemObj?.wattageWp ?? 550,
-        'dcrType': itemObj?.dcrType ?? 'DCR',
+        'itemType': itemObj.itemType,
+        'brand': itemObj.brand,
+        'wattageOrCapacity': itemObj.wattageOrCapacity,
+        'wattageWp': itemObj.wattageWp,
+        'dcrType': itemObj.dcrType,
         'scannedAt': DateTime.now().toIso8601String(),
-        'status': isAvail ? 'AVAILABLE' : 'NOT_FOUND',
+        'status': 'AVAILABLE',
       };
 
       await _soundService.playSuccessBeep();
+      if (isClosed) return;
       final updated = [item, ...state.stagingItems];
       emit(state.copyWith(
         stagingItems: updated,
         lastAlert: ScanAlert(
-          type: isAvail ? AlertType.success : AlertType.warning,
-          message: isAvail
-              ? '✓ In Stock: $norm (${item['brand']} ${item['wattageOrCapacity']})'
-              : 'ℹ Unrecorded Serial: $norm (Added to Dispatch)',
+          type: AlertType.success,
+          message: 'Staged $norm for dispatch.',
         ),
       ));
     }
   }
 
   void removeItem(String id) {
+    if (!_canEditTray) return;
+    _lastScannedTime.remove(id);
     final updated = state.stagingItems.where((i) => i['id'] != id).toList();
     emit(state.copyWith(stagingItems: updated));
   }
 
   void clearStaging() {
+    if (!_canEditTray) return;
+    _lastScannedTime.clear();
     emit(state.copyWith(stagingItems: [], clearAlert: true));
   }
 
   // Save Inward Batch directly to Supabase
   Future<bool> saveInwardBatch() async {
-    if (state.stagingItems.isEmpty) return false;
+    if (!_canSave || state.scanMode != ScanMode.inward) return false;
     emit(state.copyWith(isSaving: true));
     try {
       await _supabaseService.commitInwardBatch(
@@ -180,9 +260,12 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         supplierName: state.supplierName,
         challanNo: state.challanNo.isNotEmpty ? state.challanNo : null,
       );
+      if (isClosed) return true;
+      _lastScannedTime.clear();
       emit(state.copyWith(
         isSaving: false,
         stagingItems: [],
+        challanNo: '',
         lastAlert: ScanAlert(
           type: AlertType.success,
           message: '🎉 Inward delivery batch committed to Supabase!',
@@ -190,6 +273,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
       ));
       return true;
     } catch (e) {
+      if (isClosed) return false;
       emit(state.copyWith(
         isSaving: false,
         lastAlert: ScanAlert(type: AlertType.error, message: 'Failed: $e'),
@@ -198,73 +282,108 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     }
   }
 
-  // Outward: Check for same-party same-date dispatches
-  Future<List<DispatchSessionModel>> checkOutwardSavePrerequisites() async {
-    final today = DateTime.now().toIso8601String().split('T').first;
-    final existing = await _supabaseService.getExistingDispatchesForPartyToday(
-      state.customerName,
-      today,
-    );
-    if (existing.isNotEmpty) {
-      emit(state.copyWith(
-        existingTodayDispatches: existing,
-        showMergeDialog: true,
-      ));
+  Future<void> beginOutwardSave() async {
+    if (!_canSave || state.scanMode != ScanMode.outward) return;
+    if (state.customerName.trim().isEmpty) {
+      _alert(
+          AlertType.warning, 'Select a customer before saving the dispatch.');
+      return;
     }
-    return existing;
+    emit(state.copyWith(isSaving: true));
+    try {
+      final today = DateTime.now().toIso8601String().split('T').first;
+      final existing =
+          await _supabaseService.getExistingDispatchesForPartyToday(
+        state.customerName,
+        today,
+      );
+      if (isClosed) return;
+      if (existing.isEmpty) {
+        await _saveOutward(mergeWithPrevious: false);
+      } else {
+        emit(state.copyWith(
+          isSaving: false,
+          existingTodayDispatches: existing,
+          showMergeDialog: true,
+        ));
+      }
+    } catch (_) {
+      if (isClosed) return;
+      emit(state.copyWith(isSaving: false));
+      _alert(
+          AlertType.error, 'Could not check previous dispatches. Try again.');
+    }
   }
 
-  // Complete Outward and Export
   Future<void> executeOutwardSave({required bool mergeWithPrevious}) async {
+    if (!state.showMergeDialog || state.isSaving) return;
     emit(state.copyWith(isSaving: true, showMergeDialog: false));
+    await _saveOutward(mergeWithPrevious: mergeWithPrevious);
+  }
+
+  Future<void> _saveOutward({required bool mergeWithPrevious}) async {
+    final batch = state;
+    var committed = false;
     try {
       final session = await _supabaseService.commitOutwardDispatch(
-        partyName: state.customerName,
-        challanNo: state.challanNo.isNotEmpty ? state.challanNo : null,
-        vehicleNo: state.vehicleNo.isNotEmpty ? state.vehicleNo : null,
-        items: state.stagingItems,
+        partyName: batch.customerName.trim(),
+        challanNo:
+            batch.challanNo.trim().isEmpty ? null : batch.challanNo.trim(),
+        vehicleNo:
+            batch.vehicleNo.trim().isEmpty ? null : batch.vehicleNo.trim(),
+        items: batch.stagingItems,
       );
-
-      final sessionIds = mergeWithPrevious
-          ? [...state.existingTodayDispatches.map((s) => s.id), session.id]
-          : [session.id];
-
-      final dispatchItems =
-          await _supabaseService.getDispatchItemsForSessions(sessionIds);
-
-      final file = await ExcelExportService.generateDispatchExcel(
-        partyName: state.customerName,
-        dispatchDate: session.dispatchDate,
-        challanNo: state.challanNo,
-        vehicleNo: state.vehicleNo,
-        items: dispatchItems,
-        isMerged: mergeWithPrevious,
-      );
-
-      final summary =
-          'Sunvine Dispatch for ${state.customerName}: ${dispatchItems.length} items (${session.totalPanels} panels, ${session.totalInverters} inverters).';
-
-      await ExcelExportService.shareExcelFile(file, summary);
-
+      committed = true;
+      if (isClosed) return;
+      _lastScannedTime.clear();
       emit(state.copyWith(
-        isSaving: false,
         stagingItems: [],
         challanNo: '',
         vehicleNo: '',
-        lastAlert: ScanAlert(
-          type: AlertType.success,
-          message: '✓ Dispatch saved & Excel created for ${state.customerName}',
-        ),
+        existingTodayDispatches: [],
       ));
-    } catch (e) {
-      emit(state.copyWith(
-        isSaving: false,
-        lastAlert: ScanAlert(type: AlertType.error, message: 'Save error: $e'),
-      ));
+
+      final previous = batch.existingTodayDispatches.take(
+        mergeWithPrevious ? batch.existingTodayDispatches.length : 0,
+      );
+      final sessionIds = [for (final prior in previous) prior.id, session.id];
+      final items =
+          await _supabaseService.getDispatchItemsForSessions(sessionIds);
+      final expected = previous.fold<int>(batch.stagingItems.length,
+          (sum, prior) => sum + prior.totalPanels + prior.totalInverters);
+      if (items.length != expected)
+        throw StateError('Dispatch export is missing line items');
+      final file = await ExcelExportService.generateDispatchExcel(
+        dispatchId: session.id,
+        partyName: session.partyName,
+        dispatchDate: session.dispatchDate,
+        challanNo: session.challanNo,
+        vehicleNo: session.vehicleNo,
+        items: items,
+        isMerged: mergeWithPrevious,
+      );
+      await ExcelExportService.shareExcelFile(file, 'Sunvine Dispatch');
+      _alert(AlertType.success, 'Dispatch saved and Excel file created.');
+    } catch (_) {
+      _alert(
+        AlertType.error,
+        committed
+            ? 'Dispatch saved. The Excel export could not be completed.'
+            : 'Dispatch could not be confirmed. Check stock and dispatch history before retrying.',
+      );
+    } finally {
+      if (!isClosed) emit(state.copyWith(isSaving: false));
     }
   }
 
   void dismissMergeDialog() {
-    emit(state.copyWith(showMergeDialog: false));
+    if (!isClosed && state.showMergeDialog) {
+      emit(state.copyWith(showMergeDialog: false, existingTodayDispatches: []));
+    }
+  }
+
+  void _alert(AlertType type, String message) {
+    if (!isClosed)
+      emit(state.copyWith(lastAlert: ScanAlert(type: type, message: message)));
   }
 }

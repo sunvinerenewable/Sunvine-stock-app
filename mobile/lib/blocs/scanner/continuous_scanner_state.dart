@@ -2,7 +2,9 @@ import 'package:equatable/equatable.dart';
 import '../../models/dispatch_session_model.dart';
 
 enum ScanMode { inward, outward }
+
 enum InwardSubBatch { dcrPallet, nonDcrPallet, inverter }
+
 enum AlertType { success, warning, error }
 
 class ScanAlert extends Equatable {
@@ -28,6 +30,7 @@ class ContinuousScannerState extends Equatable {
   final List<Map<String, dynamic>> stagingItems;
   final ScanAlert? lastAlert;
   final bool isSaving;
+  final bool isReading;
   final List<DispatchSessionModel> existingTodayDispatches;
   final bool showMergeDialog;
 
@@ -44,6 +47,7 @@ class ContinuousScannerState extends Equatable {
     this.stagingItems = const [],
     this.lastAlert,
     this.isSaving = false,
+    this.isReading = false,
     this.existingTodayDispatches = const [],
     this.showMergeDialog = false,
   });
@@ -62,6 +66,7 @@ class ContinuousScannerState extends Equatable {
     ScanAlert? lastAlert,
     bool clearAlert = false,
     bool? isSaving,
+    bool? isReading,
     List<DispatchSessionModel>? existingTodayDispatches,
     bool? showMergeDialog,
   }) {
@@ -78,7 +83,9 @@ class ContinuousScannerState extends Equatable {
       stagingItems: stagingItems ?? this.stagingItems,
       lastAlert: clearAlert ? null : (lastAlert ?? this.lastAlert),
       isSaving: isSaving ?? this.isSaving,
-      existingTodayDispatches: existingTodayDispatches ?? this.existingTodayDispatches,
+      isReading: isReading ?? this.isReading,
+      existingTodayDispatches:
+          existingTodayDispatches ?? this.existingTodayDispatches,
       showMergeDialog: showMergeDialog ?? this.showMergeDialog,
     );
   }
@@ -97,6 +104,7 @@ class ContinuousScannerState extends Equatable {
         stagingItems,
         lastAlert,
         isSaving,
+        isReading,
         existingTodayDispatches,
         showMergeDialog,
       ];

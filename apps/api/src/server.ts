@@ -2,11 +2,11 @@ import express, { Request, Response } from 'express';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
-import { getDb, runMigrationsAndSeeds } from './db.js';
+import { getDb, bootstrapLocalDb } from './db.js';
 import { authenticate, generateToken, requireRole } from './auth.js';
 import {
   normalizeSerial,
-  sanitizeForExcel,
+  type ScanEventResult,
   ERROR_CODES,
   ScanEventBatchRequestSchema,
 } from '@sunvine/shared';
@@ -220,221 +220,231 @@ app.get('/api/v1/inventory/serials', authenticate, async (req: Request, res: Res
 });
 
 // 9. Batch Scan Events Sync (Offline / Online ingestion)
-app.post('/api/v1/scan-events/batch', authenticate, async (req: Request, res: Response) => {
-  const parseResult = ScanEventBatchRequestSchema.safeParse(req.body);
-  if (!parseResult.success) {
-    res.status(400).json({ error: ERROR_CODES.VALIDATION_ERROR, details: parseResult.error.format() });
+app.post('/api/v1/scan-events/batch', authenticate, requireRole(['ADMIN', 'OPERATOR']), async (req: Request, res: Response) => {
+  const parsed = ScanEventBatchRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: ERROR_CODES.VALIDATION_ERROR, details: parsed.error.format() });
     return;
   }
 
-  const { deviceId, transactionType, partyId, referenceNo, items } = parseResult.data;
-  const orgId = req.user!.organizationId;
-  const operatorId = req.user!.id;
+  const { deviceId, transactionType, partyId, referenceNo, items } = parsed.data;
+  const { organizationId: orgId, id: operatorId } = req.user!;
+  if (parsed.data.organizationId.toLowerCase() !== orgId || parsed.data.operatorId.toLowerCase() !== operatorId) {
+    res.status(403).json({ error: ERROR_CODES.UNAUTHORIZED, message: 'Batch identity does not match the authenticated user' });
+    return;
+  }
+  if (!deviceId.trim() || deviceId.length > 128 || (referenceNo?.length ?? 0) > 255) {
+    res.status(400).json({ error: ERROR_CODES.VALIDATION_ERROR, message: 'Invalid device ID or reference number' });
+    return;
+  }
 
   try {
     const db = await getDb();
     const batchId = uuidv4();
-    const results: any[] = [];
-    let acceptedCount = 0;
-    let provisionalCount = 0;
-    let duplicateCount = 0;
-    let conflictCount = 0;
-    let rejectedCount = 0;
+    const results: ScanEventResult[] = [];
 
-    await db.withTransaction(async (tx) => {
-      // Register or update device
-      await tx.query(
+    await db.withTransaction(async tx => {
+      // Keep idempotency checks and stock updates in one order for all scanners in the tenant.
+      await tx.query('SELECT id FROM organizations WHERE id = $1 FOR NO KEY UPDATE', [orgId]);
+
+      const device = await tx.query(
         `INSERT INTO devices (id, organization_id, user_id, label, last_seen_at)
          VALUES ($1, $2, $3, $4, NOW())
-         ON CONFLICT (id) DO UPDATE SET last_seen_at = NOW(), user_id = $3`,
+         ON CONFLICT (id) DO UPDATE SET last_seen_at = NOW(), user_id = EXCLUDED.user_id
+         WHERE devices.organization_id = EXCLUDED.organization_id
+         RETURNING id`,
         [deviceId, orgId, operatorId, `Device ${deviceId.slice(0, 8)}`]
       );
+      if (!device.rows.length) {
+        for (const item of items) {
+          results.push({
+            clientEventId: item.clientEventId, rawSerial: item.rawSerial,
+            normalizedSerial: normalizeSerial(item.rawSerial), status: 'REJECTED',
+            errorCode: ERROR_CODES.UNAUTHORIZED, errorMessage: 'Device is registered to another organization',
+          });
+        }
+        return;
+      }
 
-      // Create stock transaction record for the batch
-      const txNo = `TX-${transactionType.slice(0, 3)}-${Date.now().toString().slice(-6)}`;
-      const txRes = await tx.query(
-        `INSERT INTO stock_transactions (
-           id, organization_id, type, status, transaction_no, reference_no, party_id, 
-           source_channel, created_by
-         ) VALUES ($1, $2, $3, 'POSTED', $4, $5, $6, 'SCANNER', $7)
-         RETURNING id`,
-        [uuidv4(), orgId, transactionType, txNo, referenceNo || null, partyId || null, operatorId]
-      );
-      const transactionId = txRes.rows[0].id;
+      const validParty = !partyId || (await tx.query(
+        `SELECT id FROM parties WHERE id = $1 AND organization_id = $2 AND active
+         AND (($3 = 'INWARD' AND party_type = 'SUPPLIER')
+           OR ($3 <> 'INWARD' AND party_type IN ('CUSTOMER', 'DEALER')))`,
+        [partyId, orgId, transactionType]
+      )).rows.length > 0;
 
+      let transactionId: string | undefined;
       for (const item of items) {
-        const normalized = normalizeSerial(item.rawSerial);
-
-        // Check if clientEventId was already ingested (idempotency)
-        const existingEvent = await tx.query(
-          'SELECT id, sync_status, error_code FROM scan_events WHERE organization_id = $1 AND client_event_id = $2',
+        const existing = await tx.query<ScanEventResult>(
+          `SELECT event.client_event_id AS "clientEventId", event.raw_serial AS "rawSerial",
+                  event.normalized_serial AS "normalizedSerial", event.sync_status AS status,
+                  event.error_code AS "errorCode", event.error_message AS "errorMessage",
+                  line.serial_id AS "serialId"
+           FROM scan_events event
+           LEFT JOIN stock_transaction_items line
+             ON line.transaction_id = event.applied_transaction_id
+             AND line.organization_id = event.organization_id
+             AND line.brand_id = event.brand_id AND line.serial_normalized = event.normalized_serial
+           WHERE event.organization_id = $1 AND event.client_event_id = $2`,
           [orgId, item.clientEventId]
         );
-
-        if (existingEvent.rows.length > 0) {
-          const row = existingEvent.rows[0];
+        if (existing.rows.length) {
+          const previous = existing.rows[0];
           results.push({
-            clientEventId: item.clientEventId,
-            rawSerial: item.rawSerial,
-            normalizedSerial: normalized,
-            status: row.sync_status,
-            errorCode: row.error_code,
+            ...previous, errorCode: previous.errorCode ?? undefined,
+            errorMessage: previous.errorMessage ?? undefined, serialId: previous.serialId ?? undefined,
           });
-          if (row.sync_status === 'ACCEPTED') acceptedCount++;
-          else if (row.sync_status === 'DUPLICATE') duplicateCount++;
-          else rejectedCount++;
           continue;
         }
 
-        if (transactionType === 'INWARD') {
-          // Check serial uniqueness per brand
-          const existingSerial = await tx.query(
-            'SELECT id, status FROM inventory_serials WHERE organization_id = $1 AND brand_id = $2 AND serial_normalized = $3',
-            [orgId, item.brandId, normalized]
-          );
+        const normalized = normalizeSerial(item.rawSerial);
+        const result: ScanEventResult = {
+          clientEventId: item.clientEventId, rawSerial: item.rawSerial,
+          normalizedSerial: normalized, status: 'ACCEPTED',
+        };
 
-          if (existingSerial.rows.length > 0) {
-            duplicateCount++;
-            results.push({
-              clientEventId: item.clientEventId,
-              rawSerial: item.rawSerial,
-              normalizedSerial: normalized,
-              status: 'DUPLICATE',
-              errorCode: ERROR_CODES.DUPLICATE_SERIAL,
-              errorMessage: `Serial ${normalized} already exists for selected brand`,
-            });
-
-            await tx.query(
-              `INSERT INTO scan_events (
-                 organization_id, device_id, operator_id, client_event_id, raw_serial, normalized_serial,
-                 brand_id, panel_model_id, warehouse_id, transaction_type, local_timestamp, sync_status, error_code
-               ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'DUPLICATE', $12)`,
-              [orgId, deviceId, operatorId, item.clientEventId, item.rawSerial, normalized, item.brandId, item.panelModelId, item.warehouseId, transactionType, item.timestamp, ERROR_CODES.DUPLICATE_SERIAL]
-            );
-            continue;
-          }
-
-          // Insert new available serial
-          const serialId = uuidv4();
-          await tx.query(
-            `INSERT INTO inventory_serials (
-               id, organization_id, brand_id, panel_model_id, serial_raw, serial_normalized,
-               status, current_warehouse_id, initial_inward_date, initial_inward_ref
-             ) VALUES ($1, $2, $3, $4, $5, $6, 'AVAILABLE', $7, CURRENT_DATE, $8)`,
-            [serialId, orgId, item.brandId, item.panelModelId, item.rawSerial, normalized, item.warehouseId, referenceNo || null]
-          );
-
-          // Add to stock transaction items
-          await tx.query(
-            `INSERT INTO stock_transaction_items (
-               id, organization_id, transaction_id, serial_id, brand_id, serial_raw, serial_normalized,
-               from_state, to_state
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, 'AVAILABLE')`,
-            [uuidv4(), orgId, transactionId, serialId, item.brandId, item.rawSerial, normalized]
-          );
-
-          await tx.query(
-            `INSERT INTO scan_events (
-               organization_id, device_id, operator_id, client_event_id, raw_serial, normalized_serial,
-               brand_id, panel_model_id, warehouse_id, transaction_type, local_timestamp, sync_status,
-               applied_transaction_id
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'ACCEPTED', $12)`,
-            [orgId, deviceId, operatorId, item.clientEventId, item.rawSerial, normalized, item.brandId, item.panelModelId, item.warehouseId, transactionType, item.timestamp, transactionId]
-          );
-
-          acceptedCount++;
-          results.push({
-            clientEventId: item.clientEventId,
-            rawSerial: item.rawSerial,
-            normalizedSerial: normalized,
-            status: 'ACCEPTED',
-            serialId,
-          });
-        } else if (transactionType === 'OUTWARD') {
-          // Row-level lock on serial to prevent double dispatch
-          const serialRes = await tx.query(
-            `SELECT id, status, current_warehouse_id 
-             FROM inventory_serials 
-             WHERE organization_id = $1 AND brand_id = $2 AND serial_normalized = $3 
-             FOR UPDATE`,
-            [orgId, item.brandId, normalized]
-          );
-
-          if (serialRes.rows.length === 0) {
-            rejectedCount++;
-            results.push({
-              clientEventId: item.clientEventId,
-              rawSerial: item.rawSerial,
-              normalizedSerial: normalized,
-              status: 'REJECTED',
-              errorCode: ERROR_CODES.SERIAL_NOT_FOUND,
-              errorMessage: 'Serial not found in inventory',
-            });
-            continue;
-          }
-
-          const targetSerial = serialRes.rows[0];
-          if (targetSerial.status !== 'AVAILABLE') {
-            conflictCount++;
-            results.push({
-              clientEventId: item.clientEventId,
-              rawSerial: item.rawSerial,
-              normalizedSerial: normalized,
-              status: 'CONFLICT',
-              errorCode: ERROR_CODES.STOCK_UNAVAILABLE,
-              errorMessage: `Panel is already in ${targetSerial.status} state`,
-            });
-            continue;
-          }
-
-          // Mark dispatched
-          await tx.query(
-            `UPDATE inventory_serials 
-             SET status = 'DISPATCHED', last_outward_date = CURRENT_DATE, last_outward_ref = $1, last_outward_party_id = $2, version = version + 1
-             WHERE id = $3`,
-            [referenceNo || null, partyId || null, targetSerial.id]
-          );
-
-          await tx.query(
-            `INSERT INTO stock_transaction_items (
-               id, organization_id, transaction_id, serial_id, brand_id, serial_raw, serial_normalized,
-               from_state, to_state
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'AVAILABLE', 'DISPATCHED')`,
-            [uuidv4(), orgId, transactionId, targetSerial.id, item.brandId, item.rawSerial, normalized]
-          );
-
-          acceptedCount++;
-          results.push({
-            clientEventId: item.clientEventId,
-            rawSerial: item.rawSerial,
-            normalizedSerial: normalized,
-            status: 'ACCEPTED',
-            serialId: targetSerial.id,
-          });
+        const reject = (errorCode: string, errorMessage: string) => {
+          results.push({ ...result, status: 'REJECTED', errorCode, errorMessage });
+        };
+        if (!normalized || item.rawSerial.length > 255 || transactionType === 'RETURN') {
+          reject(ERROR_CODES.INVALID_SCAN, transactionType === 'RETURN'
+            ? 'Return intake is unavailable on this endpoint'
+            : 'Serial must contain 1 to 255 characters after capture');
+          continue;
         }
+        if (!validParty) {
+          reject(ERROR_CODES.VALIDATION_ERROR, 'Party is not active for this organization and movement type');
+          continue;
+        }
+        const master = await tx.query<{ brand_model_valid: boolean; warehouse_valid: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM panel_models m JOIN brands b ON b.id = m.brand_id
+             WHERE m.id = $1 AND b.id = $2 AND m.organization_id = $3 AND b.organization_id = $3
+               AND m.active AND b.active
+           ) AS brand_model_valid, EXISTS (
+             SELECT 1 FROM warehouses WHERE id = $4 AND organization_id = $3 AND active
+           ) AS warehouse_valid`,
+          [item.panelModelId, item.brandId, orgId, item.warehouseId]
+        );
+        if (!master.rows[0].warehouse_valid) {
+          reject(ERROR_CODES.INVALID_WAREHOUSE, 'Select an active warehouse in this organization');
+          continue;
+        }
+        if (!master.rows[0].brand_model_valid) {
+          reject(ERROR_CODES.INVALID_BRAND_MODEL, 'Select an active model belonging to the selected brand');
+          continue;
+        }
+
+        const serial = await tx.query<{ id: string; status: string; current_warehouse_id: string }>(
+          `SELECT id, status, current_warehouse_id FROM inventory_serials
+           WHERE organization_id = $1 AND brand_id = $2 AND serial_normalized = $3
+           FOR UPDATE`,
+          [orgId, item.brandId, normalized]
+        );
+        const target = serial.rows[0];
+
+        if (transactionType === 'INWARD' && target) {
+          result.status = 'DUPLICATE';
+          result.errorCode = ERROR_CODES.DUPLICATE_SERIAL;
+          result.errorMessage = `Serial ${normalized} already exists for selected brand`;
+        } else if (transactionType === 'OUTWARD') {
+          if (!target) {
+            result.status = 'REJECTED';
+            result.errorCode = ERROR_CODES.SERIAL_NOT_FOUND;
+            result.errorMessage = 'Serial not found in inventory';
+          } else if (target.current_warehouse_id !== item.warehouseId.toLowerCase()) {
+            result.status = 'CONFLICT';
+            result.errorCode = ERROR_CODES.INVALID_WAREHOUSE;
+            result.errorMessage = 'Serial is not in the selected source warehouse';
+          } else if (target.status !== 'AVAILABLE') {
+            result.status = 'CONFLICT';
+            result.errorCode = ERROR_CODES.STOCK_UNAVAILABLE;
+            result.errorMessage = `Panel is already in ${target.status} state`;
+          }
+        }
+
+        if (result.status === 'ACCEPTED') {
+          const serialId = target?.id ?? uuidv4();
+          if (!transactionId) {
+            transactionId = uuidv4();
+            await tx.query(
+              `INSERT INTO stock_transactions (
+                 id, organization_id, type, status, transaction_no, reference_no, party_id,
+                 source_channel, created_by
+               ) VALUES ($1, $2, $3, 'POSTED', $4, $5, $6, 'SCANNER', $7)`,
+              [transactionId, orgId, transactionType, `TX-${transactionType.slice(0, 3)}-${transactionId}`,
+                referenceNo || null, partyId || null, operatorId]
+            );
+          }
+
+          if (transactionType === 'INWARD') {
+            await tx.query(
+              `INSERT INTO inventory_serials (
+                 id, organization_id, brand_id, panel_model_id, serial_raw, serial_normalized,
+                 status, current_warehouse_id, initial_inward_date, initial_inward_ref
+               ) VALUES ($1, $2, $3, $4, $5, $6, 'AVAILABLE', $7, CURRENT_DATE, $8)`,
+              [serialId, orgId, item.brandId, item.panelModelId, item.rawSerial, normalized,
+                item.warehouseId, referenceNo || null]
+            );
+          } else {
+            await tx.query(
+              `UPDATE inventory_serials
+               SET status = 'DISPATCHED', last_outward_date = CURRENT_DATE, last_outward_ref = $1,
+                   last_outward_party_id = $2, version = version + 1
+               WHERE id = $3 AND organization_id = $4`,
+              [referenceNo || null, partyId || null, serialId, orgId]
+            );
+          }
+
+          const inward = transactionType === 'INWARD';
+          await tx.query(
+            `INSERT INTO stock_transaction_items (
+               id, organization_id, transaction_id, serial_id, brand_id, serial_raw, serial_normalized,
+               from_state, to_state
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [uuidv4(), orgId, transactionId, serialId, item.brandId, item.rawSerial, normalized,
+              inward ? null : 'AVAILABLE', inward ? 'AVAILABLE' : 'DISPATCHED']
+          );
+          result.serialId = serialId;
+        }
+
+        await tx.query(
+          `INSERT INTO scan_events (
+             organization_id, device_id, operator_id, client_event_id, raw_serial, normalized_serial,
+             brand_id, panel_model_id, warehouse_id, transaction_type, local_timestamp, sync_status,
+             error_code, error_message, applied_transaction_id
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+          [orgId, deviceId, operatorId, item.clientEventId, item.rawSerial, normalized, item.brandId,
+            item.panelModelId, item.warehouseId, transactionType, item.timestamp, result.status,
+            result.errorCode ?? null, result.errorMessage ?? null, result.serialId ? transactionId : null]
+        );
+        results.push(result);
       }
 
-      // Enqueue durable Excel sync job for the organization
-      await tx.query(
-        `INSERT INTO excel_sync_jobs (id, organization_id, status, target_db_revision)
-         VALUES ($1, $2, 'PENDING', $3)`,
-        [uuidv4(), orgId, `REV-${Date.now()}`]
-      );
+      if (transactionId) {
+        await tx.query(
+          `INSERT INTO excel_sync_jobs (id, organization_id, status, target_db_revision)
+           VALUES ($1, $2, 'PENDING', $3)`,
+          [uuidv4(), orgId, `REV-${transactionId}`]
+        );
+      }
     });
 
+    const counts = { ACCEPTED: 0, PROVISIONAL: 0, DUPLICATE: 0, CONFLICT: 0, REJECTED: 0 };
+    for (const result of results) counts[result.status]++;
     res.json({
       batchId,
       total: items.length,
-      acceptedCount,
-      provisionalCount,
-      duplicateCount,
-      conflictCount,
-      rejectedCount,
+      acceptedCount: counts.ACCEPTED,
+      provisionalCount: counts.PROVISIONAL,
+      duplicateCount: counts.DUPLICATE,
+      conflictCount: counts.CONFLICT,
+      rejectedCount: counts.REJECTED,
       results,
     });
-  } catch (err: any) {
-    console.error('Batch scan error', err);
-    res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+  } catch (error) {
+    console.error('Batch scan error', error);
+    res.status(500).json({ error: 'INTERNAL_ERROR', message: 'Unable to save scan batch' });
   }
 });
 
@@ -468,7 +478,7 @@ app.get('/api/v1/sync/status', authenticate, async (req: Request, res: Response)
 
 export async function startServer() {
   const db = await getDb();
-  await runMigrationsAndSeeds(db);
+  await bootstrapLocalDb(db);
 
   return app.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`[API] Sunvine Scanner Bridge API listening on 0.0.0.0:${PORT}`);

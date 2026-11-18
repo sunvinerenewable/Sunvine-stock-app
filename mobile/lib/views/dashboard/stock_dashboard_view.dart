@@ -34,18 +34,53 @@ class _StockDashboardViewState extends State<StockDashboardView> {
 
         if (state is DashboardError) {
           return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(LucideIcons.alertTriangle, size: 36, color: Colors.amber),
-                const SizedBox(height: 12),
-                Text('Error: ${state.message}', style: const TextStyle(fontSize: 12)),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  onPressed: () => context.read<DashboardCubit>().loadStockSummary(),
-                  child: const Text('Retry'),
-                ),
-              ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withOpacity(0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      LucideIcons.alertTriangle,
+                      size: 38,
+                      color: Colors.amber,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Error: ${state.message}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.textDark,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryGreen,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    onPressed: () => context.read<DashboardCubit>().loadStockSummary(),
+                    icon: const Icon(LucideIcons.refreshCw, size: 16),
+                    label: const Text(
+                      'Retry Connection',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         }
@@ -55,113 +90,82 @@ class _StockDashboardViewState extends State<StockDashboardView> {
             color: AppTheme.primaryGreen,
             onRefresh: () => context.read<DashboardCubit>().loadStockSummary(),
             child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
               padding: const EdgeInsets.only(
-                top: 12,
+                top: 14,
                 left: 16,
                 right: 16,
-                bottom: 100, // Space for floating bottom nav
+                bottom: 120, // Generous space so content flows comfortably above the floating dock
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Top Live Status Banner
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppTheme.cardBorder),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: const BoxDecoration(
-                                color: AppTheme.primaryGreen,
-                                shape: BoxShape.circle,
-                              ),
+                  // KPI 1: Solar Panels with Staggered Entrance
+                  _AnimatedItem(
+                    delayMs: 60,
+                    child: KpiCard(
+                      title: 'Solar Panels Stock',
+                      icon: LucideIcons.zap,
+                      totalCount: '${state.totalPanels}',
+                      availableCount: '${state.availablePanels}',
+                      soldCount: '${state.dispatchedPanels}',
+                      accentColor: AppTheme.primaryGreen,
+                      subDetail: Row(
+                        children: [
+                          Text(
+                            '${state.dcrPanels} DCR Subsidy',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.darkGreen,
                             ),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'Supabase Cloud DB Live',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.textDark,
-                              ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '•  ${state.nonDcrPanels} Non-DCR',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w500,
+                              color: AppTheme.textMuted,
                             ),
-                          ],
-                        ),
-                        IconButton(
-                          icon: const Icon(LucideIcons.refreshCw, size: 16),
-                          onPressed: () =>
-                              context.read<DashboardCubit>().loadStockSummary(),
-                          color: AppTheme.textMuted,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
 
                   const SizedBox(height: 14),
 
-                  // KPI 1: Solar Panels
-                  KpiCard(
-                    title: 'Solar Panels Stock',
-                    icon: LucideIcons.zap,
-                    totalCount: '${state.totalPanels}',
-                    availableCount: '${state.availablePanels}',
-                    soldCount: '${state.dispatchedPanels}',
-                    accentColor: AppTheme.primaryGreen,
-                    subDetail: Row(
-                      children: [
-                        Text(
-                          '${state.dcrPanels} DCR Subsidy',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.darkGreen,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '•  ${state.nonDcrPanels} Non-DCR',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: AppTheme.textMuted,
-                          ),
-                        ),
-                      ],
+                  // KPI 2: Inverters with Staggered Entrance
+                  _AnimatedItem(
+                    delayMs: 140,
+                    child: KpiCard(
+                      title: 'Solar Inverters Stock',
+                      icon: LucideIcons.boxes,
+                      totalCount: '${state.totalInverters}',
+                      availableCount: '${state.availableInverters}',
+                      soldCount: '${state.dispatchedInverters}',
+                      accentColor: Colors.blue.shade700,
                     ),
                   ),
 
-                  const SizedBox(height: 12),
-
-                  // KPI 2: Inverters
-                  KpiCard(
-                    title: 'Solar Inverters Stock',
-                    icon: LucideIcons.boxes,
-                    totalCount: '${state.totalInverters}',
-                    availableCount: '${state.availableInverters}',
-                    soldCount: '${state.dispatchedInverters}',
-                    accentColor: Colors.blue.shade700,
-                  ),
-
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
 
                   // Live Serial Inspector
-                  SerialInspector(allItems: state.allItems),
+                  _AnimatedItem(
+                    delayMs: 220,
+                    child: SerialInspector(allItems: state.allItems),
+                  ),
 
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
 
-                  // Brand Matrix
-                  BrandMatrixTable(brandBreakdown: state.brandBreakdown),
+                  // Brand Matrix Table / Responsive Breakdown
+                  _AnimatedItem(
+                    delayMs: 300,
+                    child: BrandMatrixTable(brandBreakdown: state.brandBreakdown),
+                  ),
                 ],
               ),
             ),
@@ -170,6 +174,35 @@ class _StockDashboardViewState extends State<StockDashboardView> {
 
         return const SizedBox();
       },
+    );
+  }
+}
+
+class _AnimatedItem extends StatelessWidget {
+  final int delayMs;
+  final Widget child;
+
+  const _AnimatedItem({
+    required this.delayMs,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: Duration(milliseconds: 400 + delayMs),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, animChild) {
+        return Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: Offset(0, 16 * (1.0 - value)),
+            child: animChild,
+          ),
+        );
+      },
+      child: child,
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../config/theme.dart';
 import '../../../models/inventory_item_model.dart';
+import '../../../services/supabase_service.dart';
 
 class SerialInspector extends StatefulWidget {
   final List<InventoryItemModel> allItems;
@@ -14,32 +15,40 @@ class SerialInspector extends StatefulWidget {
 
 class _SerialInspectorState extends State<SerialInspector> {
   final TextEditingController _searchCtrl = TextEditingController();
-  InventoryItemModel? _foundItem;
-  bool _searched = false;
+  final SupabaseService _serialService = SupabaseService();
 
-  void _onSearch(String query) {
-    final clean = query.trim().toUpperCase().replaceAll(RegExp(r'[\s\-_]'), '');
-    if (clean.isEmpty) {
-      setState(() {
-        _foundItem = null;
-        _searched = false;
-      });
-      return;
-    }
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
-    final match = widget.allItems.cast<InventoryItemModel?>().firstWhere(
-          (item) => item!.serialNormalized.contains(clean),
-          orElse: () => null,
-        );
+  List<InventoryItemModel> _findMatches(String query) {
+    if (query.isEmpty) return const [];
+    final rawMatches = widget.allItems
+        .where((item) => item.serialRaw.trim() == query)
+        .take(2)
+        .toList();
+    if (rawMatches.isNotEmpty) return rawMatches;
 
-    setState(() {
-      _foundItem = match;
-      _searched = true;
-    });
+    final normalized = _serialService.normalizeSerial(query);
+    if (normalized.isEmpty) return const [];
+    final exactMatches = widget.allItems
+        .where((item) => item.serialNormalized == normalized)
+        .take(2)
+        .toList();
+    if (exactMatches.isNotEmpty) return exactMatches;
+
+    return widget.allItems
+        .where((item) => item.serialNormalized.contains(normalized))
+        .take(2)
+        .toList();
   }
 
   @override
   Widget build(BuildContext context) {
+    final query = _searchCtrl.text.trim();
+    final matches = _findMatches(query);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -68,7 +77,7 @@ class _SerialInspectorState extends State<SerialInspector> {
           const SizedBox(height: 10),
           TextField(
             controller: _searchCtrl,
-            onChanged: _onSearch,
+            onChanged: (_) => setState(() {}),
             style: const TextStyle(
               fontSize: 13,
               fontFamily: 'monospace',
@@ -76,8 +85,10 @@ class _SerialInspectorState extends State<SerialInspector> {
             ),
             decoration: InputDecoration(
               hintText: 'Type or scan serial (e.g. SNV-2026-9901)...',
-              hintStyle: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-              prefixIcon: const Icon(LucideIcons.search, size: 18, color: AppTheme.textMuted),
+              hintStyle:
+                  const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+              prefixIcon: const Icon(LucideIcons.search,
+                  size: 18, color: AppTheme.textMuted),
               filled: true,
               fillColor: AppTheme.surfaceLight,
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
@@ -91,14 +102,15 @@ class _SerialInspectorState extends State<SerialInspector> {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppTheme.primaryGreen, width: 1.5),
+                borderSide:
+                    const BorderSide(color: AppTheme.primaryGreen, width: 1.5),
               ),
             ),
           ),
-          if (_searched) ...[
+          if (query.isNotEmpty) ...[
             const SizedBox(height: 12),
-            if (_foundItem != null)
-              _buildFoundCard(_foundItem!)
+            if (matches.length == 1)
+              _buildFoundCard(matches.single)
             else
               Container(
                 padding: const EdgeInsets.all(12),
@@ -109,12 +121,16 @@ class _SerialInspectorState extends State<SerialInspector> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(LucideIcons.alertCircle, size: 16, color: Colors.amber),
+                    const Icon(LucideIcons.alertCircle,
+                        size: 16, color: Colors.amber),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Serial "${_searchCtrl.text}" not found in database.',
-                        style: TextStyle(fontSize: 11, color: Colors.amber.shade900),
+                        matches.isEmpty
+                            ? 'No stock record matches this serial.'
+                            : 'Multiple stock records match this serial. Check the full serial and brand before using it.',
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.amber.shade900),
                       ),
                     ),
                   ],
@@ -127,24 +143,42 @@ class _SerialInspectorState extends State<SerialInspector> {
   }
 
   Widget _buildFoundCard(InventoryItemModel item) {
-    final isAvail = item.status == 'AVAILABLE';
+    final isDispatched = item.status == 'DISPATCHED';
+    final (statusColor, background, border) = switch (item.status) {
+      'AVAILABLE' => (
+          AppTheme.darkGreen,
+          const Color(0xFFF0FDF4),
+          const Color(0xFFBBF7D0),
+        ),
+      'DISPATCHED' => (
+          AppTheme.warningRed,
+          const Color(0xFFFFF1F2),
+          const Color(0xFFFECDD3),
+        ),
+      _ => (Colors.amber.shade900, Colors.amber.shade50, Colors.amber.shade200),
+    };
+    final inwardDate =
+        item.inwardDate.isEmpty ? 'Unavailable' : item.inwardDate;
+    final supplier = item.inwardSupplier ?? 'Unavailable';
+    final dispatchDate =
+        item.outwardDate == null ? '' : ' on ${item.outwardDate}';
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isAvail ? const Color(0xFFF0FDF4) : const Color(0xFFFFF1F2),
+        color: background,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isAvail ? const Color(0xFFBBF7D0) : const Color(0xFFFECDD3),
-        ),
+        border: Border.all(color: border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                item.serialNormalized,
+                item.serialRaw,
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
@@ -154,11 +188,13 @@ class _SerialInspectorState extends State<SerialInspector> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: isAvail ? AppTheme.primaryGreen : AppTheme.warningRed,
+                  color: statusColor,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  isAvail ? 'IN WAREHOUSE' : 'DISPATCHED / SOLD',
+                  item.status.isEmpty
+                      ? 'STATUS UNKNOWN'
+                      : item.status.replaceAll('_', ' '),
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 9,
@@ -175,13 +211,13 @@ class _SerialInspectorState extends State<SerialInspector> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Inward Date: ${item.inwardDate} | Supplier: ${item.inwardSupplier ?? "Surat Central"}',
+            'Inward date: $inwardDate | Supplier: $supplier',
             style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
           ),
-          if (!isAvail && item.outwardParty != null) ...[
+          if (isDispatched && item.outwardParty != null) ...[
             const SizedBox(height: 6),
             Text(
-              'Dispatched To: ${item.outwardParty} on ${item.outwardDate}',
+              'Dispatched to: ${item.outwardParty}$dispatchDate',
               style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,

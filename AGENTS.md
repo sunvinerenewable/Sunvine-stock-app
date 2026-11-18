@@ -7,8 +7,8 @@ Start with the full reading list in [README.md](README.md). Read every project M
 - Keep replies short in Hindi, Hinglish or English. Use bullets for steps and tables for comparisons. Write code, identifiers, comments and project documentation in English.
 - Reuse existing shared components, contracts and utilities for repeated behavior. Keep single-use logic local. Edit only the files needed for the requested outcome. Avoid duplicated snippets, dead code, unused helpers and unrelated cleanup.
 - The term “polytiling” awaits an owner definition. Leave this item open until clarified.
-- Describe the next bounded step, affected paths and intended operations. Ask directly for permission. A `go` or `ready` approves only the stated scope. Batch routine commands disclosed within that scope. Stop at completion, expiry or a change of scope. Turbo and Auto modes use the same rules.
-- Apply the [critical-operation policy](docs/guardrails.md) in every interface, including delegated tools. Leave Git writes to the owner. The owner prepares a development branch for implementation and merges through a reviewed pull request into main.
+- A task request authorizes routine local inspection, scoped edits and verification. Ask for explicit approval only for critical operations under docs/guardrails.md. Critical grants cover their stated scope and duration in every execution mode.
+- Apply the [critical-operation policy](docs/guardrails.md) in every interface, including delegated tools. Leave Git writes to the owner. Use the current branch when the owner requests it. Otherwise the owner prepares a development branch for implementation and merges through a reviewed pull request into main.
 
 ## Migration boundaries
 

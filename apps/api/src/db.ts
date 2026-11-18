@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { PGlite } from '@electric-sql/pglite';
 
@@ -17,7 +18,7 @@ class PgPoolAdapter implements DbPool {
   private pool: pg.Pool;
 
   constructor(connectionString: string) {
-    this.pool = new pg.Pool({ connectionString });
+    this.pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 5000 });
   }
 
   async query<T = any>(sql: string, params?: any[]): Promise<{ rows: T[]; rowCount: number | null }> {
@@ -94,70 +95,55 @@ class PGliteAdapter implements DbPool {
   }
 }
 
-let dbInstance: DbPool | null = null;
+let dbConnection: Promise<DbPool> | undefined;
 
-export async function getDb(): Promise<DbPool> {
-  if (dbInstance) return dbInstance;
-
+async function connectDb(): Promise<DbPool> {
   const databaseUrl = process.env.DATABASE_URL;
-  if (databaseUrl && !databaseUrl.includes('localhost:5432/sunvine_scanner')) {
+  if (databaseUrl) {
+    const pool = new PgPoolAdapter(databaseUrl);
     try {
-      console.log('[DB] Connecting to remote PostgreSQL via pg.Pool...');
-      const pool = new PgPoolAdapter(databaseUrl);
-      // test query
       await pool.query('SELECT 1');
-      dbInstance = pool;
-      return dbInstance;
-    } catch (e) {
-      console.warn('[DB] Could not connect to remote PostgreSQL. Falling back to local embedded Postgres engine (PGlite).', e);
+    } catch (error) {
+      await pool.close();
+      throw new Error('Unable to connect to configured PostgreSQL', { cause: error });
     }
+    return pool;
   }
 
-  // Use embedded PGlite for local development and test stability
+  if (process.env.NODE_ENV === 'production' || process.env.SUNVINE_LOCAL_DB !== '1') {
+    throw new Error('DATABASE_URL is required. Set SUNVINE_LOCAL_DB=1 to use embedded PGlite in development.');
+  }
   const dataDir = path.resolve(process.cwd(), 'local_data/postgres');
   await fs.mkdir(dataDir, { recursive: true });
-
-  // Clear stale postmaster.pid if leftover from an unclean server shutdown
-  const pidFile = path.join(dataDir, 'postmaster.pid');
-  try {
-    await fs.unlink(pidFile);
-    console.log('[DB] Removed stale postmaster.pid');
-  } catch (e: any) {
-    // Ignore ENOENT (file not found)
-  }
-
-  console.log(`[DB] Initializing embedded PostgreSQL (PGlite) at ${dataDir}...`);
   const pglite = new PGlite(dataDir);
   await pglite.waitReady;
-  dbInstance = new PGliteAdapter(pglite);
-  return dbInstance;
+  return new PGliteAdapter(pglite);
 }
 
-export async function runMigrationsAndSeeds(db: DbPool): Promise<void> {
-  console.log('[DB] Running database schema migrations...');
-  const migrationsDir = path.resolve(process.cwd(), 'database/migrations');
-  const migrationFiles = (await fs.readdir(migrationsDir))
-    .filter(f => f.endsWith('.sql'))
-    .sort();
+export function getDb(): Promise<DbPool> {
+  dbConnection ??= connectDb().catch(error => {
+    dbConnection = undefined;
+    throw error;
+  });
+  return dbConnection;
+}
 
-  for (const file of migrationFiles) {
-    const filePath = path.join(migrationsDir, file);
-    const sql = await fs.readFile(filePath, 'utf-8');
-    await db.exec(sql);
-    console.log(`[DB] Applied migration: ${file}`);
+export async function bootstrapLocalDb(db: DbPool): Promise<void> {
+  const migrate = process.env.SUNVINE_LOCAL_MIGRATE === '1';
+  const seed = process.env.SUNVINE_LOCAL_SEED === '1';
+  if (!migrate && !seed) return;
+  if (!(db instanceof PGliteAdapter) || process.env.NODE_ENV === 'production') {
+    throw new Error('Local migration and demo seed flags require embedded development PGlite.');
   }
 
-  console.log('[DB] Checking seed data...');
-  const seedsDir = path.resolve(process.cwd(), 'database/seeds');
-  const seedFiles = (await fs.readdir(seedsDir))
-    .filter(f => f.endsWith('.sql'))
-    .sort();
-
-  for (const file of seedFiles) {
-    const filePath = path.join(seedsDir, file);
-    const sql = await fs.readFile(filePath, 'utf-8');
-    await db.exec(sql);
-    console.log(`[DB] Applied seed: ${file}`);
-  }
-  console.log('[DB] Migrations and seeds applied successfully.');
+  const root = new URL('../../../database/', import.meta.url);
+  await db.withTransaction(async tx => {
+    if (migrate) {
+      // The Supabase schema uses a different set of inventory tables.
+      await tx.exec(await fs.readFile(fileURLToPath(new URL('migrations/001_initial_schema.sql', root)), 'utf8'));
+    }
+    if (seed) {
+      await tx.exec(await fs.readFile(fileURLToPath(new URL('seeds/001_demo_seed.sql', root)), 'utf8'));
+    }
+  });
 }

@@ -20,25 +20,30 @@ class BottomNavDock extends StatelessWidget {
     return Align(
       alignment: Alignment.bottomCenter,
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 20, left: 24, right: 24),
+        padding: const EdgeInsets.only(bottom: 22, left: 20, right: 20),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(32),
+          borderRadius: BorderRadius.circular(34),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.92),
-                borderRadius: BorderRadius.circular(32),
+                borderRadius: BorderRadius.circular(34),
                 border: Border.all(
-                  color: Colors.white.withOpacity(0.8),
+                  color: Colors.black.withOpacity(0.12),
                   width: 1.5,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.08),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
+                    color: Colors.black.withOpacity(0.10),
+                    blurRadius: 28,
+                    offset: const Offset(0, 10),
+                  ),
+                  BoxShadow(
+                    color: AppTheme.primaryGreen.withOpacity(0.06),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
                   ),
                 ],
               ),
@@ -56,7 +61,7 @@ class BottomNavDock extends StatelessWidget {
 
                   Container(
                     width: 1,
-                    height: 28,
+                    height: 24,
                     color: AppTheme.cardBorder,
                     margin: const EdgeInsets.symmetric(horizontal: 4),
                   ),
@@ -102,17 +107,22 @@ class _NavButton extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(26),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
           decoration: BoxDecoration(
             color: isSelected ? AppTheme.primaryGreen : Colors.transparent,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(
+              color: isSelected ? AppTheme.darkGreen : Colors.transparent,
+              width: 1.2,
+            ),
             boxShadow: isSelected
                 ? [
                     BoxShadow(
-                      color: AppTheme.primaryGreen.withOpacity(0.35),
+                      color: AppTheme.primaryGreen.withOpacity(0.38),
                       blurRadius: 12,
                       offset: const Offset(0, 4),
                     )
@@ -140,6 +150,12 @@ class _NavButton extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: Colors.amber,
                           borderRadius: BorderRadius.circular(10),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.2),
+                              blurRadius: 4,
+                            ),
+                          ],
                         ),
                         child: Text(
                           '$badgeCount',
@@ -162,7 +178,7 @@ class _NavButton extends StatelessWidget {
                   style: TextStyle(
                     color: isSelected ? Colors.white : AppTheme.textMuted,
                     fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
                   ),
                 ),
               ),
