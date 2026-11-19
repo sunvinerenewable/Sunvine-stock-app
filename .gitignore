@@ -14,6 +14,9 @@ build/
 .env.*.local
 *.pem
 *.key
+
+*.keystore
+key.properties
 credentials.json
 token.json
 service-account.json
