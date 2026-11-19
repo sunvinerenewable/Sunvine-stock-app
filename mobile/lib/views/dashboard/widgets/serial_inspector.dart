@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../config/theme.dart';
 import '../../../models/inventory_item_model.dart';
@@ -13,7 +13,9 @@ class SerialInspector extends StatefulWidget {
 }
 
 class _SerialInspectorState extends State<SerialInspector> {
+  static const _pageSize = 20;
   final TextEditingController _searchCtrl = TextEditingController();
+  int _visibleCount = _pageSize;
 
   @override
   void dispose() {
@@ -23,22 +25,19 @@ class _SerialInspectorState extends State<SerialInspector> {
 
   List<InventoryItemModel> _findMatches(String query) {
     if (query.isEmpty) return const [];
-    final rawMatches = widget.allItems
-        .where((item) => item.serialRaw.trim() == query)
-        .take(2)
-        .toList();
-    if (rawMatches.isNotEmpty) return rawMatches;
-
-    final exactMatches = widget.allItems
-        .where((item) => item.serialNormalized == query)
-        .take(2)
-        .toList();
-    if (exactMatches.isNotEmpty) return exactMatches;
-
-    return widget.allItems
-        .where((item) => item.serialNormalized.contains(query))
-        .take(2)
-        .toList();
+    final search = query.toLowerCase();
+    final exact = <InventoryItemModel>[];
+    final partial = <InventoryItemModel>[];
+    for (final item in widget.allItems) {
+      final raw = item.serialRaw.trim().toLowerCase();
+      final normalized = item.serialNormalized.toLowerCase();
+      if (raw == search || normalized == search) {
+        exact.add(item);
+      } else if (raw.contains(search) || normalized.contains(search)) {
+        partial.add(item);
+      }
+    }
+    return exact..addAll(partial);
   }
 
   @override
@@ -73,14 +72,14 @@ class _SerialInspectorState extends State<SerialInspector> {
           const SizedBox(height: 10),
           TextField(
             controller: _searchCtrl,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => _visibleCount = _pageSize),
             style: const TextStyle(
               fontSize: 13,
               fontFamily: 'monospace',
               fontWeight: FontWeight.w600,
             ),
             decoration: InputDecoration(
-              hintText: 'Type or scan serial (e.g. SNV-2026-9901)...',
+              hintText: 'Type part of a serial or scan it',
               hintStyle:
                   const TextStyle(fontSize: 12, color: AppTheme.textMuted),
               prefixIcon: const Icon(LucideIcons.search,
@@ -105,9 +104,7 @@ class _SerialInspectorState extends State<SerialInspector> {
           ),
           if (query.isNotEmpty) ...[
             const SizedBox(height: 12),
-            if (matches.length == 1)
-              _buildFoundCard(matches.single)
-            else
+            if (matches.isEmpty)
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -122,16 +119,34 @@ class _SerialInspectorState extends State<SerialInspector> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        matches.isEmpty
-                            ? 'No stock record matches this serial.'
-                            : 'Multiple stock records match this serial. Check the full serial and brand before using it.',
+                        'No stock records match this search.',
                         style: TextStyle(
                             fontSize: 11, color: Colors.amber.shade900),
                       ),
                     ),
                   ],
                 ),
-              ),
+              )
+            else ...[
+              if (matches.length > 1) ...[
+                Text(
+                  '${matches.length} matching stock records',
+                  style:
+                      const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                ),
+                const SizedBox(height: 8),
+              ],
+              for (final (index, item)
+                  in matches.take(_visibleCount).indexed) ...[
+                if (index > 0) const SizedBox(height: 8),
+                _buildFoundCard(item),
+              ],
+              if (matches.length > _visibleCount)
+                TextButton(
+                  onPressed: () => setState(() => _visibleCount += _pageSize),
+                  child: const Text('Show more matches'),
+                ),
+            ],
           ],
         ],
       ),

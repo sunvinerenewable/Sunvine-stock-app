@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../config/theme.dart';
 
 class BrandMatrixTable extends StatefulWidget {
@@ -25,7 +25,7 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
         border: Border.all(color: AppTheme.cardBorder, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -91,10 +91,12 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
             ...brands
                 .where((b) => _selectedBrand == 'ALL' || _selectedBrand == b)
                 .map((brandName) {
-              final data = widget.brandBreakdown[brandName] as Map<String, dynamic>;
-              final avail = data['available'] ?? 0;
-              final total = data['total'] ?? 0;
-              final caps = data['capacities'] as Map<String, int>? ?? {};
+              final rawData = widget.brandBreakdown[brandName];
+              final data = rawData is Map ? rawData : const {};
+              final avail = (data['available'] as num?)?.toInt() ?? 0;
+              final total = (data['total'] as num?)?.toInt() ?? 0;
+              final rawCaps = data['capacities'];
+              final caps = rawCaps is Map ? rawCaps : const {};
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -125,7 +127,7 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                           decoration: BoxDecoration(
-                            color: AppTheme.primaryGreen.withOpacity(0.12),
+                            color: AppTheme.primaryGreen.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(

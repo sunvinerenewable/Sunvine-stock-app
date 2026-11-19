@@ -44,3 +44,5 @@ mobile/android/.gradle/
 mobile/build/
 mobile/android/app/build/
 mobile/*.png
+.widget_preview/
+mobile/.widget_preview/

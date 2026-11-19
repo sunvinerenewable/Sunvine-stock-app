@@ -1,12 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:intl/intl.dart';
 import '../../../config/theme.dart';
 import '../../../blocs/dashboard/dashboard_cubit.dart';
 import '../../../blocs/dashboard/dashboard_state.dart';
 import 'widgets/kpi_card.dart';
 import 'widgets/serial_inspector.dart';
 import 'widgets/brand_matrix_table.dart';
+import 'widgets/dashboard_skeleton_loader.dart';
 
 class StockDashboardView extends StatefulWidget {
   const StockDashboardView({super.key});
@@ -15,7 +17,11 @@ class StockDashboardView extends StatefulWidget {
   State<StockDashboardView> createState() => _StockDashboardViewState();
 }
 
-class _StockDashboardViewState extends State<StockDashboardView> {
+class _StockDashboardViewState extends State<StockDashboardView>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   @override
   void initState() {
     super.initState();
@@ -24,12 +30,11 @@ class _StockDashboardViewState extends State<StockDashboardView> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     return BlocBuilder<DashboardCubit, DashboardState>(
       builder: (context, state) {
-        if (state is DashboardLoading) {
-          return const Center(
-            child: CircularProgressIndicator(color: AppTheme.primaryGreen),
-          );
+        if (state is DashboardLoading || state is DashboardInitial) {
+          return const DashboardSkeletonLoader();
         }
 
         if (state is DashboardError) {
@@ -42,7 +47,7 @@ class _StockDashboardViewState extends State<StockDashboardView> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.amber.withOpacity(0.12),
+                      color: Colors.amber.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
@@ -105,6 +110,44 @@ class _StockDashboardViewState extends State<StockDashboardView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Offline Cached Notice Banner
+                  if (state.isOfflineCached && state.cachedAt != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.amber.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(LucideIcons.wifiOff,
+                                size: 15, color: Colors.amber.shade900),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Offline Mode · Showing cached stock from ${DateFormat('d MMM, h:mm:ss a').format(state.cachedAt!.toLocal())}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.amber.shade900,
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              onTap: () => context
+                                  .read<DashboardCubit>()
+                                  .loadStockSummary(),
+                              child: Icon(LucideIcons.refreshCw,
+                                  size: 14, color: Colors.amber.shade900),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   // KPI 1: Solar Panels with Staggered Entrance
                   _AnimatedItem(
                     delayMs: 60,

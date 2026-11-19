@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../config/theme.dart';
@@ -21,8 +21,20 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _activeTab = 0;
-  bool _scannerOpened = false;
   bool _exporting = false;
+  late final PageController _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: _activeTab);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
   Future<void> _openReturn() async {
     String serial = '';
@@ -51,7 +63,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 onSaved: (value) => brand = value!.trim(),
               ),
               DropdownButtonFormField<String>(
-                value: action,
+                initialValue: action,
                 decoration: const InputDecoration(labelText: 'Movement'),
                 items: const [
                   DropdownMenuItem(
@@ -164,61 +176,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         toolbarHeight: 68,
         elevation: 0,
         backgroundColor: Colors.white,
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: Colors.black,
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.08),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: const Center(
-                child: Text(
-                  'S',
-                  style: TextStyle(
-                    color: AppTheme.accentLime,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  Text(
-                    'Sunvine Renewable Energy',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w900,
-                      color: AppTheme.textDark,
-                    ),
-                  ),
-                  SizedBox(height: 1),
-                  Text(
-                    'Continuous Scanner • Stock Bridge',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.darkGreen,
-                    ),
-                  ),
-                ],
-              ),
+            Image.asset(
+              'assets/branding/sunvine-logo.png',
+              width: 168,
+              height: 36,
+              alignment: Alignment.centerLeft,
+              fit: BoxFit.contain,
+              semanticLabel: 'Sunvine Renewable Energy',
             ),
           ],
         ),
@@ -248,16 +215,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       ),
       body: Stack(
         children: [
-          // Persistent tab stack preserving scanner state and camera lifecycle
-          IndexedStack(
-            index: _activeTab,
+          // Smooth sliding page view preserving state and camera lifecycle
+          PageView(
+            controller: _pageController,
+            physics: const NeverScrollableScrollPhysics(),
             children: [
-              TickerMode(
-                  enabled: _activeTab == 0, child: const StockDashboardView()),
-              if (_scannerOpened)
-                TickerMode(
-                    enabled: _activeTab == 1,
-                    child: ContinuousScannerView(active: _activeTab == 1)),
+              const StockDashboardView(),
+              ContinuousScannerView(active: _activeTab == 1),
             ],
           ),
 
@@ -293,10 +257,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 stagingCount: stagingCount,
                 onIndexChanged: (idx) {
                   if (idx == _activeTab) return;
-                  setState(() {
-                    _activeTab = idx;
-                    if (idx == 1) _scannerOpened = true;
-                  });
+                  setState(() => _activeTab = idx);
+                  _pageController.animateToPage(
+                    idx,
+                    duration: const Duration(milliseconds: 250),
+                    curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                  );
                 },
               );
             },

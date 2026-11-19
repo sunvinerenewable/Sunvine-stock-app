@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../config/theme.dart';
 
@@ -16,65 +16,107 @@ class BottomNavDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 22, left: 20, right: 20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(34),
-            border: Border.all(
-              color: Colors.black.withOpacity(0.12),
-              width: 1.5,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 390;
+        final dashboardLabel = isCompact ? 'Dashboard' : 'Stock Dashboard';
+        final scannerLabel = isCompact ? 'Scanner' : 'Continuous Scanner';
+
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: 22,
+              left: isCompact ? 14 : 20,
+              right: isCompact ? 14 : 20,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.10),
-                blurRadius: 28,
-                offset: const Offset(0, 10),
-              ),
-              BoxShadow(
-                color: AppTheme.primaryGreen.withOpacity(0.06),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              // Tab 1: Live Stock Dashboard
-              Expanded(
-                child: _NavButton(
-                  label: 'Stock Dashboard',
-                  icon: LucideIcons.layoutDashboard,
-                  isSelected: activeIndex == 0,
-                  onTap: () => onIndexChanged(0),
+            child: Container(
+              height: 52,
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(34),
+                border: Border.all(
+                  color: Colors.black.withValues(alpha: 0.12),
+                  width: 1.5,
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.10),
+                    blurRadius: 28,
+                    offset: const Offset(0, 10),
+                  ),
+                  BoxShadow(
+                    color: AppTheme.primaryGreen.withValues(alpha: 0.06),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
+              child: LayoutBuilder(
+                builder: (context, boxConstraints) {
+                  final totalWidth = boxConstraints.maxWidth;
+                  final pillWidth = totalWidth / 2;
 
-              Container(
-                width: 1,
-                height: 24,
-                color: AppTheme.cardBorder,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
+                  return Stack(
+                    children: [
+                      // Smooth sliding green active capsule
+                      AnimatedPositioned(
+                        left: activeIndex == 0 ? 0 : pillWidth,
+                        top: 0,
+                        bottom: 0,
+                        width: pillWidth,
+                        duration: const Duration(milliseconds: 250),
+                        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryGreen,
+                            borderRadius: BorderRadius.circular(26),
+                            border: Border.all(
+                              color: AppTheme.darkGreen,
+                              width: 1.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppTheme.primaryGreen
+                                    .withValues(alpha: 0.38),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // Interactive tab buttons
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _NavButton(
+                              label: dashboardLabel,
+                              icon: LucideIcons.layoutDashboard,
+                              isSelected: activeIndex == 0,
+                              onTap: () => onIndexChanged(0),
+                            ),
+                          ),
+                          Expanded(
+                            child: _NavButton(
+                              label: scannerLabel,
+                              icon: LucideIcons.scanLine,
+                              isSelected: activeIndex == 1,
+                              badgeCount: stagingCount,
+                              onTap: () => onIndexChanged(1),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
               ),
-
-              // Tab 2: Continuous Scanner
-              Expanded(
-                child: _NavButton(
-                  label: 'Continuous Scanner',
-                  icon: LucideIcons.scanLine,
-                  isSelected: activeIndex == 1,
-                  badgeCount: stagingCount,
-                  onTap: () => onIndexChanged(1),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -99,41 +141,23 @@ class _NavButton extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
+        enableFeedback: false,
         onTap: onTap,
         borderRadius: BorderRadius.circular(26),
-        child: AnimatedContainer(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? AppTheme.primaryGreen : Colors.transparent,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(
-              color: isSelected ? AppTheme.darkGreen : Colors.transparent,
-              width: 1.2,
-            ),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: AppTheme.primaryGreen.withOpacity(0.38),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    )
-                  ]
-                : null,
-          ),
+        child: SizedBox(
+          height: 42,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Icon(
-                    icon,
-                    size: 18,
-                    color: isSelected ? Colors.white : AppTheme.textMuted,
+                  TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(
+                      end: isSelected ? Colors.white : AppTheme.textMuted,
+                    ),
+                    duration: const Duration(milliseconds: 200),
+                    builder: (_, color, __) => Icon(icon, size: 18, color: color),
                   ),
                   if (badgeCount > 0)
                     Positioned(
@@ -147,7 +171,7 @@ class _NavButton extends StatelessWidget {
                           borderRadius: BorderRadius.circular(10),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.2),
+                              color: Colors.black.withValues(alpha: 0.2),
                               blurRadius: 4,
                             ),
                           ],
@@ -166,14 +190,24 @@ class _NavButton extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: isSelected ? Colors.white : AppTheme.textMuted,
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(
+                      end: isSelected ? Colors.white : AppTheme.textMuted,
+                    ),
+                    duration: const Duration(milliseconds: 200),
+                    builder: (_, color, __) => Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 12,
+                        fontWeight:
+                            isSelected ? FontWeight.w800 : FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ),

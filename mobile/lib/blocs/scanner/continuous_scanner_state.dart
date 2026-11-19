@@ -20,12 +20,15 @@ class ScanAlert extends Equatable {
 class ContinuousScannerState extends Equatable {
   final ScanMode scanMode;
   final InwardSubBatch inwardSubBatch;
+  final String productType; // 'PANEL' or 'INVERTER'
+  final String dcrType; // 'DCR' or 'NON_DCR'
   final String brand;
   final String wattageOrCap;
   final String supplierName;
   final String customerName;
   final String challanNo;
   final String vehicleNo;
+  final String remarks;
   final int palletCapacity;
   final List<Map<String, dynamic>> stagingItems;
   final ScanAlert? lastAlert;
@@ -33,16 +36,30 @@ class ContinuousScannerState extends Equatable {
   final bool isReading;
   final List<DispatchSessionModel> existingTodayDispatches;
   final bool showMergeDialog;
+  final bool showInwardSummaryModal;
+  final String inwardBatchCode;
+  final bool showOutwardSummaryModal;
+  final String outwardDispatchCode;
+
+  bool get hasProvisionalItems =>
+      stagingItems.any((i) => i['status'] == 'PROVISIONAL');
+  int get panelCount =>
+      stagingItems.where((i) => (i['itemType'] ?? 'PANEL') == 'PANEL').length;
+  int get inverterCount =>
+      stagingItems.where((i) => (i['itemType'] ?? 'PANEL') == 'INVERTER').length;
 
   const ContinuousScannerState({
-    this.scanMode = ScanMode.outward,
+    this.scanMode = ScanMode.inward,
     this.inwardSubBatch = InwardSubBatch.dcrPallet,
+    this.productType = 'PANEL',
+    this.dcrType = 'DCR',
     this.brand = 'Sunvine Solar',
     this.wattageOrCap = '550W',
     this.supplierName = '',
     this.customerName = '',
     this.challanNo = '',
     this.vehicleNo = '',
+    this.remarks = '',
     this.palletCapacity = 36,
     this.stagingItems = const [],
     this.lastAlert,
@@ -50,44 +67,65 @@ class ContinuousScannerState extends Equatable {
     this.isReading = false,
     this.existingTodayDispatches = const [],
     this.showMergeDialog = false,
+    this.showInwardSummaryModal = false,
+    this.inwardBatchCode = '',
+    this.showOutwardSummaryModal = false,
+    this.outwardDispatchCode = '',
   });
 
   factory ContinuousScannerState.fromDraft(Map<String, dynamic> draft) {
+    final subBatchStr = draft['batch'] as String? ?? 'dcrPallet';
+    final subBatch = InwardSubBatch.values.firstWhere(
+      (e) => e.name == subBatchStr,
+      orElse: () => InwardSubBatch.dcrPallet,
+    );
+    final isInv = subBatch == InwardSubBatch.inverter;
+    final isDcr = subBatch == InwardSubBatch.dcrPallet;
+
     return ContinuousScannerState(
-      scanMode: ScanMode.values.byName(draft['mode'] as String),
-      inwardSubBatch: InwardSubBatch.values.byName(draft['batch'] as String),
-      brand: draft['brand'] as String,
-      wattageOrCap: draft['capacity'] as String,
-      supplierName: draft['supplier'] as String,
-      customerName: draft['customer'] as String,
-      challanNo: draft['challan'] as String,
-      vehicleNo: draft['vehicle'] as String,
-      palletCapacity: draft['palletCapacity'] as int,
-      stagingItems: (draft['items'] as List).cast<Map<String, dynamic>>(),
+      scanMode: ScanMode.values.byName(draft['mode'] as String? ?? 'inward'),
+      inwardSubBatch: subBatch,
+      productType: draft['productType'] as String? ?? (isInv ? 'INVERTER' : 'PANEL'),
+      dcrType: draft['dcrType'] as String? ?? (isDcr ? 'DCR' : 'NON_DCR'),
+      brand: draft['brand'] as String? ?? 'Sunvine Solar',
+      wattageOrCap: draft['capacity'] as String? ?? '550W',
+      supplierName: draft['supplier'] as String? ?? '',
+      customerName: draft['customer'] as String? ?? '',
+      challanNo: draft['challan'] as String? ?? '',
+      vehicleNo: draft['vehicle'] as String? ?? '',
+      remarks: draft['remarks'] as String? ?? '',
+      palletCapacity: draft['palletCapacity'] as int? ?? 36,
+      stagingItems: (draft['items'] as List?)?.cast<Map<String, dynamic>>() ?? const [],
     );
   }
 
   bool hasSameDraftAs(ContinuousScannerState other) =>
       scanMode == other.scanMode &&
       inwardSubBatch == other.inwardSubBatch &&
+      productType == other.productType &&
+      dcrType == other.dcrType &&
       brand == other.brand &&
       wattageOrCap == other.wattageOrCap &&
       supplierName == other.supplierName &&
       customerName == other.customerName &&
       challanNo == other.challanNo &&
       vehicleNo == other.vehicleNo &&
+      remarks == other.remarks &&
       palletCapacity == other.palletCapacity &&
       identical(stagingItems, other.stagingItems);
 
   Map<String, dynamic> toDraft() => {
         'mode': scanMode.name,
         'batch': inwardSubBatch.name,
+        'productType': productType,
+        'dcrType': dcrType,
         'brand': brand,
         'capacity': wattageOrCap,
         'supplier': supplierName,
         'customer': customerName,
         'challan': challanNo,
         'vehicle': vehicleNo,
+        'remarks': remarks,
         'palletCapacity': palletCapacity,
         'items': stagingItems,
       };
@@ -95,12 +133,15 @@ class ContinuousScannerState extends Equatable {
   ContinuousScannerState copyWith({
     ScanMode? scanMode,
     InwardSubBatch? inwardSubBatch,
+    String? productType,
+    String? dcrType,
     String? brand,
     String? wattageOrCap,
     String? supplierName,
     String? customerName,
     String? challanNo,
     String? vehicleNo,
+    String? remarks,
     int? palletCapacity,
     List<Map<String, dynamic>>? stagingItems,
     ScanAlert? lastAlert,
@@ -109,16 +150,23 @@ class ContinuousScannerState extends Equatable {
     bool? isReading,
     List<DispatchSessionModel>? existingTodayDispatches,
     bool? showMergeDialog,
+    bool? showInwardSummaryModal,
+    String? inwardBatchCode,
+    bool? showOutwardSummaryModal,
+    String? outwardDispatchCode,
   }) {
     return ContinuousScannerState(
       scanMode: scanMode ?? this.scanMode,
       inwardSubBatch: inwardSubBatch ?? this.inwardSubBatch,
+      productType: productType ?? this.productType,
+      dcrType: dcrType ?? this.dcrType,
       brand: brand ?? this.brand,
       wattageOrCap: wattageOrCap ?? this.wattageOrCap,
       supplierName: supplierName ?? this.supplierName,
       customerName: customerName ?? this.customerName,
       challanNo: challanNo ?? this.challanNo,
       vehicleNo: vehicleNo ?? this.vehicleNo,
+      remarks: remarks ?? this.remarks,
       palletCapacity: palletCapacity ?? this.palletCapacity,
       stagingItems: stagingItems ?? this.stagingItems,
       lastAlert: clearAlert ? null : (lastAlert ?? this.lastAlert),
@@ -127,6 +175,12 @@ class ContinuousScannerState extends Equatable {
       existingTodayDispatches:
           existingTodayDispatches ?? this.existingTodayDispatches,
       showMergeDialog: showMergeDialog ?? this.showMergeDialog,
+      showInwardSummaryModal:
+          showInwardSummaryModal ?? this.showInwardSummaryModal,
+      inwardBatchCode: inwardBatchCode ?? this.inwardBatchCode,
+      showOutwardSummaryModal:
+          showOutwardSummaryModal ?? this.showOutwardSummaryModal,
+      outwardDispatchCode: outwardDispatchCode ?? this.outwardDispatchCode,
     );
   }
 
@@ -134,12 +188,15 @@ class ContinuousScannerState extends Equatable {
   List<Object?> get props => [
         scanMode,
         inwardSubBatch,
+        productType,
+        dcrType,
         brand,
         wattageOrCap,
         supplierName,
         customerName,
         challanNo,
         vehicleNo,
+        remarks,
         palletCapacity,
         stagingItems,
         lastAlert,
@@ -147,5 +204,9 @@ class ContinuousScannerState extends Equatable {
         isReading,
         existingTodayDispatches,
         showMergeDialog,
+        showInwardSummaryModal,
+        inwardBatchCode,
+        showOutwardSummaryModal,
+        outwardDispatchCode,
       ];
 }

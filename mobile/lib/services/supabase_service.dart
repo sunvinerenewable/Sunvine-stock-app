@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'app_logger.dart';
 import '../config/supabase_config.dart';
 import '../models/party_model.dart';
 import '../models/inventory_item_model.dart';
@@ -95,7 +96,8 @@ class SupabaseService {
         };
       }
       return {'status': 'NOT_FOUND'};
-    } catch (e) {
+    } catch (e, stack) {
+      AppLogger.logError('Serial lookup error ($rawSerial): $e', stack);
       return {'status': 'LOOKUP_ERROR', 'error': e.toString()};
     }
   }
@@ -104,10 +106,19 @@ class SupabaseService {
     required List<Map<String, dynamic>> items,
     required String supplierName,
     String? challanNo,
+    String? vehicleNo,
+    String? batchCode,
+    String? remarks,
   }) async {
     if (!hasWarehouseScope) {
       return _legacyInward(
-          items: items, supplierName: supplierName, challanNo: challanNo);
+        items: items,
+        supplierName: supplierName,
+        challanNo: challanNo,
+        vehicleNo: vehicleNo,
+        batchCode: batchCode,
+        remarks: remarks,
+      );
     }
     final supplier = await _findParty(supplierName, ['SUPPLIER']);
     final result = await _submit('commit_inward_batch', {
@@ -132,13 +143,16 @@ class SupabaseService {
     required List<Map<String, dynamic>> items,
     String? challanNo,
     String? vehicleNo,
+    String? sessionId,
   }) async {
     if (!hasWarehouseScope) {
       return _legacyOutward(
-          items: items,
-          partyName: partyName,
-          challanNo: challanNo,
-          vehicleNo: vehicleNo);
+        items: items,
+        partyName: partyName,
+        challanNo: challanNo,
+        vehicleNo: vehicleNo,
+        customSessionId: sessionId,
+      );
     }
     final party = await _findParty(partyName, ['CUSTOMER', 'DEALER']);
     final lines = <Map<String, dynamic>>[];
@@ -166,6 +180,9 @@ class SupabaseService {
     required List<Map<String, dynamic>> items,
     required String supplierName,
     String? challanNo,
+    String? vehicleNo,
+    String? batchCode,
+    String? remarks,
   }) async {
     final client = _client;
     if (client == null) {
@@ -195,6 +212,29 @@ class SupabaseService {
 
     await client.from(SupabaseConfig.tableInventoryStock).insert(payload);
 
+    try {
+      await client.from(SupabaseConfig.tableInwardBatches).insert({
+        'supplier_name': supplierName.isEmpty ? 'Direct Inward' : supplierName,
+        'challan_no': challanNo,
+        'batch_date': today,
+        'total_items': payload.length,
+        'batch_code': batchCode,
+        'vehicle_no': vehicleNo,
+        'remarks': remarks,
+      });
+    } catch (_) {
+      try {
+        await client.from(SupabaseConfig.tableInwardBatches).insert({
+          'supplier_name': supplierName.isEmpty ? 'Direct Inward' : supplierName,
+          'challan_no': challanNo,
+          'batch_date': today,
+          'total_items': payload.length,
+        });
+      } catch (err, stack) {
+        AppLogger.logError('Failed to record inward batch log: $err', stack);
+      }
+    }
+
     return payload.length;
   }
 
@@ -204,6 +244,7 @@ class SupabaseService {
     required List<Map<String, dynamic>> items,
     String? challanNo,
     String? vehicleNo,
+    String? customSessionId,
   }) async {
     if (partyName.trim().isEmpty || items.isEmpty) {
       throw ArgumentError(
@@ -217,8 +258,8 @@ class SupabaseService {
 
     final today = DateTime.now().toIso8601String().split('T').first;
     final now = DateTime.now();
-    final sessionId =
-        'DS-${now.millisecondsSinceEpoch.toString().substring(7)}';
+    final sessionId = customSessionId ??
+        'DSP-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
 
     int totalPanels = 0;
     int totalInverters = 0;
@@ -387,7 +428,8 @@ class SupabaseService {
       await file.delete();
       hasPendingSubmission = false;
       return result;
-    } on PostgrestException catch (error) {
+    } on PostgrestException catch (error, stack) {
+      AppLogger.logError('Database RPC ($rpc) error [${error.code}]: ${error.message} (details: ${error.details})', stack);
       if (const {'22023', '23502', '23505', '23514'}.contains(error.code)) {
         await file.delete();
         hasPendingSubmission = false;
@@ -481,7 +523,9 @@ class SupabaseService {
   }
 
   // 6. Live Stock Summary
-  Future<Map<String, dynamic>> getLiveStockSummary() async {
+  Future<Map<String, dynamic>> getLiveStockSummary({
+    bool Function()? isCurrent,
+  }) async {
     final client = _client;
     if (client == null) {
       return {'error': 'Database offline', 'allItems': <InventoryItemModel>[]};
@@ -497,6 +541,7 @@ class SupabaseService {
         final page = await (lastId == null ? query : query.gt('id', lastId))
             .order('id', ascending: true)
             .limit(500);
+        if (isCurrent?.call() == false) return {'error': 'Refresh interrupted'};
         // A deployment's API row cap can be lower than the requested size.
         if (page.isEmpty) break;
         items.addAll(page.map(InventoryItemModel.fromJson));
@@ -558,7 +603,7 @@ class SupabaseService {
         }
 
         final caps =
-            brandBreakdown[item.brand]!['capacities'] as Map<String, int>;
+            (brandBreakdown[item.brand]!['capacities'] as Map).cast<String, int>();
         caps[item.wattageOrCapacity] = (caps[item.wattageOrCapacity] ?? 0) + 1;
       }
 
@@ -574,7 +619,8 @@ class SupabaseService {
         'brandBreakdown': brandBreakdown,
         'allItems': items,
       };
-    } catch (e) {
+    } catch (e, stack) {
+      AppLogger.logError('Live stock summary fetch error: $e', stack);
       return {'error': e.toString(), 'allItems': <InventoryItemModel>[]};
     }
   }

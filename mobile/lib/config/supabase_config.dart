@@ -4,6 +4,7 @@ class SupabaseConfig {
 
   // Table Names
   static const String tableParties = 'parties';
+  static const String tableBrands = 'brands';
   static const String tableInventoryStock = 'inventory_stock';
   static const String tableInwardBatches = 'inward_batches';
   static const String tableDispatchSessions = 'dispatch_sessions';

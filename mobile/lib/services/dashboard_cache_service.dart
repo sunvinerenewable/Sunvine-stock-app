@@ -1,0 +1,81 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
+
+import '../blocs/dashboard/dashboard_state.dart';
+import '../config/supabase_config.dart';
+import '../models/inventory_item_model.dart';
+import 'app_logger.dart';
+
+class DashboardCacheService {
+  DashboardCacheService(this.scope);
+
+  final String scope;
+
+  Future<File> _getCacheFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    final key = base64Url.encode(utf8.encode(scope));
+    return File('${dir.path}/dashboard_cache_$key.json');
+  }
+
+  Future<DashboardLoaded?> getCachedSummary() async {
+    try {
+      final file = await _getCacheFile();
+      if (!await file.exists()) return null;
+      final data =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      if (data['project'] != SupabaseConfig.url) return null;
+      final cachedAt = DateTime.tryParse(data['cachedAt'] as String);
+      if (cachedAt == null) return null;
+
+      return DashboardLoaded(
+        totalPanels: data['totalPanels'] as int,
+        availablePanels: data['availablePanels'] as int,
+        dcrPanels: data['dcrPanels'] as int,
+        nonDcrPanels: data['nonDcrPanels'] as int,
+        dispatchedPanels: data['dispatchedPanels'] as int,
+        totalInverters: data['totalInverters'] as int,
+        availableInverters: data['availableInverters'] as int,
+        dispatchedInverters: data['dispatchedInverters'] as int,
+        brandBreakdown: data['brandBreakdown'] as Map<String, dynamic>,
+        allItems: (data['allItems'] as List)
+            .cast<Map<String, dynamic>>()
+            .map(InventoryItemModel.fromJson)
+            .toList(),
+        isOfflineCached: true,
+        cachedAt: cachedAt,
+      );
+    } catch (e, stack) {
+      AppLogger.logError('Failed to read dashboard cache: $e', stack);
+      return null;
+    }
+  }
+
+  Future<bool> saveCachedSummary(DashboardLoaded snapshot) async {
+    try {
+      final file = await _getCacheFile();
+      final temp = File('${file.path}.tmp');
+      final data = {
+        'project': SupabaseConfig.url,
+        'totalPanels': snapshot.totalPanels,
+        'availablePanels': snapshot.availablePanels,
+        'dcrPanels': snapshot.dcrPanels,
+        'nonDcrPanels': snapshot.nonDcrPanels,
+        'dispatchedPanels': snapshot.dispatchedPanels,
+        'totalInverters': snapshot.totalInverters,
+        'availableInverters': snapshot.availableInverters,
+        'dispatchedInverters': snapshot.dispatchedInverters,
+        'brandBreakdown': snapshot.brandBreakdown,
+        'allItems': snapshot.allItems.map((item) => item.toJson()).toList(),
+        'cachedAt': snapshot.cachedAt!.toUtc().toIso8601String(),
+      };
+      await temp.writeAsString(jsonEncode(data), flush: true);
+      await temp.rename(file.path);
+      return true;
+    } catch (e, stack) {
+      AppLogger.logError('Failed to save dashboard cache: $e', stack);
+      return false;
+    }
+  }
+}

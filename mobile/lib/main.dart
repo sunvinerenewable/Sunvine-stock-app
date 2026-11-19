@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/supabase_config.dart';
 import 'config/theme.dart';
+import 'services/app_logger.dart';
 import 'services/supabase_service.dart';
 import 'blocs/dashboard/dashboard_cubit.dart';
 import 'blocs/scanner/continuous_scanner_cubit.dart';
@@ -18,12 +20,33 @@ import 'views/splash/splash_screen.dart';
 const _requireSignIn = bool.fromEnvironment('SCANNER_REQUIRE_SIGN_IN');
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const _AppBootstrap());
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  binding.deferFirstFrame();
+  var firstFrameHeld = true;
+
+  void releaseFirstFrame() {
+    if (!firstFrameHeld) return;
+    firstFrameHeld = false;
+    if (!binding.sendFramesToEngine) binding.allowFirstFrame();
+  }
+
+  AppLogger.initialize();
+
+  FlutterError.onError = (details) {
+    AppLogger.logError(details.exceptionAsString(), details.stack);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    AppLogger.logError(error, stack);
+    return true;
+  };
+
+  runApp(_AppBootstrap(releaseFirstFrame: releaseFirstFrame));
 }
 
 class _AppBootstrap extends StatefulWidget {
-  const _AppBootstrap();
+  const _AppBootstrap({required this.releaseFirstFrame});
+
+  final VoidCallback releaseFirstFrame;
 
   @override
   State<_AppBootstrap> createState() => _AppBootstrapState();
@@ -31,22 +54,62 @@ class _AppBootstrap extends StatefulWidget {
 
 class _AppBootstrapState extends State<_AppBootstrap> {
   late final Future<Widget> _app = _initializeApp();
+  bool _introComplete = false;
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Widget>(
         future: _app,
-        builder: (context, snapshot) =>
-            snapshot.data ??
-            MaterialApp(
+        builder: (context, snapshot) {
+          final Widget screen;
+          if (_introComplete && snapshot.hasError) {
+            screen = MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: AppTheme.lightTheme,
-              home: snapshot.hasError
-                  ? const Scaffold(
-                      body: Center(
-                          child: Text(
-                              'Could not start the scanner. Reopen the app to retry.')))
-                  : const SplashScreen(),
+              home: const Scaffold(
+                body: Center(
+                  child: Text('Could not start the scanner. Reopen the app to retry.'),
+                ),
+              ),
+            );
+          } else if (_introComplete && snapshot.hasData) {
+            screen = snapshot.data!;
+          } else {
+            screen = MaterialApp(
+              key: const ValueKey('launch'),
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.lightTheme,
+              home: SplashScreen(
+                onReady: widget.releaseFirstFrame,
+                onComplete: () => setState(() => _introComplete = true),
+              ),
+            );
+          }
+
+          return Directionality(
+            textDirection: TextDirection.ltr,
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
+              switchInCurve: Curves.easeOut,
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.topLeft,
+                textDirection: TextDirection.ltr,
+                fit: StackFit.expand,
+                children: [
+                  if (current != null) current,
+                  for (final outgoing in previous)
+                    IgnorePointer(child: outgoing),
+                ],
+              ),
+              transitionBuilder: (child, animation) =>
+                  child.key == const ValueKey('launch')
+                      ? FadeTransition(opacity: animation, child: child)
+                      : child,
+              child: screen,
             ),
+          );
+        },
       );
 }
 
@@ -59,13 +122,13 @@ Future<Widget> _initializeApp() async {
     try {
       await Supabase.initialize(
         url: url,
-        anonKey: anonKey,
+        publishableKey: anonKey,
       );
-    } catch (e) {
-      debugPrint('Supabase initialization error: $e');
+    } catch (e, stack) {
+      AppLogger.logError('Supabase initialization error: $e', stack);
     }
   } else {
-    debugPrint('Supabase credentials not found in environment');
+    AppLogger.logAlert('Supabase credentials not found in environment (url or key is empty). Running in offline mode.', isError: true);
   }
 
   final client =
@@ -78,8 +141,8 @@ Future<Widget> _initializeApp() async {
     try {
       final saved = await service.loadDraft();
       if (saved != null) draft = ContinuousScannerState.fromDraft(saved);
-    } catch (error) {
-      debugPrint('Could not restore the local scan draft.');
+    } catch (error, stack) {
+      AppLogger.logError('Could not restore the local scan draft: $error', stack);
     }
     return RepositoryProvider.value(
       value: service,

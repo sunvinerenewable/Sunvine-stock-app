@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../services/app_logger.dart';
 import '../../services/supabase_service.dart';
 import '../../models/party_model.dart';
 import 'party_state.dart';
@@ -13,7 +14,8 @@ class PartyCubit extends Cubit<PartyState> {
     try {
       final list = await _supabaseService.getParties(type);
       if (!isClosed) emit(PartyLoaded(list));
-    } catch (e) {
+    } catch (e, stack) {
+      AppLogger.logError('Load parties ($type) error: $e', stack);
       if (!isClosed) emit(PartyError(e.toString()));
     }
   }
@@ -36,7 +38,8 @@ class PartyCubit extends Cubit<PartyState> {
         emit(PartyLoaded([added, ...current]));
       }
       return added;
-    } catch (e) {
+    } catch (e, stack) {
+      AppLogger.logError('Add party error: $e', stack);
       emit(PartyError(e.toString()));
       return null;
     }

@@ -30,8 +30,9 @@ dependencies:
   vibration: ^2.0.1
 
   # UI & Styling
+  material_ui: ^1.11.1
   google_fonts: ^6.2.1
-  intl: ^0.19.0
+  intl: ^0.20.3
   lucide_icons_flutter: ^4.0.3
 
 dev_dependencies:
@@ -41,3 +42,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/branding/sunvine-logo.png
+    - android/app/src/main/res/drawable-nodpi/sunvine_launcher_foreground.png
+    - assets/sounds/
