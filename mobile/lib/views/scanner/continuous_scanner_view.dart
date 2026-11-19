@@ -11,6 +11,8 @@ import '../../../blocs/scanner/continuous_scanner_cubit.dart';
 import '../../../blocs/scanner/continuous_scanner_state.dart';
 import '../../../blocs/party/party_cubit.dart';
 import '../../../blocs/party/party_state.dart';
+import '../../../models/party_model.dart';
+import '../../../services/supabase_service.dart';
 import 'widgets/pallet_progress_bar.dart';
 import 'widgets/staging_tray_list.dart';
 import 'modals/outward_merge_dialog.dart';
@@ -36,6 +38,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   final TextEditingController _manualInputCtrl = TextEditingController();
   final _challanCtrl = TextEditingController();
   final _vehicleCtrl = TextEditingController();
+  Future<List<PartyModel>>? _suppliers;
   // The native camera is shared even across scanner view instances.
   static Future<void> _cameraWork = Future.value();
   static const _cameraReleaseDelay = Duration(milliseconds: 250);
@@ -134,10 +137,19 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   @override
   void initState() {
     super.initState();
+    final draft = context.read<ContinuousScannerCubit>().state;
+    _challanCtrl.text = draft.challanNo;
+    _vehicleCtrl.text = draft.vehicleNo;
     WidgetsBinding.instance.addObserver(this);
     _detections = _cameraController.barcodes.listen(_onBarcodeDetected);
     _queueCamera(_syncCamera);
-    context.read<PartyCubit>().loadParties('CUSTOMER');
+    if (draft.scanMode == ScanMode.outward) _loadCustomers();
+  }
+
+  void _loadCustomers() {
+    final parties = context.read<PartyCubit>();
+    if (parties.state is PartyLoaded || parties.state is PartyLoading) return;
+    parties.loadParties('CUSTOMER');
   }
 
   @override
@@ -167,12 +179,29 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
 
   @override
   Widget build(BuildContext context) {
+    final cameraViewport = RepaintBoundary(child: _buildCameraViewport());
     return BlocConsumer<ContinuousScannerCubit, ContinuousScannerState>(
+      buildWhen: (previous, next) =>
+          previous.scanMode != next.scanMode ||
+          previous.inwardSubBatch != next.inwardSubBatch ||
+          previous.brand != next.brand ||
+          previous.wattageOrCap != next.wattageOrCap ||
+          previous.supplierName != next.supplierName ||
+          previous.customerName != next.customerName ||
+          previous.palletCapacity != next.palletCapacity ||
+          !identical(previous.stagingItems, next.stagingItems) ||
+          previous.lastAlert != next.lastAlert ||
+          previous.isSaving != next.isSaving ||
+          previous.isReading != next.isReading ||
+          previous.showMergeDialog != next.showMergeDialog,
       listenWhen: (previous, next) =>
+          (previous.scanMode != next.scanMode &&
+              next.scanMode == ScanMode.outward) ||
           (!previous.showMergeDialog && next.showMergeDialog) ||
           (previous.challanNo.isNotEmpty && next.challanNo.isEmpty) ||
           (previous.vehicleNo.isNotEmpty && next.vehicleNo.isEmpty),
       listener: (context, state) async {
+        if (state.scanMode == ScanMode.outward) _loadCustomers();
         if (state.challanNo.isEmpty) _challanCtrl.clear();
         if (state.vehicleNo.isEmpty) _vehicleCtrl.clear();
         if (!state.showMergeDialog) return;
@@ -252,162 +281,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
 
               const SizedBox(height: 14),
 
-              // Camera Viewport
-              ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  height: 220,
-                  color: Colors.black,
-                  child: Stack(
-                    children: [
-                      MobileScanner(
-                        controller: _cameraController,
-                        key: ObjectKey(_cameraController),
-                        errorBuilder: (context, error, child) {
-                          return Center(
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 16),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.videocam_off_outlined,
-                                      color: Colors.amber, size: 36),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    error.errorCode ==
-                                            MobileScannerErrorCode
-                                                .permissionDenied
-                                        ? 'Camera permission required'
-                                        : 'Camera paused (${error.errorCode.name})',
-                                    style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  if (error.errorDetails?.message != null) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      error.errorDetails!.message!,
-                                      style: const TextStyle(
-                                          color: Colors.white60, fontSize: 10),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ],
-                                  const SizedBox(height: 10),
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppTheme.primaryGreen,
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 16, vertical: 8),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                    ),
-                                    icon: const Icon(Icons.refresh, size: 16),
-                                    label: const Text('Start Camera',
-                                        style: TextStyle(fontSize: 12)),
-                                    onPressed:
-                                        _retrying ? null : _restartCameraSafely,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-
-                      // Floating Torch & Flip Controls
-                      Positioned(
-                        top: 10,
-                        right: 10,
-                        child: ValueListenableBuilder<MobileScannerState>(
-                          valueListenable: _cameraController,
-                          builder: (_, camera, __) {
-                            if (!camera.isRunning)
-                              return const SizedBox.shrink();
-                            final torchOn = camera.torchState == TorchState.on;
-                            return Row(children: [
-                              IconButton(
-                                style: IconButton.styleFrom(
-                                  backgroundColor: torchOn
-                                      ? Colors.amber
-                                      : Colors.black.withOpacity(0.5),
-                                  foregroundColor:
-                                      torchOn ? Colors.black : Colors.white,
-                                ),
-                                icon: const Icon(LucideIcons.flashlight,
-                                    size: 18),
-                                onPressed:
-                                    camera.torchState == TorchState.unavailable
-                                        ? null
-                                        : () => _queueCamera(() async {
-                                              if (_shouldScan &&
-                                                  _cameraController
-                                                      .value.isRunning) {
-                                                await _cameraController
-                                                    .toggleTorch();
-                                              }
-                                            }),
-                              ),
-                              const SizedBox(width: 6),
-                              IconButton(
-                                style: IconButton.styleFrom(
-                                  backgroundColor:
-                                      Colors.black.withOpacity(0.5),
-                                  foregroundColor: Colors.white,
-                                ),
-                                icon:
-                                    const Icon(LucideIcons.refreshCw, size: 18),
-                                onPressed: () => _queueCamera(_flipCamera),
-                              ),
-                            ]);
-                          },
-                        ),
-                      ),
-
-                      // Continuous Scanner Indicator
-                      Positioned(
-                        bottom: 10,
-                        left: 12,
-                        child: ValueListenableBuilder<MobileScannerState>(
-                          valueListenable: _cameraController,
-                          builder: (_, camera, badge) => camera.isRunning
-                              ? badge!
-                              : const SizedBox.shrink(),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.7),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              children: const [
-                                CircleAvatar(
-                                  radius: 4,
-                                  backgroundColor: AppTheme.accentLime,
-                                ),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Continuous Camera Active',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              cameraViewport,
 
               const SizedBox(height: 12),
 
@@ -439,7 +313,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                             horizontal: 14, vertical: 12),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppTheme.cardBorder),
+                          borderSide:
+                              const BorderSide(color: AppTheme.cardBorder),
                         ),
                       ),
                       onSubmitted: (val) {
@@ -461,13 +336,15 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 14),
                     ),
-                    onPressed: batchLocked ? null : () {
-                      final val = _manualInputCtrl.text;
-                      if (val.trim().isNotEmpty) {
-                        cubit.processBarcode(val);
-                        _manualInputCtrl.clear();
-                      }
-                    },
+                    onPressed: batchLocked
+                        ? null
+                        : () {
+                            final val = _manualInputCtrl.text;
+                            if (val.trim().isNotEmpty) {
+                              cubit.processBarcode(val);
+                              _manualInputCtrl.clear();
+                            }
+                          },
                     child: const Icon(LucideIcons.plus, size: 18),
                   ),
                 ],
@@ -510,7 +387,9 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                     ),
                     elevation: 3,
                   ),
-                  onPressed: batchLocked || state.isReading || state.stagingItems.isEmpty
+                  onPressed: batchLocked ||
+                          state.isReading ||
+                          state.stagingItems.isEmpty
                       ? null
                       : state.scanMode == ScanMode.inward
                           ? cubit.saveInwardBatch
@@ -539,6 +418,151 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     );
   }
 
+  Widget _buildCameraViewport() => ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          height: 220,
+          color: Colors.black,
+          child: Stack(
+            children: [
+              MobileScanner(
+                controller: _cameraController,
+                key: ObjectKey(_cameraController),
+                errorBuilder: (context, error, child) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.videocam_off_outlined,
+                              color: Colors.amber, size: 36),
+                          const SizedBox(height: 8),
+                          Text(
+                            error.errorCode ==
+                                    MobileScannerErrorCode.permissionDenied
+                                ? 'Camera permission required'
+                                : 'Camera paused (${error.errorCode.name})',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600),
+                            textAlign: TextAlign.center,
+                          ),
+                          if (error.errorDetails?.message != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              error.errorDetails!.message!,
+                              style: const TextStyle(
+                                  color: Colors.white60, fontSize: 10),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primaryGreen,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 8),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                            ),
+                            icon: const Icon(Icons.refresh, size: 16),
+                            label: const Text('Start Camera',
+                                style: TextStyle(fontSize: 12)),
+                            onPressed: _retrying ? null : _restartCameraSafely,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+
+              // Floating Torch & Flip Controls
+              Positioned(
+                top: 10,
+                right: 10,
+                child: ValueListenableBuilder<MobileScannerState>(
+                  valueListenable: _cameraController,
+                  builder: (_, camera, __) {
+                    if (!camera.isRunning) return const SizedBox.shrink();
+                    final torchOn = camera.torchState == TorchState.on;
+                    return Row(children: [
+                      IconButton(
+                        style: IconButton.styleFrom(
+                          backgroundColor: torchOn
+                              ? Colors.amber
+                              : Colors.black.withOpacity(0.5),
+                          foregroundColor:
+                              torchOn ? Colors.black : Colors.white,
+                        ),
+                        icon: const Icon(LucideIcons.flashlight, size: 18),
+                        onPressed: camera.torchState == TorchState.unavailable
+                            ? null
+                            : () => _queueCamera(() async {
+                                  if (_shouldScan &&
+                                      _cameraController.value.isRunning) {
+                                    await _cameraController.toggleTorch();
+                                  }
+                                }),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.black.withOpacity(0.5),
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(LucideIcons.refreshCw, size: 18),
+                        onPressed: () => _queueCamera(_flipCamera),
+                      ),
+                    ]);
+                  },
+                ),
+              ),
+
+              // Continuous Scanner Indicator
+              Positioned(
+                bottom: 10,
+                left: 12,
+                child: ValueListenableBuilder<MobileScannerState>(
+                  valueListenable: _cameraController,
+                  builder: (_, camera, badge) =>
+                      camera.isRunning ? badge! : const SizedBox.shrink(),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.7),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: const [
+                        CircleAvatar(
+                          radius: 4,
+                          backgroundColor: AppTheme.accentLime,
+                        ),
+                        SizedBox(width: 6),
+                        Text(
+                          'Continuous Camera Active',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
   Widget _buildInwardConfig(
       ContinuousScannerState state, ContinuousScannerCubit cubit) {
     return Container(
@@ -566,7 +590,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   title: '✓ DCR Pallet',
                   subtitle: 'Subsidy Approved',
                   isSelected: state.inwardSubBatch == InwardSubBatch.dcrPallet,
-                  onTap: () => cubit.setInwardSubBatch(InwardSubBatch.dcrPallet),
+                  onTap: () =>
+                      cubit.setInwardSubBatch(InwardSubBatch.dcrPallet),
                 ),
               ),
               const SizedBox(width: 8),
@@ -626,12 +651,13 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                               child: Text(b,
                                   style: const TextStyle(fontSize: 12))))
                           .toList(),
-                      onChanged: state.isSaving || state.isReading ||
+                      onChanged: state.isSaving ||
+                              state.isReading ||
                               state.stagingItems.isNotEmpty
                           ? null
                           : (v) {
-                        if (v != null) cubit.setBrand(v);
-                      },
+                              if (v != null) cubit.setBrand(v);
+                            },
                     );
                   },
                 ),
@@ -640,10 +666,10 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               Expanded(
                 child: Builder(
                   builder: (context) {
-                    final wattageItems = state.inwardSubBatch ==
-                            InwardSubBatch.inverter
-                        ? ['3kW', '5kW', '8kW', '10kW', '15kW', '20kW']
-                        : ['540W', '550W', '580W', '600W'];
+                    final wattageItems =
+                        state.inwardSubBatch == InwardSubBatch.inverter
+                            ? ['3kW', '5kW', '8kW', '10kW', '15kW', '20kW']
+                            : ['540W', '550W', '580W', '600W'];
                     final currentWattage =
                         wattageItems.contains(state.wattageOrCap)
                             ? state.wattageOrCap
@@ -664,12 +690,13 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                               child: Text(w,
                                   style: const TextStyle(fontSize: 12))))
                           .toList(),
-                      onChanged: state.isSaving || state.isReading ||
+                      onChanged: state.isSaving ||
+                              state.isReading ||
                               state.stagingItems.isNotEmpty
                           ? null
                           : (v) {
-                        if (v != null) cubit.setWattageOrCap(v);
-                      },
+                              if (v != null) cubit.setWattageOrCap(v);
+                            },
                     );
                   },
                 ),
@@ -677,15 +704,50 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
             ],
           ),
           const SizedBox(height: 10),
+          FutureBuilder<List<PartyModel>>(
+            future: _suppliers ??=
+                context.read<SupabaseService>().getParties('SUPPLIER'),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return TextButton(
+                  onPressed: () => setState(() {
+                    _suppliers =
+                        context.read<SupabaseService>().getParties('SUPPLIER');
+                  }),
+                  child: const Text('Could not load suppliers. Retry'),
+                );
+              }
+              final names = snapshot.data?.map((party) => party.name).toSet() ??
+                  <String>{};
+              return DropdownButtonFormField<String>(
+                value: names.contains(state.supplierName)
+                    ? state.supplierName
+                    : null,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Supplier'),
+                items: [
+                  for (final name in names)
+                    DropdownMenuItem(value: name, child: Text(name)),
+                ],
+                onChanged: state.isSaving || names.isEmpty
+                    ? null
+                    : (name) {
+                        if (name != null) cubit.setSupplierName(name);
+                      },
+              );
+            },
+          ),
+          const SizedBox(height: 10),
           TextFormField(
             controller: _challanCtrl,
-                  enabled: !state.isSaving && !state.showMergeDialog,
+            enabled: !state.isSaving && !state.showMergeDialog,
             onChanged: cubit.setChallanNo,
             style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
             decoration: const InputDecoration(
               labelText: 'Inward Challan / PO No.',
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              contentPadding:
+                  EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               border: OutlineInputBorder(),
             ),
           ),
@@ -720,7 +782,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
             builder: (context, partyState) {
               if (partyState is PartyError) {
                 return TextButton.icon(
-                  onPressed: () => context.read<PartyCubit>().loadParties('CUSTOMER'),
+                  onPressed: () =>
+                      context.read<PartyCubit>().loadParties('CUSTOMER'),
                   icon: const Icon(Icons.refresh),
                   label: const Text('Could not load customers. Retry'),
                 );
@@ -728,7 +791,9 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               final customerName = state.customerName.trim();
               final parties = <String>{
                 if (partyState is PartyLoaded)
-                  ...partyState.parties.map((p) => p.name.trim()).where((name) => name.isNotEmpty),
+                  ...partyState.parties
+                      .map((p) => p.name.trim())
+                      .where((name) => name.isNotEmpty),
                 if (customerName.isNotEmpty) customerName,
               };
               final selectedValue = customerName.isEmpty ? null : customerName;
@@ -736,19 +801,29 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               return DropdownButtonFormField<String>(
                 isExpanded: true,
                 value: selectedValue,
-                hint: Text(partyState is PartyLoading ? 'Loading customers...' : 'Select customer', style: const TextStyle(fontSize: 12)),
+                hint: Text(
+                    partyState is PartyLoading
+                        ? 'Loading customers...'
+                        : 'Select customer',
+                    style: const TextStyle(fontSize: 12)),
                 decoration: const InputDecoration(
                   labelText: 'Customer Name *',
                   isDense: true,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   border: OutlineInputBorder(),
                 ),
                 items: parties
-                    .map((p) => DropdownMenuItem(value: p, child: Text(p, style: const TextStyle(fontSize: 12))))
+                    .map((p) => DropdownMenuItem(
+                        value: p,
+                        child: Text(p, style: const TextStyle(fontSize: 12))))
                     .toList(),
-                onChanged: state.isSaving || state.showMergeDialog || parties.isEmpty ? null : (v) {
-                  if (v != null) cubit.setCustomerName(v);
-                },
+                onChanged:
+                    state.isSaving || state.showMergeDialog || parties.isEmpty
+                        ? null
+                        : (v) {
+                            if (v != null) cubit.setCustomerName(v);
+                          },
               );
             },
           ),
@@ -766,7 +841,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   decoration: const InputDecoration(
                     labelText: 'Challan / Inv No',
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -781,7 +857,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   decoration: const InputDecoration(
                     labelText: 'Vehicle No',
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -857,7 +934,11 @@ class _ModeSwitchButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
+      child: AnimatedContainer(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           color: isSelected ? activeColor : Colors.transparent,
@@ -875,9 +956,12 @@ class _ModeSwitchButton extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 16, color: isSelected ? Colors.white : AppTheme.textMuted),
+            Icon(icon,
+                size: 16,
+                color: isSelected ? Colors.white : AppTheme.textMuted),
             const SizedBox(width: 6),
-            Flexible(child: Text(
+            Flexible(
+                child: Text(
               label,
               textAlign: TextAlign.center,
               style: TextStyle(
@@ -914,7 +998,9 @@ class _SubBatchPill extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
         decoration: BoxDecoration(
-          color: isSelected ? AppTheme.primaryGreen.withOpacity(0.1) : AppTheme.surfaceLight,
+          color: isSelected
+              ? AppTheme.primaryGreen.withOpacity(0.1)
+              : AppTheme.surfaceLight,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected ? AppTheme.primaryGreen : AppTheme.cardBorder,

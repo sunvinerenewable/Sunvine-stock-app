@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../config/theme.dart';
@@ -21,64 +20,58 @@ class BottomNavDock extends StatelessWidget {
       alignment: Alignment.bottomCenter,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 22, left: 20, right: 20),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(34),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.92),
-                borderRadius: BorderRadius.circular(34),
-                border: Border.all(
-                  color: Colors.black.withOpacity(0.12),
-                  width: 1.5,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.10),
-                    blurRadius: 28,
-                    offset: const Offset(0, 10),
-                  ),
-                  BoxShadow(
-                    color: AppTheme.primaryGreen.withOpacity(0.06),
-                    blurRadius: 14,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  // Tab 1: Live Stock Dashboard
-                  Expanded(
-                    child: _NavButton(
-                      label: 'Stock Dashboard',
-                      icon: LucideIcons.layoutDashboard,
-                      isSelected: activeIndex == 0,
-                      onTap: () => onIndexChanged(0),
-                    ),
-                  ),
-
-                  Container(
-                    width: 1,
-                    height: 24,
-                    color: AppTheme.cardBorder,
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                  ),
-
-                  // Tab 2: Continuous Scanner
-                  Expanded(
-                    child: _NavButton(
-                      label: 'Continuous Scanner',
-                      icon: LucideIcons.scanLine,
-                      isSelected: activeIndex == 1,
-                      badgeCount: stagingCount,
-                      onTap: () => onIndexChanged(1),
-                    ),
-                  ),
-                ],
-              ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(34),
+            border: Border.all(
+              color: Colors.black.withOpacity(0.12),
+              width: 1.5,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.10),
+                blurRadius: 28,
+                offset: const Offset(0, 10),
+              ),
+              BoxShadow(
+                color: AppTheme.primaryGreen.withOpacity(0.06),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              // Tab 1: Live Stock Dashboard
+              Expanded(
+                child: _NavButton(
+                  label: 'Stock Dashboard',
+                  icon: LucideIcons.layoutDashboard,
+                  isSelected: activeIndex == 0,
+                  onTap: () => onIndexChanged(0),
+                ),
+              ),
+
+              Container(
+                width: 1,
+                height: 24,
+                color: AppTheme.cardBorder,
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+
+              // Tab 2: Continuous Scanner
+              Expanded(
+                child: _NavButton(
+                  label: 'Continuous Scanner',
+                  icon: LucideIcons.scanLine,
+                  isSelected: activeIndex == 1,
+                  badgeCount: stagingCount,
+                  onTap: () => onIndexChanged(1),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -109,7 +102,9 @@ class _NavButton extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(26),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 240),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 160),
           curve: Curves.easeOutCubic,
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
           decoration: BoxDecoration(

@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/supabase_config.dart';
 import '../models/party_model.dart';
@@ -6,6 +11,51 @@ import '../models/dispatch_session_model.dart';
 import '../models/dispatch_item_model.dart';
 
 class SupabaseService {
+  SupabaseService({
+    required this.organizationId,
+    required this.warehouseId,
+    required this.operatorId,
+  });
+
+  SupabaseService.withoutSignIn()
+      : organizationId = '',
+        warehouseId = '',
+        operatorId = 'local';
+
+  bool get hasWarehouseScope => warehouseId.isNotEmpty;
+
+  final String organizationId;
+  final String warehouseId;
+  final String operatorId;
+  bool _submissionInFlight = false;
+  bool hasPendingSubmission = false;
+
+  Future<File> _draftFile() async {
+    final directory = await getApplicationSupportDirectory();
+    return File('${_pendingPath(directory.path, operatorId)}.draft');
+  }
+
+  Future<Map<String, dynamic>?> loadDraft() async {
+    final file = await _draftFile();
+    if (!await file.exists()) return null;
+    return jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+  }
+
+  Future<void> saveDraft(Map<String, dynamic> draft) async {
+    final file = await _draftFile();
+    final temp = await File('${file.path}.tmp')
+        .writeAsString(jsonEncode(draft), flush: true);
+    await temp.rename(file.path);
+  }
+
+  SupabaseClient get _authenticatedClient {
+    final client = _client;
+    if (client == null || client.auth.currentUser?.id != operatorId) {
+      throw StateError('Sign in before submitting inventory.');
+    }
+    return client;
+  }
+
   SupabaseClient? get _client {
     try {
       return Supabase.instance.client;
@@ -15,7 +65,9 @@ class SupabaseService {
   }
 
   String normalizeSerial(String raw) {
-    return raw.trim().toUpperCase().replaceAll(RegExp(r'[\s\-_]'), '');
+    return hasWarehouseScope
+        ? raw.trim()
+        : raw.trim().toUpperCase().replaceAll(RegExp(r'[\s\-_]'), '');
   }
 
   // 1. Check Serial Status
@@ -27,14 +79,16 @@ class SupabaseService {
 
     final norm = normalizeSerial(rawSerial);
     try {
-      final res = await client
-          .from(SupabaseConfig.tableInventoryStock)
-          .select()
+      final query = client.from(SupabaseConfig.tableInventoryStock).select();
+      final res = await (hasWarehouseScope
+              ? query.eq('warehouse_id', warehouseId)
+              : query)
           .eq('serial_normalized', norm)
-          .maybeSingle();
+          .limit(2);
 
-      if (res != null) {
-        final item = InventoryItemModel.fromJson(res);
+      if (res.length > 1) return {'status': 'AMBIGUOUS'};
+      if (res.length == 1) {
+        final item = InventoryItemModel.fromJson(res.single);
         return {
           'status': item.status,
           'item': item,
@@ -46,8 +100,69 @@ class SupabaseService {
     }
   }
 
-  // 2. Commit Inward Delivery Batch
   Future<int> commitInwardBatch({
+    required List<Map<String, dynamic>> items,
+    required String supplierName,
+    String? challanNo,
+  }) async {
+    if (!hasWarehouseScope) {
+      return _legacyInward(
+          items: items, supplierName: supplierName, challanNo: challanNo);
+    }
+    final supplier = await _findParty(supplierName, ['SUPPLIER']);
+    final result = await _submit('commit_inward_batch', {
+      'p_supplier_id': supplier,
+      'p_challan_no': challanNo,
+      'p_items': items
+          .map((item) => {
+                'serial_raw': item['rawSerial'],
+                'brand': item['brand'],
+                'item_type': item['itemType'],
+                'wattage_or_capacity': item['wattageOrCapacity'],
+                'wattage_wp': item['wattageWp'],
+                'dcr_type': item['dcrType'],
+              })
+          .toList(),
+    });
+    return result['total_items'] as int;
+  }
+
+  Future<DispatchSessionModel> commitOutwardDispatch({
+    required String partyName,
+    required List<Map<String, dynamic>> items,
+    String? challanNo,
+    String? vehicleNo,
+  }) async {
+    if (!hasWarehouseScope) {
+      return _legacyOutward(
+          items: items,
+          partyName: partyName,
+          challanNo: challanNo,
+          vehicleNo: vehicleNo);
+    }
+    final party = await _findParty(partyName, ['CUSTOMER', 'DEALER']);
+    final lines = <Map<String, dynamic>>[];
+    for (final item in items) {
+      var brand = item['brand'];
+      if (item['status'] == 'PROVISIONAL') {
+        final check = await checkSerialStatus(item['rawSerial'] as String);
+        if (check['status'] != 'AVAILABLE') {
+          throw StateError('Provisional stock could not be verified.');
+        }
+        brand = (check['item'] as InventoryItemModel).brand;
+      }
+      lines.add({'serial_raw': item['rawSerial'], 'brand': brand});
+    }
+    final result = await _submit('commit_outward_dispatch', {
+      'p_party_id': party,
+      'p_challan_no': challanNo,
+      'p_vehicle_no': vehicleNo,
+      'p_items': lines,
+    });
+    return DispatchSessionModel.fromJson(result);
+  }
+
+  Future<int> _legacyInward({
     required List<Map<String, dynamic>> items,
     required String supplierName,
     String? challanNo,
@@ -84,14 +199,15 @@ class SupabaseService {
   }
 
   // 3. Commit Outward Dispatch Batch
-  Future<DispatchSessionModel> commitOutwardDispatch({
+  Future<DispatchSessionModel> _legacyOutward({
     required String partyName,
     required List<Map<String, dynamic>> items,
     String? challanNo,
     String? vehicleNo,
   }) async {
     if (partyName.trim().isEmpty || items.isEmpty) {
-      throw ArgumentError('Select a customer and add stock before dispatching.');
+      throw ArgumentError(
+          'Select a customer and add stock before dispatching.');
     }
 
     final client = _client;
@@ -101,7 +217,8 @@ class SupabaseService {
 
     final today = DateTime.now().toIso8601String().split('T').first;
     final now = DateTime.now();
-    final sessionId = 'DS-${now.millisecondsSinceEpoch.toString().substring(7)}';
+    final sessionId =
+        'DS-${now.millisecondsSinceEpoch.toString().substring(7)}';
 
     int totalPanels = 0;
     int totalInverters = 0;
@@ -172,10 +289,14 @@ class SupabaseService {
     );
 
     // Save session
-    await client.from(SupabaseConfig.tableDispatchSessions).insert(session.toJson());
+    await client
+        .from(SupabaseConfig.tableDispatchSessions)
+        .insert(session.toJson());
 
     // Save line items
-    await client.from(SupabaseConfig.tableDispatchItems).insert(dispatchItemsPayload);
+    await client
+        .from(SupabaseConfig.tableDispatchItems)
+        .insert(dispatchItemsPayload);
 
     // Update stock to DISPATCHED
     await client.from(SupabaseConfig.tableInventoryStock).upsert(
@@ -184,6 +305,131 @@ class SupabaseService {
         );
 
     return session;
+  }
+
+  Future<String> _findParty(String name, List<String> types) async {
+    final rows = await _authenticatedClient
+        .from(SupabaseConfig.tableParties)
+        .select('id')
+        .eq('organization_id', organizationId)
+        .eq('name', name.trim())
+        .inFilter('type', types)
+        .limit(2);
+    if (rows.length != 1)
+      throw StateError('Choose a unique party in this organization.');
+    return rows.single['id'] as String;
+  }
+
+  Future<String> updateReturn({
+    required String serial,
+    required String brand,
+    String? disposition,
+  }) async {
+    final result = await _submit(
+      disposition == null
+          ? 'commit_inventory_return'
+          : 'inspect_inventory_return',
+      {
+        'p_serial_raw': serial.trim(),
+        'p_brand': brand.trim(),
+        if (disposition != null) 'p_disposition': disposition,
+      },
+    );
+    return result['status'] as String;
+  }
+
+  Future<Map<String, dynamic>> _submit(
+      String rpc, Map<String, dynamic> payload) async {
+    if (_submissionInFlight)
+      throw StateError('An inventory submission is in progress.');
+    _submissionInFlight = true;
+    try {
+      return await _persistAndSubmit(rpc, payload);
+    } finally {
+      _submissionInFlight = false;
+    }
+  }
+
+  Future<Map<String, dynamic>> _persistAndSubmit(
+      String rpc, Map<String, dynamic> payload) async {
+    final client = _authenticatedClient;
+    final actor = client.auth.currentUser!.id;
+    final directory = await getApplicationSupportDirectory();
+    final file = File(_pendingPath(directory.path, actor));
+    final request =
+        jsonEncode({'rpc': rpc, 'warehouse': warehouseId, 'payload': payload});
+    final saved = await file.exists()
+        ? jsonDecode(await file.readAsString()) as Map<String, dynamic>
+        : null;
+    if (saved != null && saved['request'] != request) {
+      throw StateError(
+          'An earlier submission is pending. Retry that submission first.');
+    }
+    final id = saved?['id'] as String? ?? _newEventId();
+    if (saved == null) {
+      final temp = await File('${file.path}.tmp').writeAsString(
+        jsonEncode({'id': id, 'request': request}),
+        flush: true,
+      );
+      await temp.rename(file.path);
+    }
+    hasPendingSubmission = true;
+    try {
+      final result = await _authenticatedClient.rpc(rpc, params: {
+        ...payload,
+        'p_warehouse_id': warehouseId,
+        'p_client_event_id': id,
+      }) as Map<String, dynamic>;
+      if (rpc == 'commit_inward_batch' || rpc == 'commit_outward_dispatch') {
+        final draft = await _draftFile();
+        if (await draft.exists()) await draft.delete();
+      }
+      await file.delete();
+      hasPendingSubmission = false;
+      return result;
+    } on PostgrestException catch (error) {
+      if (const {'22023', '23502', '23505', '23514'}.contains(error.code)) {
+        await file.delete();
+        hasPendingSubmission = false;
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> replayPendingSubmission() async {
+    _authenticatedClient;
+    final directory = await getApplicationSupportDirectory();
+    final file = File(_pendingPath(directory.path, operatorId));
+    if (!await file.exists()) return false;
+    final saved = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    final request =
+        jsonDecode(saved['request'] as String) as Map<String, dynamic>;
+    final rpc = request['rpc'] as String;
+    if (request['warehouse'] != warehouseId ||
+        !const {
+          'commit_inward_batch',
+          'commit_outward_dispatch',
+          'commit_inventory_return',
+          'inspect_inventory_return'
+        }.contains(rpc)) {
+      throw StateError(
+          'Pending submission has an invalid warehouse or operation.');
+    }
+    await _submit(rpc, request['payload'] as Map<String, dynamic>);
+    return true;
+  }
+
+  String _pendingPath(String directory, String actor) =>
+      '$directory${Platform.pathSeparator}scanner-$actor-$warehouseId.json';
+
+  String _newEventId() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final hex =
+        bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
   // 4. Check for Existing Dispatches Today for Same Party
@@ -196,9 +442,10 @@ class SupabaseService {
       throw StateError('Database offline: Supabase not initialized');
     }
 
-    final rows = await client
-        .from(SupabaseConfig.tableDispatchSessions)
-        .select()
+    final query = client.from(SupabaseConfig.tableDispatchSessions).select();
+    final rows = await (hasWarehouseScope
+            ? query.eq('warehouse_id', warehouseId)
+            : query)
         .eq('party_name', partyName.trim())
         .eq('dispatch_date', dateStr);
 
@@ -223,6 +470,16 @@ class SupabaseService {
     return rows.map(DispatchItemModel.fromJson).toList();
   }
 
+  Future<List<DispatchSessionModel>> getRecentDispatches() async {
+    final rows = await _authenticatedClient
+        .from(SupabaseConfig.tableDispatchSessions)
+        .select()
+        .eq('warehouse_id', warehouseId)
+        .order('created_at', ascending: false)
+        .limit(50);
+    return rows.map(DispatchSessionModel.fromJson).toList();
+  }
+
   // 6. Live Stock Summary
   Future<Map<String, dynamic>> getLiveStockSummary() async {
     final client = _client;
@@ -234,7 +491,9 @@ class SupabaseService {
       final items = <InventoryItemModel>[];
       String? lastId;
       while (true) {
-        final query = client.from(SupabaseConfig.tableInventoryStock).select();
+        final stock = client.from(SupabaseConfig.tableInventoryStock).select();
+        final query =
+            hasWarehouseScope ? stock.eq('warehouse_id', warehouseId) : stock;
         final page = await (lastId == null ? query : query.gt('id', lastId))
             .order('id', ascending: true)
             .limit(500);
@@ -265,14 +524,17 @@ class SupabaseService {
           totalPanels++;
           if (isAvail) {
             availablePanels++;
-            if (item.dcrType == 'DCR') dcrPanels++;
-            else nonDcrPanels++;
+            if (item.dcrType == 'DCR')
+              dcrPanels++;
+            else
+              nonDcrPanels++;
           } else if (isDispatched) {
             dispatchedPanels++;
           }
         } else {
           totalInverters++;
-          if (isAvail) availableInverters++;
+          if (isAvail)
+            availableInverters++;
           else if (isDispatched) dispatchedInverters++;
         }
 
@@ -295,7 +557,8 @@ class SupabaseService {
               (brandBreakdown[item.brand]!['dispatched'] as int) + 1;
         }
 
-        final caps = brandBreakdown[item.brand]!['capacities'] as Map<String, int>;
+        final caps =
+            brandBreakdown[item.brand]!['capacities'] as Map<String, int>;
         caps[item.wattageOrCapacity] = (caps[item.wattageOrCapacity] ?? 0) + 1;
       }
 
@@ -321,9 +584,10 @@ class SupabaseService {
     final client = _client;
     if (client == null) throw StateError('Stock database is unavailable.');
 
-    final res = await client
-        .from(SupabaseConfig.tableParties)
-        .select()
+    final query = client.from(SupabaseConfig.tableParties).select();
+    final res = await (hasWarehouseScope
+            ? query.eq('organization_id', organizationId)
+            : query)
         .eq('type', type)
         .order('name');
     return res.map(PartyModel.fromJson).toList();

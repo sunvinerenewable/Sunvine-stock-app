@@ -70,7 +70,8 @@ class KpiCard extends StatelessWidget {
                 ],
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                 decoration: BoxDecoration(
                   color: AppTheme.primaryGreen.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(12),
@@ -94,7 +95,9 @@ class KpiCard extends StatelessWidget {
                     if (parsedAvail != null)
                       TweenAnimationBuilder<double>(
                         tween: Tween(begin: 0, end: parsedAvail.toDouble()),
-                        duration: const Duration(milliseconds: 900),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 180),
                         curve: Curves.easeOutCubic,
                         builder: (context, val, child) {
                           return Text(
@@ -129,7 +132,9 @@ class KpiCard extends StatelessWidget {
               if (parsedTotal != null)
                 TweenAnimationBuilder<double>(
                   tween: Tween(begin: 0, end: parsedTotal.toDouble()),
-                  duration: const Duration(milliseconds: 1000),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
                   curve: Curves.easeOutCubic,
                   builder: (context, val, child) {
                     return Text(
@@ -183,7 +188,9 @@ class KpiCard extends StatelessWidget {
                   if (parsedAvail != null)
                     TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: parsedAvail.toDouble()),
-                      duration: const Duration(milliseconds: 800),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
                       curve: Curves.easeOutCubic,
                       builder: (context, val, child) {
                         return Text(
@@ -220,7 +227,9 @@ class KpiCard extends StatelessWidget {
                   if (parsedSold != null)
                     TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: parsedSold.toDouble()),
-                      duration: const Duration(milliseconds: 800),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
                       curve: Curves.easeOutCubic,
                       builder: (context, val, child) {
                         return Text(

@@ -4,17 +4,37 @@ import 'dashboard_state.dart';
 
 class DashboardCubit extends Cubit<DashboardState> {
   final SupabaseService _supabaseService;
-  int _refreshId = 0;
+  Future<void>? _refresh;
+  bool _refreshAfterWrite = false;
 
   DashboardCubit(this._supabaseService) : super(DashboardInitial());
 
-  Future<void> loadStockSummary() async {
+  Future<void> loadStockSummary({bool afterWrite = false}) {
+    if (isClosed) return Future.value();
+    final running = _refresh;
+    if (running != null) {
+      if (afterWrite) _refreshAfterWrite = true;
+      return running;
+    }
+
+    return _refresh = Future<void>.microtask(() async {
+      try {
+        do {
+          _refreshAfterWrite = false;
+          await _fetchStockSummary();
+        } while (_refreshAfterWrite && !isClosed);
+      } finally {
+        _refresh = null;
+      }
+    });
+  }
+
+  Future<void> _fetchStockSummary() async {
     if (isClosed) return;
-    final refreshId = ++_refreshId;
-    emit(DashboardLoading());
+    if (state is! DashboardLoaded) emit(DashboardLoading());
     try {
       final summary = await _supabaseService.getLiveStockSummary();
-      if (isClosed || refreshId != _refreshId) return;
+      if (isClosed || _refreshAfterWrite) return;
       if (summary.containsKey('error')) {
         emit(DashboardError(summary['error'] as String));
         return;
@@ -29,11 +49,12 @@ class DashboardCubit extends Cubit<DashboardState> {
         totalInverters: summary['totalInverters'] as int? ?? 0,
         availableInverters: summary['availableInverters'] as int? ?? 0,
         dispatchedInverters: summary['dispatchedInverters'] as int? ?? 0,
-        brandBreakdown: summary['brandBreakdown'] as Map<String, dynamic>? ?? {},
+        brandBreakdown:
+            summary['brandBreakdown'] as Map<String, dynamic>? ?? {},
         allItems: summary['allItems'] ?? [],
       ));
     } catch (e) {
-      if (!isClosed && refreshId == _refreshId) {
+      if (!isClosed && !_refreshAfterWrite) {
         emit(DashboardError(e.toString()));
       }
     }

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../config/theme.dart';
 import '../../../models/inventory_item_model.dart';
-import '../../../services/supabase_service.dart';
 
 class SerialInspector extends StatefulWidget {
   final List<InventoryItemModel> allItems;
@@ -15,7 +14,6 @@ class SerialInspector extends StatefulWidget {
 
 class _SerialInspectorState extends State<SerialInspector> {
   final TextEditingController _searchCtrl = TextEditingController();
-  final SupabaseService _serialService = SupabaseService();
 
   @override
   void dispose() {
@@ -31,16 +29,14 @@ class _SerialInspectorState extends State<SerialInspector> {
         .toList();
     if (rawMatches.isNotEmpty) return rawMatches;
 
-    final normalized = _serialService.normalizeSerial(query);
-    if (normalized.isEmpty) return const [];
     final exactMatches = widget.allItems
-        .where((item) => item.serialNormalized == normalized)
+        .where((item) => item.serialNormalized == query)
         .take(2)
         .toList();
     if (exactMatches.isNotEmpty) return exactMatches;
 
     return widget.allItems
-        .where((item) => item.serialNormalized.contains(normalized))
+        .where((item) => item.serialNormalized.contains(query))
         .take(2)
         .toList();
   }

@@ -67,12 +67,14 @@ class _StockDashboardViewState extends State<StockDashboardView> {
                       backgroundColor: AppTheme.primaryGreen,
                       foregroundColor: Colors.white,
                       elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
                     ),
-                    onPressed: () => context.read<DashboardCubit>().loadStockSummary(),
+                    onPressed: () =>
+                        context.read<DashboardCubit>().loadStockSummary(),
                     icon: const Icon(LucideIcons.refreshCw, size: 16),
                     label: const Text(
                       'Retry Connection',
@@ -97,7 +99,8 @@ class _StockDashboardViewState extends State<StockDashboardView> {
                 top: 14,
                 left: 16,
                 right: 16,
-                bottom: 120, // Generous space so content flows comfortably above the floating dock
+                bottom:
+                    120, // Generous space so content flows comfortably above the floating dock
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,7 +167,8 @@ class _StockDashboardViewState extends State<StockDashboardView> {
                   // Brand Matrix Table / Responsive Breakdown
                   _AnimatedItem(
                     delayMs: 300,
-                    child: BrandMatrixTable(brandBreakdown: state.brandBreakdown),
+                    child:
+                        BrandMatrixTable(brandBreakdown: state.brandBreakdown),
                   ),
                 ],
               ),
@@ -191,7 +195,9 @@ class _AnimatedItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0.0, end: 1.0),
-      duration: Duration(milliseconds: 400 + delayMs),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : Duration(milliseconds: 120 + delayMs ~/ 4),
       curve: Curves.easeOutCubic,
       builder: (context, value, animChild) {
         return Opacity(

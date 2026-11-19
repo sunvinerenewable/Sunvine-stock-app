@@ -39,7 +39,7 @@ class ContinuousScannerState extends Equatable {
     this.inwardSubBatch = InwardSubBatch.dcrPallet,
     this.brand = 'Sunvine Solar',
     this.wattageOrCap = '550W',
-    this.supplierName = 'Sunvine Factory Surat',
+    this.supplierName = '',
     this.customerName = '',
     this.challanNo = '',
     this.vehicleNo = '',
@@ -51,6 +51,46 @@ class ContinuousScannerState extends Equatable {
     this.existingTodayDispatches = const [],
     this.showMergeDialog = false,
   });
+
+  factory ContinuousScannerState.fromDraft(Map<String, dynamic> draft) {
+    return ContinuousScannerState(
+      scanMode: ScanMode.values.byName(draft['mode'] as String),
+      inwardSubBatch: InwardSubBatch.values.byName(draft['batch'] as String),
+      brand: draft['brand'] as String,
+      wattageOrCap: draft['capacity'] as String,
+      supplierName: draft['supplier'] as String,
+      customerName: draft['customer'] as String,
+      challanNo: draft['challan'] as String,
+      vehicleNo: draft['vehicle'] as String,
+      palletCapacity: draft['palletCapacity'] as int,
+      stagingItems: (draft['items'] as List).cast<Map<String, dynamic>>(),
+    );
+  }
+
+  bool hasSameDraftAs(ContinuousScannerState other) =>
+      scanMode == other.scanMode &&
+      inwardSubBatch == other.inwardSubBatch &&
+      brand == other.brand &&
+      wattageOrCap == other.wattageOrCap &&
+      supplierName == other.supplierName &&
+      customerName == other.customerName &&
+      challanNo == other.challanNo &&
+      vehicleNo == other.vehicleNo &&
+      palletCapacity == other.palletCapacity &&
+      identical(stagingItems, other.stagingItems);
+
+  Map<String, dynamic> toDraft() => {
+        'mode': scanMode.name,
+        'batch': inwardSubBatch.name,
+        'brand': brand,
+        'capacity': wattageOrCap,
+        'supplier': supplierName,
+        'customer': customerName,
+        'challan': challanNo,
+        'vehicle': vehicleNo,
+        'palletCapacity': palletCapacity,
+        'items': stagingItems,
+      };
 
   ContinuousScannerState copyWith({
     ScanMode? scanMode,

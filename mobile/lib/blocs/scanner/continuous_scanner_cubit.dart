@@ -10,13 +10,33 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
   final Map<String, int> _lastScannedTime = {};
   final Set<String> _pendingSerials = {};
   int _activeReads = 0;
+  Future<bool> _draftWrite = Future.value(true);
 
   bool get _locked => state.isSaving || state.showMergeDialog;
-  bool get _canEditTray => !_locked && !state.isReading;
-  bool get _canSave => _canEditTray && state.stagingItems.isNotEmpty;
+  bool get _canEditTray =>
+      !_locked && !state.isReading && !_supabaseService.hasPendingSubmission;
+  bool get _canSave =>
+      !_locked && !state.isReading && state.stagingItems.isNotEmpty;
 
-  ContinuousScannerCubit(this._supabaseService)
-      : super(const ContinuousScannerState());
+  ContinuousScannerCubit(this._supabaseService, {ContinuousScannerState? draft})
+      : super(draft ?? const ContinuousScannerState());
+
+  @override
+  void onChange(Change<ContinuousScannerState> change) {
+    super.onChange(change);
+    if (change.nextState.hasSameDraftAs(change.currentState)) return;
+    final draft = change.nextState.toDraft();
+    _draftWrite = _draftWrite.then((_) async {
+      try {
+        await _supabaseService.saveDraft(draft);
+        return true;
+      } catch (_) {
+        _alert(AlertType.error,
+            'Local storage failed. Keep the app open and retry saving.');
+        return false;
+      }
+    });
+  }
 
   void setScanMode(ScanMode mode) {
     if (!_canEditTray || mode == state.scanMode) return;
@@ -70,26 +90,32 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
   }
 
   void setSupplierName(String name) {
-    if (_canEditTray && state.stagingItems.isEmpty)
+    if (!_locked && !_supabaseService.hasPendingSubmission)
       emit(state.copyWith(supplierName: name));
   }
 
   void setCustomerName(String name) {
-    if (!_locked) emit(state.copyWith(customerName: name));
+    if (!_locked && !_supabaseService.hasPendingSubmission)
+      emit(state.copyWith(customerName: name));
   }
 
   void setChallanNo(String challan) {
-    if (!_locked) emit(state.copyWith(challanNo: challan));
+    if (!_locked && !_supabaseService.hasPendingSubmission)
+      emit(state.copyWith(challanNo: challan));
   }
 
   void setVehicleNo(String vehicle) {
-    if (!_locked) emit(state.copyWith(vehicleNo: vehicle));
+    if (!_locked && !_supabaseService.hasPendingSubmission)
+      emit(state.copyWith(vehicleNo: vehicle));
   }
 
   // Process Scanned Code / Multiple serials
   Future<void> processBarcode(String rawCode) async {
     final clean = rawCode.trim();
-    if (clean.isEmpty || _locked || isClosed) return;
+    if (clean.isEmpty ||
+        _locked ||
+        isClosed ||
+        _supabaseService.hasPendingSubmission) return;
 
     // Master Pallet multi-serial unpack
     final lines = clean
@@ -171,7 +197,6 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         'status': 'AVAILABLE',
       };
 
-      await _soundService.playSuccessBeep();
       if (isClosed) return;
       final updated = [item, ...state.stagingItems];
       emit(state.copyWith(
@@ -181,6 +206,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
           message: '✓ Added $norm (${state.brand} ${state.wattageOrCap})',
         ),
       ));
+      if (await _draftWrite) await _soundService.playSuccessBeep();
     } else {
       // OUTWARD (Live stock verification against Supabase)
       final check = await _supabaseService.checkSerialStatus(norm);
@@ -201,12 +227,35 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
       }
 
       final itemObj = check['item'];
+      if (check['status'] == 'LOOKUP_ERROR') {
+        if (isClosed) return;
+        emit(state.copyWith(
+          stagingItems: [
+            {
+              'id': norm,
+              'rawSerial': raw,
+              'serialNormalized': norm,
+              'status': 'PROVISIONAL',
+              'scannedAt': DateTime.now().toIso8601String(),
+            },
+            ...state.stagingItems
+          ],
+          lastAlert: ScanAlert(
+              type: AlertType.warning,
+              message:
+                  'Provisional scan saved for $norm. Verify stock when online.'),
+        ));
+        await _draftWrite;
+        return;
+      }
       if (check['status'] != 'AVAILABLE' || itemObj == null) {
         _alert(
             AlertType.error,
             check['error'] != null
                 ? 'Could not verify stock. Scan $norm again.'
-                : 'Serial $norm is unavailable for dispatch.');
+                : check['status'] == 'AMBIGUOUS'
+                    ? 'Serial $norm matches multiple brands. Resolve the stock record before dispatch.'
+                    : 'Serial $norm is unavailable for dispatch.');
         await _soundService.playErrorWarning();
         return;
       }
@@ -224,7 +273,6 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         'status': 'AVAILABLE',
       };
 
-      await _soundService.playSuccessBeep();
       if (isClosed) return;
       final updated = [item, ...state.stagingItems];
       emit(state.copyWith(
@@ -234,6 +282,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
           message: 'Staged $norm for dispatch.',
         ),
       ));
+      if (await _draftWrite) await _soundService.playSuccessBeep();
     }
   }
 
@@ -255,6 +304,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     if (!_canSave || state.scanMode != ScanMode.inward) return false;
     emit(state.copyWith(isSaving: true));
     try {
+      if (!await _draftWrite) await _supabaseService.saveDraft(state.toDraft());
       await _supabaseService.commitInwardBatch(
         items: state.stagingItems,
         supplierName: state.supplierName,
@@ -325,6 +375,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     final batch = state;
     var committed = false;
     try {
+      if (!await _draftWrite) await _supabaseService.saveDraft(batch.toDraft());
       final session = await _supabaseService.commitOutwardDispatch(
         partyName: batch.customerName.trim(),
         challanNo:

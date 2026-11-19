@@ -98,6 +98,7 @@ class StagingTrayList extends StatelessWidget {
               itemBuilder: (context, idx) {
                 final item = items[idx];
                 final serial = item['serialNormalized'] as String;
+                final provisional = item['status'] == 'PROVISIONAL';
                 final brand = item['brand'] as String? ?? 'Sunvine';
                 final watt = item['wattageOrCapacity'] as String? ?? '550W';
                 final dcr = item['dcrType'] as String? ?? 'DCR';
@@ -126,7 +127,7 @@ class StagingTrayList extends StatelessWidget {
                     ),
                   ),
                   subtitle: Text(
-                    '$brand • $watt ($dcr)',
+                    provisional ? 'Provisional · verify online' : '$brand · $watt ($dcr)',
                     style: const TextStyle(
                       fontSize: 10,
                       color: AppTheme.textMuted,
