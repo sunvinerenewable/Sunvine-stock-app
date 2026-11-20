@@ -8,6 +8,11 @@
     "apps/*"
   ],
   "scripts": {
+    "app:dev": "node scripts/android-app.mjs dev",
+    "app:prod": "node scripts/android-app.mjs prod",
+    "app:sign": "node scripts/android-app.mjs sign",
+    "app:install": "node scripts/android-app.mjs install",
+    "app:logs": "node scripts/android-app.mjs logs",
     "hooks:install": "node scripts/install-hooks.mjs",
     "guard:staged": "node scripts/guardrails.mjs staged",
     "build": "npm run --workspaces --if-present build",
