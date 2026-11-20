@@ -9,6 +9,29 @@ import '../../services/excel_export_service.dart';
 import '../../models/dispatch_session_model.dart';
 import 'continuous_scanner_state.dart';
 
+class _ScanFeedback {
+  bool successPlayed = false;
+}
+
+class _VerificationTask {
+  final String norm;
+  final String raw;
+  final String? replaceId;
+  final ScanMode mode;
+  final int generation;
+  final _ScanFeedback feedback;
+  final LogOperation trace = AppLogger.operation();
+
+  _VerificationTask({
+    required this.norm,
+    required this.raw,
+    this.replaceId,
+    required this.mode,
+    required this.generation,
+    _ScanFeedback? feedback,
+  }) : feedback = feedback ?? _ScanFeedback();
+}
+
 class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
   final SupabaseService _supabaseService;
   final SoundFeedbackService _soundService = SoundFeedbackService();
@@ -17,12 +40,24 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
   int _activeReads = 0;
   Future<bool> _draftWrite = Future.value(true);
 
+  // Bounded verification queue parameters
+  static const int _maxQueueDepth = 20;
+  static const int _maxConcurrentVerifications = 3;
+  final List<_VerificationTask> _verificationQueue = [];
+  final Set<String> _inFlightVerifications = {};
+  int _activeVerifications = 0;
+  int _batchGeneration = 0;
+
+  int get _totalInFlightVerification =>
+      _verificationQueue.length + _activeVerifications;
+
   bool get _locked => state.isSaving || state.showMergeDialog;
   bool get _canEditTray =>
       !_locked && !state.isReading && !_supabaseService.hasPendingSubmission;
   bool get _canSave =>
       !_locked &&
       !state.isReading &&
+      !state.hasVerifyingItems &&
       state.stagingItems.isNotEmpty &&
       (state.scanMode == ScanMode.inward || !state.hasProvisionalItems);
 
@@ -81,6 +116,9 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
           'Pending $modeName items (${state.stagingItems.length}) in tray! Save batch or clear tray to switch modes.');
       return;
     }
+    _batchGeneration++;
+    _verificationQueue.clear();
+    _inFlightVerifications.clear();
     _lastScannedTime.clear();
     emit(state.copyWith(
         scanMode: mode, challanNo: '', vehicleNo: '', clearAlert: true));
@@ -189,11 +227,19 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
 
   // Process Scanned Code / Multiple serials
   Future<void> processBarcode(String rawCode, {String? replaceId}) async {
+    final scan = AppLogger.current ?? AppLogger.operation();
+    await scan.run(() => _processBarcode(rawCode, replaceId));
+  }
+
+  Future<void> _processBarcode(String rawCode, String? replaceId) async {
     final clean = rawCode.trim();
     if (clean.isEmpty ||
         _locked ||
         isClosed ||
-        _supabaseService.hasPendingSubmission) return;
+        _supabaseService.hasPendingSubmission) {
+      AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.ignored);
+      return;
+    }
 
     // Master Pallet multi-serial unpack
     final lines = clean
@@ -207,11 +253,13 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         (lines.length != 1 ||
             !state.stagingItems.any((item) => item["id"] == replaceId))) {
       _alert(AlertType.warning, "Enter one serial to correct this scan.");
+      AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.rejected);
       return;
     }
     if (state.scanMode == ScanMode.inward && lines.any(_isWebLink)) {
       _alert(AlertType.warning,
           'This QR code contains a web link. Scan the stock serial barcode.');
+      AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.rejected);
       return;
     }
     _activeReads++;
@@ -249,7 +297,9 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     int duplicateCount = 0;
     for (final raw in uniqueRaws) {
       final norm = _supabaseService.normalizeSerial(raw);
-      if (existingNorms.contains(norm) || _pendingSerials.contains(norm)) {
+      if (existingNorms.contains(norm) ||
+          _pendingSerials.contains(norm) ||
+          _inFlightVerifications.contains(norm)) {
         duplicateCount++;
       } else {
         toCheck.add({'raw': raw, 'norm': norm});
@@ -258,14 +308,18 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
 
     if (toCheck.isEmpty) {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      _lastScannedTime.removeWhere((_, time) => nowMs - time >= 1500);
+      _lastScannedTime.removeWhere((_, time) => nowMs - time >= 500);
       final allRecent = uniqueRaws.every((raw) {
         final norm = _supabaseService.normalizeSerial(raw);
         final lastTime = _lastScannedTime[norm] ?? 0;
-        return nowMs - lastTime < 1500;
+        return nowMs - lastTime < 500;
       });
-      if (allRecent) return; // Debounce: ignore repeated detections of the same QR
+      if (allRecent) {
+        AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.ignored, cooldown: 1);
+        return;
+      }
 
+      AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.duplicate);
       await _soundService.playErrorWarning();
       if (!isClosed) {
         emit(state.copyWith(
@@ -278,51 +332,136 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
       return;
     }
 
-    final addedNorms = <String>{};
-    for (final item in toCheck) {
-      final norm = item['norm']!;
-      if (_pendingSerials.add(norm)) {
-        addedNorms.add(norm);
+    // Check bounded verification queue capacity
+    if (_totalInFlightVerification + toCheck.length > _maxQueueDepth) {
+      AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.rejected);
+      await _soundService.playErrorWarning();
+      if (!isClosed) {
+        emit(state.copyWith(
+          lastAlert: const ScanAlert(
+            type: AlertType.warning,
+            message: 'Verification queue full. Wait a moment and rescan.',
+          ),
+        ));
       }
+      return;
     }
 
-    try {
-      final results = await Future.wait(toCheck.map((e) async {
-        final check = await _supabaseService.checkSerialStatus(e['norm']!);
-        return {
-          'raw': e['raw']!,
-          'norm': e['norm']!,
-          'check': check,
-        };
-      }));
+    // Immediate local pending stage without waiting for remote Supabase lookup
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final validItems = <Map<String, dynamic>>[];
+    final feedback = _ScanFeedback();
+    final isPanel = state.productType != 'INVERTER';
+    final dcr = isPanel ? state.dcrType : 'NON_DCR';
+    final capacity = int.tryParse(
+      state.wattageOrCap.replaceAll(RegExp(r'[^0-9]'), ''),
+    ) ?? 550;
 
-      if (isClosed) return;
+    for (final e in toCheck) {
+      final raw = e['raw']!;
+      final norm = e['norm']!;
+      _lastScannedTime[norm] = nowMs;
+      _inFlightVerifications.add(norm);
 
       if (state.scanMode == ScanMode.inward) {
-        final isPanel = state.productType != 'INVERTER';
-        final dcr = isPanel ? state.dcrType : 'NON_DCR';
-        final capacity = int.tryParse(
-          state.wattageOrCap.replaceAll(RegExp(r'[^0-9]'), ''),
-        );
-        if (capacity == null || capacity <= 0) {
-          _alert(AlertType.error, 'Select a valid wattage or capacity.');
-          return;
-        }
+        validItems.add({
+          'id': norm,
+          'rawSerial': raw,
+          'serialNormalized': norm,
+          'itemType': isPanel ? 'PANEL' : 'INVERTER',
+          'brand': state.brand,
+          'wattageOrCapacity': state.wattageOrCap,
+          'wattageWp': isPanel ? capacity : capacity * 1000,
+          'dcrType': dcr,
+          'scannedAt': DateTime.now().toIso8601String(),
+          'status': 'VERIFYING',
+        });
+      } else {
+        validItems.add({
+          'id': norm,
+          'rawSerial': raw,
+          'serialNormalized': norm,
+          'itemType': 'PANEL',
+          'brand': 'Checking...',
+          'wattageOrCapacity': '',
+          'dcrType': 'DCR',
+          'scannedAt': DateTime.now().toIso8601String(),
+          'status': 'VERIFYING',
+        });
+      }
 
-        final validItems = <Map<String, dynamic>>[];
-        int inDbCount = 0;
+      _verificationQueue.add(_VerificationTask(
+        norm: norm,
+        raw: raw,
+        mode: state.scanMode,
+        generation: _batchGeneration,
+        feedback: feedback,
+      ));
+    }
 
-        for (final r in results) {
-          final check = r['check'] as Map<String, dynamic>;
-          final raw = r['raw'] as String;
-          final norm = r['norm'] as String;
+    emit(state.copyWith(
+      stagingItems: [...validItems, ...state.stagingItems],
+      clearAlert: true,
+    ));
+    AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.verifying, timed: true);
+    _pumpVerificationQueue();
+  }
 
-          if (check['status'] == 'AVAILABLE') {
-            inDbCount++;
-            continue;
-          }
+  Future<void> _processSingleSerial(String raw, String? replaceId) async {
+    final norm = _supabaseService.normalizeSerial(raw);
+    if (norm.isEmpty) return;
 
-          validItems.add({
+    // Fast cooldown check (500ms debounce per same serial)
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _lastScannedTime.removeWhere((_, time) => nowMs - time >= 500);
+    final lastTime = _lastScannedTime[norm] ?? 0;
+    if (replaceId == null && nowMs - lastTime < 500) {
+      AppLogger.record(LogEvent.scanIntake, LogCategory.scanner,
+          LogOutcome.ignored, cooldown: 1);
+      return;
+    }
+    _lastScannedTime[norm] = nowMs;
+
+    // Duplicate check in staging tray or in-flight verification
+    final exists = state.stagingItems
+        .any((i) => i['id'] != replaceId && i['serialNormalized'] == norm);
+    if (exists || (replaceId == null && _inFlightVerifications.contains(norm))) {
+      AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.duplicate);
+      await _soundService.playErrorWarning();
+      if (!isClosed) {
+        emit(state.copyWith(
+          lastAlert: ScanAlert(
+            type: AlertType.error,
+            message: 'Duplicate! Serial $norm is already in this batch.',
+          ),
+        ));
+      }
+      return;
+    }
+
+    // Bounded queue capacity check
+    if (_totalInFlightVerification >= _maxQueueDepth) {
+      AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.rejected);
+      await _soundService.playErrorWarning();
+      if (!isClosed) {
+        emit(state.copyWith(
+          lastAlert: const ScanAlert(
+            type: AlertType.warning,
+            message: 'Verification queue full. Wait a moment and rescan.',
+          ),
+        ));
+      }
+      return;
+    }
+
+    final isPanel = state.productType != 'INVERTER';
+    final dcr = isPanel ? state.dcrType : 'NON_DCR';
+    final capacity = int.tryParse(
+      state.wattageOrCap.replaceAll(RegExp(r'[^0-9]'), ''),
+    ) ?? 550;
+
+    final item = state.scanMode == ScanMode.inward
+        ? {
             'id': norm,
             'rawSerial': raw,
             'serialNormalized': norm,
@@ -332,293 +471,226 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
             'wattageWp': isPanel ? capacity : capacity * 1000,
             'dcrType': dcr,
             'scannedAt': DateTime.now().toIso8601String(),
-            'status': 'AVAILABLE',
-          });
-        }
-
-        if (validItems.isNotEmpty) {
-          final nowMs = DateTime.now().millisecondsSinceEpoch;
-          for (final it in validItems) {
-            _lastScannedTime[it['serialNormalized'] as String] = nowMs;
+            'status': 'VERIFYING',
           }
+        : {
+            'id': norm,
+            'rawSerial': raw,
+            'serialNormalized': norm,
+            'itemType': 'PANEL',
+            'brand': 'Checking...',
+            'wattageOrCapacity': '',
+            'dcrType': 'DCR',
+            'scannedAt': DateTime.now().toIso8601String(),
+            'status': 'VERIFYING',
+          };
 
-          final updated = [...validItems, ...state.stagingItems];
-          final skipped = duplicateCount + inDbCount;
-          final message = skipped > 0
-              ? '✓ Added ${validItems.length} serials ($skipped skipped: already in stock/tray)'
-              : '✓ Added ${validItems.length} serials from QR code';
+    _inFlightVerifications.add(norm);
+    _verificationQueue.add(_VerificationTask(
+      norm: norm,
+      raw: raw,
+      replaceId: replaceId,
+      mode: state.scanMode,
+      generation: _batchGeneration,
+    ));
 
+    final updated = [
+      item,
+      ...state.stagingItems.where((i) => i['id'] != replaceId),
+    ];
+
+    emit(state.copyWith(
+      stagingItems: updated,
+      clearAlert: true,
+    ));
+    AppLogger.record(LogEvent.scanIntake, LogCategory.scanner, LogOutcome.verifying, timed: true);
+    _pumpVerificationQueue();
+  }
+
+  void _playVerifiedFeedback(_VerificationTask task) {
+    if (task.feedback.successPlayed) return;
+    task.feedback.successPlayed = true;
+    unawaited(_soundService.playSuccessBeep());
+  }
+
+  void _pumpVerificationQueue() {
+    if (isClosed) return;
+    while (_activeVerifications < _maxConcurrentVerifications &&
+        _verificationQueue.isNotEmpty) {
+      final task = _verificationQueue.removeAt(0);
+
+      // Discard stale task if batch generation or scan mode changed
+      if (task.generation != _batchGeneration || task.mode != state.scanMode) {
+        AppLogger.record(LogEvent.scanVerification, LogCategory.scanner,
+            LogOutcome.stale, operation: task.trace, timed: true);
+        _inFlightVerifications.remove(task.norm);
+        continue;
+      }
+
+      _activeVerifications++;
+      task.trace.run(() => _processVerificationTask(task)).whenComplete(() {
+        _activeVerifications--;
+        _inFlightVerifications.remove(task.norm);
+        if (!isClosed) _pumpVerificationQueue();
+      });
+    }
+  }
+
+  Future<void> _processVerificationTask(_VerificationTask task) async {
+    var outcome = LogOutcome.stale;
+    var level = LogLevel.info;
+    Object? error;
+    AppLogger.record(LogEvent.scanVerification, LogCategory.scanner,
+        LogOutcome.started, timed: true);
+    try {
+      final check = await _supabaseService.checkSerialStatus(task.norm);
+      if (isClosed) return;
+
+      // STALE CHECK 1: Generation or mode changed while lookup was pending
+      if (task.generation != _batchGeneration || task.mode != state.scanMode) {
+        return;
+      }
+
+      // STALE CHECK 2: Item was removed or replaced from tray while lookup was pending
+      final itemIndex =
+          state.stagingItems.indexWhere((i) => i['id'] == task.norm);
+      if (itemIndex == -1) {
+        return; // Stale item was deleted or replaced, discard response!
+      }
+
+      if (task.mode == ScanMode.inward) {
+        final alreadyInDb = check['item'] != null ||
+            (check['status'] != 'NOT_FOUND' &&
+                check['status'] != 'LOOKUP_ERROR');
+        if (alreadyInDb) {
+          outcome = LogOutcome.duplicate;
+          // Reject duplicate: remove from tray
+          final updated =
+              state.stagingItems.where((i) => i['id'] != task.norm).toList();
+          final statusDesc = check['status'] ?? 'EXISTING';
           emit(state.copyWith(
             stagingItems: updated,
             lastAlert: ScanAlert(
-              type: AlertType.success,
-              message: message,
-            ),
-          ));
-          unawaited(_soundService.playSuccessBeep());
-        } else {
-          await _soundService.playErrorWarning();
-          emit(state.copyWith(
-            lastAlert: ScanAlert(
               type: AlertType.error,
-              message: 'All serials in QR already exist in inventory or tray.',
+              message:
+                  'Duplicate! Serial ${task.norm} already exists in inventory ($statusDesc).',
             ),
           ));
+          await _soundService.playErrorWarning();
+        } else {
+          outcome = check['status'] == 'LOOKUP_ERROR'
+              ? LogOutcome.unavailable : LogOutcome.verified;
+          // Unique verified! Settle status to AVAILABLE
+          final updated = List<Map<String, dynamic>>.from(state.stagingItems);
+          updated[itemIndex] = {
+            ...updated[itemIndex],
+            'status': 'AVAILABLE',
+          };
+          emit(state.copyWith(
+            stagingItems: updated,
+            lastAlert: outcome == LogOutcome.verified
+                ? ScanAlert(type: AlertType.success, message: 'Added ${task.norm}')
+                : ScanAlert(
+                    type: AlertType.warning,
+                    message: 'Added to tray. Inventory verification unavailable.',
+                  ),
+          ));
+          if (outcome == LogOutcome.verified) _playVerifiedFeedback(task);
         }
       } else {
-        // OUTWARD
-        final validItems = <Map<String, dynamic>>[];
-        int unavailableCount = 0;
-
-        for (final r in results) {
-          final check = r['check'] as Map<String, dynamic>;
-          final raw = r['raw'] as String;
-          final norm = r['norm'] as String;
-          final itemObj = check['item'];
-
-          if (check['status'] == 'AVAILABLE' && itemObj != null) {
-            validItems.add({
-              'id': norm,
-              'rawSerial': raw,
-              'serialNormalized': norm,
-              'itemType': itemObj.itemType,
-              'brand': itemObj.brand,
-              'wattageOrCapacity': itemObj.wattageOrCapacity,
-              'wattageWp': itemObj.wattageWp,
-              'dcrType': itemObj.dcrType,
-              'scannedAt': DateTime.now().toIso8601String(),
-              'status': 'AVAILABLE',
-            });
-          } else if (check['status'] == 'LOOKUP_ERROR') {
-            validItems.add({
-              'id': norm,
-              'rawSerial': raw,
-              'serialNormalized': norm,
-              'status': 'PROVISIONAL',
-              'scannedAt': DateTime.now().toIso8601String(),
-            });
-          } else {
-            unavailableCount++;
-          }
-        }
-
-        if (validItems.isNotEmpty) {
-          final nowMs = DateTime.now().millisecondsSinceEpoch;
-          for (final it in validItems) {
-            _lastScannedTime[it['serialNormalized'] as String] = nowMs;
-          }
-
-          final updated = [...validItems, ...state.stagingItems];
-          final skipped = duplicateCount + unavailableCount;
-          final message = skipped > 0
-              ? 'Staged ${validItems.length} serials for dispatch ($skipped skipped: unavailable)'
-              : 'Staged ${validItems.length} serials from QR code for dispatch';
-
+        // OUTWARD verification
+        final itemObj = check['item'];
+        if (check['status'] == 'AVAILABLE' && itemObj != null) {
+          outcome = LogOutcome.verified;
+          final updated = List<Map<String, dynamic>>.from(state.stagingItems);
+          updated[itemIndex] = {
+            ...updated[itemIndex],
+            'status': 'AVAILABLE',
+            'brand': itemObj.brand,
+            'wattageOrCapacity': itemObj.wattageOrCapacity,
+            'wattageWp': itemObj.wattageWp,
+            'itemType': itemObj.itemType,
+            'dcrType': itemObj.dcrType,
+          };
           emit(state.copyWith(
             stagingItems: updated,
             lastAlert: ScanAlert(
               type: AlertType.success,
-              message: message,
+              message: 'Verified ${task.norm} (${itemObj.brand})',
             ),
           ));
-          unawaited(_soundService.playSuccessBeep());
-        } else {
-          await _soundService.playErrorWarning();
+          _playVerifiedFeedback(task);
+        } else if (check['status'] == 'DISPATCHED') {
+          outcome = LogOutcome.rejected;
+          final party = check['item']?.outwardParty ?? 'Customer';
+          final updated =
+              state.stagingItems.where((i) => i['id'] != task.norm).toList();
           emit(state.copyWith(
+            stagingItems: updated,
             lastAlert: ScanAlert(
               type: AlertType.error,
               message:
-                  'None of the serials in QR are available for outward dispatch.',
+                  '⚠️ ALREADY SOLD! Serial ${task.norm} dispatched to $party.',
             ),
           ));
+          await _soundService.playErrorWarning();
+        } else if (check['status'] == 'NOT_FOUND') {
+          outcome = LogOutcome.notFound;
+          final updated =
+              state.stagingItems.where((i) => i['id'] != task.norm).toList();
+          emit(state.copyWith(
+            stagingItems: updated,
+            lastAlert: ScanAlert(
+              type: AlertType.error,
+              message:
+                  '⚠️ Product not in database! Serial ${task.norm} not found.',
+            ),
+          ));
+          await _soundService.playErrorWarning();
+        } else if (check['status'] == 'LOOKUP_ERROR') {
+          outcome = LogOutcome.provisional;
+          level = LogLevel.warning;
+          // Offline outward -> PROVISIONAL
+          final updated = List<Map<String, dynamic>>.from(state.stagingItems);
+          updated[itemIndex] = {
+            ...updated[itemIndex],
+            'status': 'PROVISIONAL',
+          };
+          emit(state.copyWith(
+            stagingItems: updated,
+            lastAlert: ScanAlert(
+              type: AlertType.warning,
+              message: '⚠️ Offline: Staged ${task.norm} as PROVISIONAL.',
+            ),
+          ));
+        } else {
+          outcome = LogOutcome.rejected;
+          final updated =
+              state.stagingItems.where((i) => i['id'] != task.norm).toList();
+          emit(state.copyWith(
+            stagingItems: updated,
+            lastAlert: ScanAlert(
+              type: AlertType.error,
+              message: 'Serial ${task.norm} is unavailable for dispatch.',
+            ),
+          ));
+          await _soundService.playErrorWarning();
         }
       }
+    } catch (e) {
+      outcome = LogOutcome.failed;
+      level = LogLevel.error;
+      error = e;
     } finally {
-      _pendingSerials.removeAll(addedNorms);
-    }
-  }
-
-  Future<void> _processSingleSerial(String raw, String? replaceId) async {
-    final norm = _supabaseService.normalizeSerial(raw);
-    if (norm.isEmpty || !_pendingSerials.add(norm)) return;
-    try {
-      await _stageSerial(raw, norm, replaceId);
-    } finally {
-      _pendingSerials.remove(norm);
-    }
-  }
-
-  Future<void> _stageSerial(String raw, String norm, String? replaceId) async {
-    // Cooldown check (1.5 seconds debounce)
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    _lastScannedTime.removeWhere((_, time) => nowMs - time >= 1500);
-    final lastTime = _lastScannedTime[norm] ?? 0;
-    if (replaceId == null && nowMs - lastTime < 1500) return;
-    _lastScannedTime[norm] = nowMs;
-
-    // Duplicate in current staging check
-    final exists = state.stagingItems
-        .any((i) => i['id'] != replaceId && i['serialNormalized'] == norm);
-    if (exists) {
-      await _soundService.playErrorWarning();
-      if (isClosed) return;
-      emit(state.copyWith(
-        lastAlert: ScanAlert(
-          type: AlertType.error,
-          message: 'Duplicate! Serial $norm is already in this batch.',
-        ),
-      ));
-      return;
-    }
-
-    if (state.scanMode == ScanMode.inward) {
-      // INWARD: Check if serial already exists as AVAILABLE in inventory
-      final check = await _supabaseService.checkSerialStatus(norm);
-      if (check['status'] == 'AVAILABLE') {
-        await _soundService.playErrorWarning();
-        if (isClosed) return;
-        emit(state.copyWith(
-          lastAlert: ScanAlert(
-            type: AlertType.error,
-            message: 'Duplicate! Serial $norm already exists in inventory.',
-          ),
-        ));
-        return;
-      }
-
-      final isPanel = state.productType != 'INVERTER';
-      final dcr = isPanel ? state.dcrType : 'NON_DCR';
-      final capacity = int.tryParse(
-        state.wattageOrCap.replaceAll(RegExp(r'[^0-9]'), ''),
-      );
-      if (capacity == null || capacity <= 0) {
-        _alert(AlertType.error, 'Select a valid wattage or capacity.');
-        return;
-      }
-
-      final item = {
-        'id': norm,
-        'rawSerial': raw,
-        'serialNormalized': norm,
-        'itemType': isPanel ? 'PANEL' : 'INVERTER',
-        'brand': state.brand,
-        'wattageOrCapacity': state.wattageOrCap,
-        'wattageWp': isPanel ? capacity : capacity * 1000,
-        'dcrType': dcr,
-        'scannedAt': DateTime.now().toIso8601String(),
-        'status': 'AVAILABLE',
-      };
-
-      if (isClosed) return;
-      final updated = [
-        item,
-        ...state.stagingItems.where((item) => item['id'] != replaceId)
-      ];
-      emit(state.copyWith(
-        stagingItems: updated,
-        lastAlert: ScanAlert(
-          type: AlertType.success,
-          message: '✓ Added $norm (${state.brand} ${state.wattageOrCap})',
-        ),
-      ));
-      unawaited(_soundService.playSuccessBeep());
-    } else {
-      // OUTWARD (Live stock verification against Supabase)
-      final check = await _supabaseService.checkSerialStatus(norm);
-
-      if (check['status'] == 'DISPATCHED') {
-        await _soundService.playErrorWarning();
-        if (isClosed) return;
-        final party = check['item']?.outwardParty ?? 'Customer';
-        final date = check['item']?.outwardDate ?? 'earlier';
-        emit(state.copyWith(
-          lastAlert: ScanAlert(
-            type: AlertType.error,
-            message:
-                '⚠️ ALREADY SOLD! Serial $norm dispatched to $party on $date.',
-          ),
-        ));
-        return;
-      }
-
-      if (check['status'] == 'NOT_FOUND') {
-        await _soundService.playErrorWarning();
-        if (isClosed) return;
-        emit(state.copyWith(
-          lastAlert: ScanAlert(
-            type: AlertType.error,
-            message:
-                '⚠️ Product not in database! Serial $norm not found in inventory.',
-          ),
-        ));
-        return;
-      }
-
-      final itemObj = check['item'];
-      if (check['status'] == 'LOOKUP_ERROR') {
-        if (isClosed) return;
-        emit(state.copyWith(
-          stagingItems: [
-            {
-              'id': norm,
-              'rawSerial': raw,
-              'serialNormalized': norm,
-              'status': 'PROVISIONAL',
-              'scannedAt': DateTime.now().toIso8601String(),
-            },
-            ...state.stagingItems.where((item) => item['id'] != replaceId)
-          ],
-          lastAlert: ScanAlert(
-              type: AlertType.warning,
-              message:
-                  '⚠️ Offline: Staged $norm as PROVISIONAL. Verify online before dispatch.'),
-        ));
-        await _draftWrite;
-        return;
-      }
-      if (check['status'] != 'AVAILABLE' || itemObj == null) {
-        _alert(
-            AlertType.error,
-            check['error'] != null
-                ? 'Could not verify stock. Scan $norm again.'
-                : check['status'] == 'AMBIGUOUS'
-                    ? 'Serial $norm matches multiple brands. Resolve the stock record before dispatch.'
-                    : 'Serial $norm is unavailable for dispatch.');
-        await _soundService.playErrorWarning();
-        return;
-      }
-
-      final item = {
-        'id': norm,
-        'rawSerial': raw,
-        'serialNormalized': norm,
-        'itemType': itemObj.itemType,
-        'brand': itemObj.brand,
-        'wattageOrCapacity': itemObj.wattageOrCapacity,
-        'wattageWp': itemObj.wattageWp,
-        'dcrType': itemObj.dcrType,
-        'scannedAt': DateTime.now().toIso8601String(),
-        'status': 'AVAILABLE',
-      };
-
-      if (isClosed) return;
-      final updated = [
-        item,
-        ...state.stagingItems.where((item) => item['id'] != replaceId)
-      ];
-      emit(state.copyWith(
-        stagingItems: updated,
-        lastAlert: ScanAlert(
-          type: AlertType.success,
-          message: 'Staged $norm for dispatch (${itemObj.brand}).',
-        ),
-      ));
-      unawaited(_soundService.playSuccessBeep());
+      AppLogger.record(LogEvent.scanVerification, LogCategory.scanner, outcome,
+          level: level, error: error, timed: true);
     }
   }
 
   void removeItem(String id) {
     if (!_canEditTray) return;
+    _verificationQueue.removeWhere((t) => t.norm == id);
+    _inFlightVerifications.remove(id);
     _lastScannedTime.remove(id);
     _soundService.playItemRemoved();
     final updated = state.stagingItems.where((i) => i['id'] != id).toList();
@@ -627,6 +699,9 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
 
   void clearStaging() {
     if (!_canEditTray) return;
+    _batchGeneration++;
+    _verificationQueue.clear();
+    _inFlightVerifications.clear();
     _lastScannedTime.clear();
     _soundService.playItemRemoved();
     emit(state.copyWith(stagingItems: [], clearAlert: true));
@@ -684,14 +759,15 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
 
     try {
       if (!await _draftWrite) await _supabaseService.saveDraft(state.toDraft());
-      await _supabaseService.commitInwardBatch(
+      await AppLogger.measure(LogEvent.inwardSave, LogCategory.database,
+          () => _supabaseService.commitInwardBatch(
         items: state.stagingItems,
         supplierName: supplier,
         challanNo: challan,
         vehicleNo: vehicle,
         batchCode: batchCode,
         remarks: finalRemarks.isNotEmpty ? finalRemarks : null,
-      );
+      ));
 
       final savedItems = List<Map<String, dynamic>>.from(state.stagingItems);
       _lastScannedTime.clear();
@@ -726,27 +802,29 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
             );
             await ExcelExportService.shareExcelFile(
                 file, 'Sunvine Inward Manifest - $batchCode');
-          } catch (excelErr, stack) {
-            AppLogger.logError(
-                'Excel generation failed for inward: $excelErr', stack);
+          } catch (excelErr) {
+            AppLogger.record(LogEvent.inwardExport, LogCategory.ui, LogOutcome.failed, level: LogLevel.error, error: excelErr);
           }
         }());
       }
 
       return true;
-    } catch (e, stackTrace) {
-      AppLogger.logError('Save Inward Batch Failed: $e', stackTrace);
+    } catch (e) {
+      AppLogger.record(LogEvent.inwardSave, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
       await _soundService.playSaveError();
       if (isClosed) return false;
+      final msg = e is ArgumentError
+          ? e.message.toString()
+          : (e is PostgrestException &&
+                  e.code == '23505' &&
+                  e.message.contains('inventory_stock_serial_normalized_key'))
+              ? 'A serial in this tray already exists in database. Remove it and retry.'
+              : 'Could not save the inward batch. Check connection and retry.';
       emit(state.copyWith(
         isSaving: false,
         lastAlert: ScanAlert(
           type: AlertType.error,
-          message: e is PostgrestException &&
-                  e.code == '23505' &&
-                  e.message.contains('inventory_stock_serial_normalized_key')
-              ? 'A serial in this tray already exists in inventory. Remove it and retry.'
-              : 'Could not save the inward batch. Check the connection and retry.',
+          message: msg,
         ),
       ));
       return false;
@@ -858,7 +936,8 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
 
     try {
       if (!await _draftWrite) await _supabaseService.saveDraft(batch.toDraft());
-      final session = await _supabaseService.commitOutwardDispatch(
+      final session = await AppLogger.measure(LogEvent.dispatchSave, LogCategory.database,
+          () => _supabaseService.commitOutwardDispatch(
         partyName: batch.customerName.trim().isEmpty
             ? 'General Customer'
             : batch.customerName.trim(),
@@ -868,7 +947,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
             batch.vehicleNo.trim().isEmpty ? null : batch.vehicleNo.trim(),
         sessionId: sessionId,
         items: batch.stagingItems,
-      );
+      ));
       committed = true;
       _lastScannedTime.clear();
       unawaited(_soundService.playBatchSaved());
@@ -916,14 +995,13 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
               isMerged: mergeWithPrevious,
             );
             await ExcelExportService.shareExcelFile(file, 'Sunvine Dispatch');
-          } catch (excelErr, stack) {
-            AppLogger.logError(
-                'Excel generation failed for dispatch: $excelErr', stack);
+          } catch (excelErr) {
+            AppLogger.record(LogEvent.dispatchExport, LogCategory.ui, LogOutcome.failed, level: LogLevel.error, error: excelErr);
           }
         }());
       }
-    } catch (e, stackTrace) {
-      AppLogger.logError('Confirm Outward Dispatch Failed: $e', stackTrace);
+    } catch (e) {
+      AppLogger.record(LogEvent.dispatchSave, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
       await _soundService.playSaveError();
       _alert(
         AlertType.error,
@@ -944,7 +1022,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
 
   void _alert(AlertType type, String message) {
     if (type == AlertType.error) {
-      AppLogger.logAlert(message, isError: true);
+      AppLogger.record(LogEvent.scanAlert, LogCategory.scanner, LogOutcome.failed, level: LogLevel.error);
     }
     if (!isClosed) {
       emit(state.copyWith(lastAlert: ScanAlert(type: type, message: message)));

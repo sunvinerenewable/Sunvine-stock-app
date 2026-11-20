@@ -1,123 +1,70 @@
-# Sunvine Renewable Energy — Architecture Specification
-**Document Version:** 1.0 | **Date:** 2026-11-13 | **System:** Scanner Bridge
+# Sunvine Scanner Bridge implementation plan
 
----
+Base: `main` at `ad5be894294a626fbdeffda8c6b1dea66fbae1d2`
+Status: Proposal for review. Findings come from source inspection. Performance measurements, deployed schema, emulator behavior and physical scanner behavior are pending.
 
-## 1. System Overview
+## Goal and scope
 
-**Migration status at `58d8f11`.** This specification describes the target architecture. The current browser has both an Express client and a Supabase client that can commit inward batches and outward dispatches directly. Dexie stores local records. The API supports pg and PGlite, and its database initialization code includes migration and seed execution. Check the configured database before starting it. The Drive worker below is planned; this checkout contains a reconciliation proof of concept and no apps/worker workspace.
+Make scanning continuous and responsive on Android. Keep the operator focused on the camera, latest result and batch count. Make setup, review and export explicit steps with clear feedback. Keep the existing Flutter, BLoC, mobile_scanner, Supabase and XLSX stack. Preserve compatibility with the installed no-login app and its drafts. Use disposable inventory for all write tests.
 
-Before moving writes between backends, identify the active writer for each operation and reconcile pending events by client event ID. Validate a retry and rollback against disposable inventory before switching traffic. See [the implementation baseline](tech-stack.md) for source locations.
+## Problems and how to address them
 
-Sunvine Renewable Energy Scanner Bridge links mobile barcode scanners directly to an authoritative central PostgreSQL inventory database, keeping a canonical `SUNVINE_MASTER_STOCK.xlsx` workbook on Google Drive continuously synchronized.
+| Priority | Behavior seen in code | Fix direction | Completion check |
+| --- | --- | --- | --- |
+| P1 | `camera_scan_page.dart` drops detector callbacks while `_busy` is set. The awaited cubit path includes Supabase lookup and may also wait for local draft persistence and audio. The controller already throttles detections at 250 ms. | Decouple local capture from network verification. Keep explicit overload feedback. Measure detector cadence separately before tuning it. | A slow lookup leaves the next distinct serial eligible for capture. |
+| P1 | Camera resume depends on `_active`, which is set false on app pause. The same flag is used for intentional pause and idle timeout. Camera work is serialized across page instances. | Track route visibility, app lifecycle, permission and operator intent separately. Coalesce obsolete start/stop requests and retain serialized teardown. | Background/resume, back/reopen and permissions recover predictably with one active camera. |
+| P1 | The dispatch service tries `commit_outward_dispatch_atomic` and can fall through to a different write path on errors. The legacy writer uses separate table requests. A timeout can leave the commit outcome unknown. | Map errors to typed outcomes and reconcile ambiguous acknowledgements. Select a supported write path explicitly before submission. | A lost response or retry produces one confirmed dispatch and one stock transition. |
+| P2 | The cubit scans the tray for duplicates. Capture, alert, counters and tray updates are candidates for excess work as batches grow. | Index duplicates with the active identity rules. Profile widget rebuilds and subscribe each region to the state it displays. | Camera frame timing and input responsiveness stay stable during a large batch. |
+| P2 | Dispatch save awaits export-generation and share work. The inner export catch logs failures and the success alert can still imply the flow finished. | Treat saved dispatch and workbook export as independent states. Export from committed data and allow retry by dispatch ID. | A share cancellation or workbook failure keeps the confirmed dispatch visible and allows another export without writing stock. |
+| Open | Earlier Gradle output includes Kotlin plugin migration warnings. The supplied excerpt does not include the fatal task or exception. | Capture a complete failing log and identify the first fatal error and its task before changing configuration. | The exact failing command can be reproduced and then passes after a targeted fix. |
 
-```text
-[Bluetooth HID Gun (Paired with Android OS)]
-                 │
-                 ▼ (Keystroke buffer + Enter)
-[Android Chrome PWA (React + Vite + Tailwind)]
-        ├── Audio/Haptic Feedback (Web Audio API synthetic beeps)
-        ├── Auto-focus & Soft-keyboard suppression (inputmode="none")
-        └── IndexedDB Durable Outbox (Dexie)
-                 │
-                 ▼ (HTTPS /api/v1/scan-events/batch)
-[Node.js / TypeScript API (Express / Fastify)]
-        ├── Authentication & RBAC (Admin, Operator, Viewer, Inspector)
-        ├── Org & Brand Serial Uniqueness Enforcement
-        └── Atomic Stock Ledger Transactions (SELECT FOR UPDATE)
-                 │
-                 ▼
-[PostgreSQL Database (Transactional Source of Truth)]
-        ├── Serial Inventory & Stock Movement Ledger
-        ├── Transactional Outbox for Excel Sync Jobs
-        └── Audit Logs & Reconciliation History
-                 │
-                 ▼ (Durable Sync Worker with Exclusive File Lock)
-[Google Drive API v3]
-        ├── Canonical Workbook: SUNVINE_MASTER_STOCK.xlsx (by fileId)
-        ├── Drive ETag & headRevisionId Conflict Detection
-        └── Automatic Timestamped Version Backups
-                 ▲
-                 │ (Controlled Office Edits via "Excel Actions" Sheet)
-[Office Staff: Windows MS Excel / Google Sheets]
-```
+## Phase 1 — Establish a baseline
 
----
+1. Record Flutter and Java versions, Gradle wrapper version, Android device/build mode, app build flags and staging schema version. Capture the first Gradle error and relevant cause chain if launch fails. Test a clean rerun using the existing command from `mobile/`. Keep dependency and build changes out of UI work unless the reproduced failure requires them.
+2. Use the emulator for routing, layout and keyboard flows. Use a physical Android phone in profile mode for camera and frame performance. Use the actual Bluetooth HID gun for input timing. Avoid logging serials or customer details.
+3. Add scoped timing during implementation for tap to first preview, detector callback to local capture, capture to durable draft, capture to verification, confirm to server acknowledgement and export generation. Compare p50/p95 before and after on the same phone and label set. Test normal, throttled and disconnected networks, plus 10-, 100- and 500-item batches. Track missed and duplicate scans separately from frame drops.
 
-## 2. Component Design
+## Phase 2 — Design the operator flow
 
-### Proposed API migration and rollout
-
-| Target path | Responsibility |
+| Screen | Layout and behavior |
 | --- | --- |
-| `apps/api/src/bootstrap/` | Validate configuration, initialize approved services, configure Helmet, logging and telemetry, and handle graceful shutdown. |
-| `apps/api/src/modules/<feature>/` | Group routes, controllers, services, repositories and a dedicated `<feature>.types.ts` by feature. Candidate boundaries include authentication, inventory and scan events. |
-| `apps/api/src/shared/` | API-wide error handling, request context and common schemas. Cross-workspace contracts belong in `packages/shared`. |
+| Scanner setup | One Inward and one Outward entry with distinct labels and destinations or visible mode context. Show relevant required fields. Select common values before entering the camera. Move secondary fields into review. Keep manual/HID access available. |
+| Camera | Full-screen preview inside safe areas. Put back, mode and torch in predictable positions. Use a fixed guide and a fixed result region that shows the latest serial and status without shifting the preview. Place count and Review in a thumb-reachable row. Use brief visual/haptic feedback with accessible text. |
+| Review | Show totals, pending/rejected entries and necessary supplier or customer details. Use one scrollable screen for long batches with a stable confirm action. Use a short sheet for a simple choice and inline messages for routine errors. Keep ambiguous-brand selection and destructive confirmation focused on one decision. |
+| Saved result | Show the confirmed batch/dispatch ID and count, with an explicit Export Excel action or existing opt-in flow. Show export progress and retry independently. Preserve useful back navigation and the user's current session. |
 
-Start with one existing feature on the current database. Preserve its endpoint, authorization, request and response contracts. Before cutover, trace the active writer and test acknowledgement, replay of the same client event ID and queued scans from an installed client using disposable data. Keep the previous endpoint implementation available for rollback. Reconcile event IDs and stock state before resuming traffic on the prior writer.
+- Reuse the current Flutter theme, navigation components and review widgets. Keep the navigation bar standard-height with the active indicator and safe-area spacing contained within its bounds. Hide app navigation in the dedicated camera route.
+- Preserve readable type and at least 48 dp tap targets. On narrow screens, wrap text, allow vertical scrolling, and move low-frequency actions behind a clearly labeled menu. Test at 320 dp width, enlarged system text, keyboard open and bottom gesture insets. Keep the primary button visible or reachable by scrolling.
+- Avoid stacked sheets, full-screen loading for a single scan, persistent duplicate banners and heavy camera overlays. Make statuses legible without color. Keep a long serial accessible in review if the camera overlay truncates it.
 
-MongoDB adoption requires a separate storage decision covering tenant-scoped uniqueness, atomic dispatch, migration, reconciliation and rollback. Define the purpose and failure behavior of Redis before adding it. For PM2 clustering, separate migrations and seeds from worker startup and verify stateless request handling across workers. Place Nginx in front of the API for TLS, trusted proxy headers and Gzip. Verify health checks and graceful reload before rollout.
+## Phase 3 — Refactor capture and verification
 
-### 2.1 Frontend PWA (`apps/web`)
-- **Framework:** React 19 + TypeScript + Vite + Tailwind CSS.
-- **Hardware Integration:** Standard HID keyboard events. The barcode scanner types alphanumeric characters followed by a carriage return / `Enter`.
-- **Mobile UX Safeguards:**
-  - `inputmode="none"` active during scanning prevents the Android virtual soft keyboard from popping up and obscuring the screen.
-  - Manual toggle button allows switching to `inputmode="text"` when typing serials or references manually.
-  - Periodic focus watchdog and blur re-focusing guarantees the scan input stays active.
-  - Audio and haptic cues generated locally via Web Audio API (sine tone at 1800Hz for accept, sawtooth at 320Hz for duplicate/error) without external sound file network latency.
-- **Offline Persistence:**
-  - Scans are written to IndexedDB first (`LOCAL_SAVED`).
-  - Background sync manager flushes queued scan events in idempotent batches to the API upon network availability.
-  - Offline inward is queued pending server confirmation (`PENDING`).
-  - Offline outward is explicitly marked **PROVISIONAL**; never marked dispatched until verified by the central server.
+1. In `camera_scan_page.dart`, make the camera state depend on route visibility, foreground state, permission and intended run/pause state. Keep idle pause separate from backgrounding. Stop or gate capture when review/manual entry covers the camera. Recheck the desired state after an awaited controller operation and ignore stale completions when the route changes.
+2. In `continuous_scanner_cubit.dart`, route camera, manual and HID inputs through the existing shared processing entry. Capture the current mode and batch context at intake. Snapshots and stable local IDs prevent a delayed response from updating a different batch or reviving a removed/replaced item.
+3. At intake validate syntax and deduplicate locally. Keep raw serial case and leading zeros. Preserve the deployed lookup representation until old keys are reconciled. Store a draft entry and represent persistence failure separately. Only report “saved on device” after the write succeeds. Keep the persistence path ordered and visible if it falls behind.
+4. Verify pending scans off the camera callback with a bounded queue and controlled concurrency. Treat repeated detector frames separately from operator-visible duplicates. A full queue must pause intake visibly or ask for a rescan. A network failure must remain distinguishable from confirmed “not found.” Drop obsolete results after edits, removal or mode changes. Evaluate batch lookup only after measuring demand and confirming a compatible scoped query.
+5. Use separate status transitions for captured, locally saved, verifying, ready, provisional, rejected and server-confirmed. Route outward scans with no reliable stock result to provisional review when the supported workflow permits it. Resolve brand ambiguity before committing. Keep pending verification from enabling a premature success action.
+6. Isolate camera texture, result strip, counters and tray into narrow subscriptions. Keep tray rows lazily built with stable keys. Profile before lowering the 250 ms detector interval or changing resolution/barcode formats. Trial tuning on real labels under glare, blur and low light.
 
-### 2.2 Central API (`apps/api`)
-- **Runtime:** Node.js v24 + TypeScript + Express.
-- **Security & Authorization:**
-  - Strict organization scoping on every query.
-  - Role-Based Access Control (`ADMIN`, `OPERATOR`, `VIEWER`, `INSPECTOR`).
-  - Formula injection defense: untrusted text starting with `=`, `+`, `-`, `@` is escaped with a leading single quote before spreadsheet serialization.
-  - OAuth credentials and sensitive tokens encrypted at rest via AES-256-GCM.
-- **Concurrency & Concurrency Control:**
-  - Serial row-level locks (`SELECT ... FOR UPDATE`) prevent double-dispatch across simultaneous scanner requests.
-  - Idempotency keys prevent duplicate transaction posting on network retry.
+## Phase 4 — Preserve writes, drafts and compatibility
 
-### 2.3 Excel Synchronization Worker (`apps/worker`)
-- **Engine:** ExcelJS.
-- **Canonical File:** Single workbook `SUNVINE_MASTER_STOCK.xlsx` tracked by persistent Google Drive `fileId`.
-- **Sheet Architecture:**
-  1. `Master Stock`: Read-only overview of current serial inventory. Conditional formatting highlights `DISPATCHED` in soft red (`#FFC7CE` / `#9C0006`), `AVAILABLE` in green, and `QUARANTINED` in amber.
-  2. `Excel Actions`: The only operational input sheet for office staff. Actions supported: `INWARD`, `OUTWARD`, `RETURN`.
-  3. `Inward Log`: Append-only historical log of all inwards.
-  4. `Outward Log`: Append-only historical log of dispatches.
-  5. `Returns Log`: Append-only quarantine and inspection log.
-  6. `Sync & Error Log`: Trace of rejected actions and sync warnings.
-- **Drive Conflict Mitigation:**
-  - Coalesces rapid scans; avoids regenerating XLSX on every single barcode.
-  - Downloads latest revision, reconciles pending actions, updates sheets, verifies `headRevisionId`, and uploads atomically.
-  - Preserves backup copy before every rewrite.
+- Trace the whole operation before changing it: camera/manual/HID → cubit → local draft file → `SupabaseService` → Supabase write → acknowledgement → draft cleanup → optional export. Flutter currently talks to Supabase. Express is a separate legacy path, and installed Capacitor clients may still hold Dexie events.
+- Inspect both no-login and `SCANNER_REQUIRE_SIGN_IN=true` configurations and verify hosted capabilities in staging. The checkout contains migrations 002, 003 and 004. Migration 004 declares the atomic outward RPC. Repository files alone do not establish which migrations are deployed or which policies are effective. Existing architecture docs include earlier baselines.
+- For a writer change, agree on the supported client/schema pairs first. A missing function can be handled during explicit compatibility selection. Timeouts, permission errors and unexpected responses must never trigger an implicit second writer. For ambiguous timeouts, query the outcome by stable event ID and retry the same immutable payload only on an idempotent path. Preserve existing draft formats and stable IDs across app restart and rollback. Verify behavior for installs without equivalent durable request IDs before rollout.
+- The authoritative commit must enforce authorization, organization and brand identity, source warehouse and available stock. Lock and validate inventory in the same transaction as dispatch recording. Two devices trying to dispatch the same item must yield one success. Keep returns quarantined until authorized inspection. Verify the privileged function's authorization and grants before any expanded rollout.
+- Keep all numbered migrations intact. A needed schema change gets a new numbered migration and a staged compatibility rehearsal. A write-path or sync change also gets a decision and rollback procedure in `docs/architecture.md` during implementation. If rollback is necessary, hold new writes, preserve pending data, reconcile acknowledgements and resume only after ledger and stock agree. Leave “polytiling” open for the owner.
 
----
+## Phase 5 — Excel workflow
 
-## 3. Core Business Rules
+Keep the built-in app export flow in `excel_export_service.dart`, using the existing Dart `excel` package and Android file sharing to produce a workbook that opens in Microsoft Excel. Export from confirmed dispatch IDs, preserving any supported merge scope and reconciling the number of exported rows with committed data. Keep serials as literal text with leading zeros, preserve case, and verify formula-like input opens as text. Measure workbook generation at large batch sizes before moving encoding off the UI isolate.
 
-1. **Serial Uniqueness:** Unique per `(organization_id, brand_id, normalized_serial)`. Model and wattage belong to the brand. Same serial across different brands is permitted with a warning, but strictly prohibited within the same brand.
-2. **Serial Normalization:** Preserves exact case and leading zeros. Strips non-printable ASCII control characters, newlines, and trailing/leading spaces.
-3. **Outward Validation:** Serials must exist in `AVAILABLE` status within the specified source warehouse.
-4. **Returns & Quarantine:** Returned panels must reference a previously dispatched serial and immediately enter `QUARANTINED` status until an authorized inspector disposition is performed.
+The README lists a synchronized Google Drive workbook as a target. This plan uses direct Excel export as requested. Replacing the documented shared-workbook target or adding Microsoft 365 synchronization requires a separate owner decision. The scanner plan adds no Drive integration.
 
-## Flutter production release gates
+## Acceptance and review order
 
-As reviewed on November 18, 2026, the Flutter inventory path captures camera, manual and Bluetooth HID input into the same in-memory tray. Inward and outward operations write directly to Supabase. The tray is cleared after a successful database response. There is no durable Flutter outbox or stable event ID for replay after an ambiguous acknowledgement.
-
-- **Dispatch transaction.** The current Flutter writer inserts the session, inserts its lines, then upserts stock through separate requests. The stock payload omits the non-null `serial_raw` required by migration 002. Earlier writes can persist after a stock update fails. Availability observed during capture can also change before save.
-- **Authorization and serial identity.** Migration 002 defines unrestricted policies and a globally unique normalized serial. The Flutter client uses anonymous Supabase access and folds case and separators for lookup. Verify the deployed policies and reconcile legacy serial keys before changing this behavior.
-- **Express compatibility.** The Express bootstrap runs both numbered SQL files even though they expect different `parties` schemas. It also runs demo seeds and can switch to embedded storage after a configured remote connection fails. Some older Android clients store pending event IDs in Dexie and submit them to Express. Inventory and pending scans from installed versions require reconciliation.
-
-### Proposed cutover
-
-1. On a disposable database, verify the installed client versions and deployed Supabase schema. Snapshot inventory, dispatch sessions and lines. Reconcile partial dispatches and legacy event IDs before writing.
-2. Define the authoritative writer and introduce authenticated organization, role and warehouse scoping. Use a new numbered migration to add an atomic, idempotent dispatch operation that locks each serial, checks availability in the selected warehouse, records the session and lines, and acknowledges a stable client event ID. Preserve serial case and leading zeros and scope uniqueness to organization and brand.
-3. Validate durable queue replay, lost acknowledgements, two-device contention, quarantine, serial collisions, export retry and access denial. Separate Express and Supabase migration targets and exercise installed-client compatibility before enabling writes on the new path.
-4. Roll out to a controlled device group. If rollback is needed, stop new writes and retain all queued events. Reconcile server acknowledgements by client event ID and compare inventory with the dispatch ledger before allowing writes through the restored client and endpoint pair.
+1. Approve the screen flow and small-screen layout first. Then fix and measure camera lifecycle and scan throughput before touching stock writes.
+2. Run `flutter analyze` and existing Flutter tests. Add targeted regression tests for duplicate intake, stale async results, draft recovery and ambiguous acknowledgement where existing coverage is missing.
+3. On the emulator verify route changes, manual entry, keyboard insets, large text, pending and failure states. On a physical Android phone verify camera permission grant/denial, torch, pause/resume, rapid reopen, different label conditions and a sustained scan batch. Test rapid HID input and empty Enter with the real scanner.
+4. Use disposable staging data for duplicate/cross-brand serials, case and zero preservation, unavailable or wrong-warehouse items, offline outward, concurrent dispatch, network loss after commit, process termination, replay and Excel re-export. Verify an in-place upgrade retains a pending batch. Check older Express/Capacitor clients if rollout affects them.
+5. Proposed performance goals to validate against the baseline: p95 detector callback to visible local feedback under 100 ms, p95 warm preview under 700 ms on the agreed phone, and no silent loss in a controlled 100-label run at the operator's working pace. Report verification latency separately and validate that “saved” reflects persistence or an authoritative acknowledgement as labeled.
+6. Report branch, base SHA, actual before/after times, checks, failures, unverified device/migration paths and rollout blockers before release.

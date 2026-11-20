@@ -2,6 +2,8 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:vibration/vibration.dart';
 
+import 'app_logger.dart';
+
 class SoundFeedbackService {
   static final SoundFeedbackService _instance = SoundFeedbackService._internal();
   factory SoundFeedbackService() => _instance;
@@ -11,34 +13,50 @@ class SoundFeedbackService {
 
   Future<void> playSuccessBeep() async {
     try {
-      HapticFeedback.mediumImpact();
+      AppLogger.record(LogEvent.feedbackVibration, LogCategory.ui, LogOutcome.started);
       final hasVibrator = await Vibration.hasVibrator();
       if (hasVibrator == true) {
-        Vibration.vibrate(duration: 60);
+        await Vibration.vibrate(duration: 60);
+      } else {
+        await HapticFeedback.mediumImpact();
       }
+      AppLogger.record(LogEvent.feedbackVibration, LogCategory.ui, LogOutcome.success);
       try {
+        AppLogger.record(LogEvent.feedbackSound, LogCategory.ui, LogOutcome.started);
         await _audioPlayer.stop();
         await _audioPlayer.play(AssetSource('sounds/scan_success.wav'), volume: 1.0);
+        AppLogger.record(LogEvent.feedbackSound, LogCategory.ui, LogOutcome.success);
       } catch (_) {
+        AppLogger.record(LogEvent.feedbackSound, LogCategory.ui, LogOutcome.fallback, level: LogLevel.warning);
         SystemSound.play(SystemSoundType.click);
       }
-    } catch (_) {}
+    } catch (error) {
+      AppLogger.record(LogEvent.feedbackVibration, LogCategory.ui, LogOutcome.failed, level: LogLevel.warning, error: error);
+    }
   }
 
   Future<void> playErrorWarning() async {
     try {
-      HapticFeedback.heavyImpact();
+      AppLogger.record(LogEvent.feedbackVibration, LogCategory.ui, LogOutcome.started);
       final hasVibrator = await Vibration.hasVibrator();
       if (hasVibrator == true) {
-        Vibration.vibrate(pattern: [0, 150, 80, 150]);
+        await Vibration.vibrate(pattern: [0, 150, 80, 150]);
+      } else {
+        await HapticFeedback.heavyImpact();
       }
+      AppLogger.record(LogEvent.feedbackVibration, LogCategory.ui, LogOutcome.success);
       try {
+        AppLogger.record(LogEvent.feedbackSound, LogCategory.ui, LogOutcome.started);
         await _audioPlayer.stop();
         await _audioPlayer.play(AssetSource('sounds/scan_duplicate.wav'), volume: 1.0);
+        AppLogger.record(LogEvent.feedbackSound, LogCategory.ui, LogOutcome.success);
       } catch (_) {
+        AppLogger.record(LogEvent.feedbackSound, LogCategory.ui, LogOutcome.fallback, level: LogLevel.warning);
         SystemSound.play(SystemSoundType.alert);
       }
-    } catch (_) {}
+    } catch (error) {
+      AppLogger.record(LogEvent.feedbackVibration, LogCategory.ui, LogOutcome.failed, level: LogLevel.warning, error: error);
+    }
   }
 
   Future<void> playBatchSaved() async {

@@ -14,8 +14,8 @@ class PartyCubit extends Cubit<PartyState> {
     try {
       final list = await _supabaseService.getParties(type);
       if (!isClosed) emit(PartyLoaded(list));
-    } catch (e, stack) {
-      AppLogger.logError('Load parties ($type) error: $e', stack);
+    } catch (e) {
+      AppLogger.record(LogEvent.partyLoad, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
       if (!isClosed) emit(PartyError(e.toString()));
     }
   }
@@ -38,8 +38,8 @@ class PartyCubit extends Cubit<PartyState> {
         emit(PartyLoaded([added, ...current]));
       }
       return added;
-    } catch (e, stack) {
-      AppLogger.logError('Add party error: $e', stack);
+    } catch (e) {
+      AppLogger.record(LogEvent.partySave, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
       emit(PartyError(e.toString()));
       return null;
     }

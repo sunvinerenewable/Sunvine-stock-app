@@ -46,8 +46,8 @@ class DashboardCacheService {
         isOfflineCached: true,
         cachedAt: cachedAt,
       );
-    } catch (e, stack) {
-      AppLogger.logError('Failed to read dashboard cache: $e', stack);
+    } catch (e) {
+      AppLogger.record(LogEvent.dashboardCache, LogCategory.lifecycle, LogOutcome.failed, level: LogLevel.error, error: e);
       return null;
     }
   }
@@ -73,8 +73,8 @@ class DashboardCacheService {
       await temp.writeAsString(jsonEncode(data), flush: true);
       await temp.rename(file.path);
       return true;
-    } catch (e, stack) {
-      AppLogger.logError('Failed to save dashboard cache: $e', stack);
+    } catch (e) {
+      AppLogger.record(LogEvent.dashboardCache, LogCategory.lifecycle, LogOutcome.failed, level: LogLevel.error, error: e);
       return false;
     }
   }

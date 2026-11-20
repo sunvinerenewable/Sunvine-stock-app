@@ -128,6 +128,7 @@ class StagingTrayList extends StatelessWidget {
                 final item = items[idx];
                 final serial = item['serialNormalized'] as String;
                 final id = item['id'] as String? ?? serial;
+                final isVerifying = item['status'] == 'VERIFYING';
                 final provisional = item['status'] == 'PROVISIONAL';
                 final brand = item['brand'] as String? ?? 'Sunvine';
                 final watt = item['wattageOrCapacity'] as String? ?? '550W';
@@ -138,19 +139,30 @@ class StagingTrayList extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   leading: CircleAvatar(
                     radius: 12,
-                    backgroundColor: provisional
-                        ? Colors.amber.shade50
-                        : AppTheme.surfaceLight,
-                    child: Text(
-                      '${items.length - idx}',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: provisional
-                            ? Colors.amber.shade800
-                            : AppTheme.textMuted,
-                      ),
-                    ),
+                    backgroundColor: isVerifying
+                        ? Colors.blue.shade50
+                        : provisional
+                            ? Colors.amber.shade50
+                            : AppTheme.surfaceLight,
+                    child: isVerifying
+                        ? SizedBox(
+                            width: 10,
+                            height: 10,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.5,
+                              color: Colors.blue.shade700,
+                            ),
+                          )
+                        : Text(
+                            '${items.length - idx}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: provisional
+                                  ? Colors.amber.shade800
+                                  : AppTheme.textMuted,
+                            ),
+                          ),
                   ),
                   title: Text(
                     serial,
@@ -161,14 +173,18 @@ class StagingTrayList extends StatelessWidget {
                     ),
                   ),
                   subtitle: Text(
-                    provisional
-                        ? 'Provisional · verify online'
-                        : '$brand · $watt ($dcr)',
+                    isVerifying
+                        ? 'Verifying stock...'
+                        : provisional
+                            ? 'Provisional · verify online'
+                            : '$brand · $watt ($dcr)',
                     style: TextStyle(
                       fontSize: 10,
-                      color: provisional
-                          ? Colors.amber.shade700
-                          : AppTheme.textMuted,
+                      color: isVerifying
+                          ? Colors.blue.shade700
+                          : provisional
+                              ? Colors.amber.shade700
+                              : AppTheme.textMuted,
                     ),
                   ),
                   trailing: IconButton(

@@ -21,22 +21,43 @@ const _requireSignIn = bool.fromEnvironment('SCANNER_REQUIRE_SIGN_IN');
 
 void main() {
   final binding = WidgetsFlutterBinding.ensureInitialized();
+  final startup = AppLogger.operation();
   binding.deferFirstFrame();
   var firstFrameHeld = true;
+
+  if (AppLogger.verbose) {
+    final interval = Stopwatch()..start();
+    var frameCount = 0;
+    var maxFrameUs = 0;
+    binding.addTimingsCallback((timings) {
+      frameCount += timings.length;
+      for (final timing in timings) {
+        final frameUs = timing.totalSpan.inMicroseconds;
+        if (frameUs > maxFrameUs) maxFrameUs = frameUs;
+      }
+      if (interval.elapsedMilliseconds < 5000) return;
+      AppLogger.record(LogEvent.frames, LogCategory.performance,
+          LogOutcome.success, frames: frameCount, maxFrameMs: maxFrameUs ~/ 1000);
+      frameCount = maxFrameUs = 0;
+      interval.reset();
+    });
+  }
 
   void releaseFirstFrame() {
     if (!firstFrameHeld) return;
     firstFrameHeld = false;
     if (!binding.sendFramesToEngine) binding.allowFirstFrame();
+    AppLogger.record(LogEvent.appReady, LogCategory.lifecycle,
+        LogOutcome.success, operation: startup, timed: true);
   }
 
-  AppLogger.initialize();
-
   FlutterError.onError = (details) {
-    AppLogger.logError(details.exceptionAsString(), details.stack);
+    AppLogger.record(LogEvent.frameworkError, LogCategory.ui, LogOutcome.failed,
+        level: LogLevel.error, error: details.exception);
   };
-  PlatformDispatcher.instance.onError = (error, stack) {
-    AppLogger.logError(error, stack);
+  PlatformDispatcher.instance.onError = (error, _) {
+    AppLogger.record(LogEvent.uncaughtError, LogCategory.lifecycle, LogOutcome.failed,
+        level: LogLevel.error, error: error);
     return true;
   };
 
@@ -119,16 +140,21 @@ Future<Widget> _initializeApp() async {
   final anonKey = SupabaseConfig.anonKey;
 
   if (url.isNotEmpty && anonKey.isNotEmpty) {
+    final operation = AppLogger.operation();
     try {
       await Supabase.initialize(
         url: url,
         publishableKey: anonKey,
       );
-    } catch (e, stack) {
-      AppLogger.logError('Supabase initialization error: $e', stack);
+      AppLogger.record(LogEvent.supabaseInit, LogCategory.network,
+          LogOutcome.success, operation: operation, timed: true);
+    } catch (e) {
+      AppLogger.record(LogEvent.supabaseInit, LogCategory.network, LogOutcome.failed,
+          level: LogLevel.error, error: e, operation: operation, timed: true);
     }
   } else {
-    AppLogger.logAlert('Supabase credentials not found in environment (url or key is empty). Running in offline mode.', isError: true);
+    AppLogger.record(LogEvent.supabaseInit, LogCategory.network, LogOutcome.unavailable,
+        level: LogLevel.warning);
   }
 
   final client =
@@ -138,11 +164,16 @@ Future<Widget> _initializeApp() async {
   } else {
     final service = SupabaseService.withoutSignIn();
     ContinuousScannerState? draft;
+    final operation = AppLogger.operation();
     try {
       final saved = await service.loadDraft();
       if (saved != null) draft = ContinuousScannerState.fromDraft(saved);
-    } catch (error, stack) {
-      AppLogger.logError('Could not restore the local scan draft: $error', stack);
+      AppLogger.record(LogEvent.draftRestore, LogCategory.lifecycle,
+          saved == null ? LogOutcome.notFound : LogOutcome.success,
+          operation: operation, timed: true);
+    } catch (error) {
+      AppLogger.record(LogEvent.draftRestore, LogCategory.lifecycle, LogOutcome.failed,
+          level: LogLevel.error, error: error, operation: operation, timed: true);
     }
     return RepositoryProvider.value(
       value: service,

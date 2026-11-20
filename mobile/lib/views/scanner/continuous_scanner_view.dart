@@ -665,7 +665,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 labelText: 'Brand Name',
-                hintText: 'e.g. Panasonic',
+                hintText: 'e.g. Waaree energies',
                 isDense: true,
                 border: OutlineInputBorder(),
               ),

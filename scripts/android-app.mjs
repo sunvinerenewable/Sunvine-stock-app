@@ -1,11 +1,54 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { emitKeypressEvents } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { streamLogs, terminalLogView } from './android-log-view.mjs';
 
 const mobile = fileURLToPath(new URL('../mobile/', import.meta.url));
 const [action, ...args] = process.argv.slice(2);
 const windows = process.platform === 'win32';
+let logMode;
+let logBuild = 'release';
+if (action === 'dev' || action === 'logs') {
+  for (let index = args.length - 1; index >= 0; index--) {
+    const option = args[index];
+    if (/^--log=(pretty|compact|json|raw)$/.test(option)) {
+      logMode = option.slice(6);
+      args.splice(index, 1);
+    } else if (action === 'logs' && option === '--debug') {
+      logBuild = 'debug';
+      args.splice(index, 1);
+    }
+  }
+}
+
+async function runLogStream(program, args, passThrough = false) {
+  const batch = windows && program.endsWith('.bat');
+  const command = batch
+    ? [`/d /v:off /s /c "${[program, ...args].map(quoteForCmd).join(' ')}"`]
+    : args;
+  const child = spawn(batch ? process.env.ComSpec || 'cmd.exe' : program, command, {
+    cwd: mobile,
+    windowsVerbatimArguments: batch,
+    stdio: [passThrough ? 'inherit' : 'ignore', 'pipe', 'inherit'],
+  });
+  const stop = () => child.kill();
+  process.once('SIGINT', stop);
+  try {
+    const [exit] = await Promise.all([
+      once(child, 'close'),
+      streamLogs(child.stdout, process.stdout, terminalLogView(logMode), {
+        passThrough: passThrough && logMode !== 'json',
+      }),
+    ]);
+    process.exitCode = exit[0] ?? (exit[1] === 'SIGINT' ? 130 : 1);
+  } finally {
+    process.off('SIGINT', stop);
+    if (child.exitCode === null && child.signalCode === null) stop();
+  }
+}
 
 function run(program, args) {
   const batch = windows && program.endsWith('.bat');
@@ -38,9 +81,9 @@ function requireFile(path, hint) {
   if (!existsSync(path)) throw new Error(`Missing ${path}. ${hint}`);
 }
 
-function flutterArguments() {
+async function flutterArguments() {
   if (action === 'prod' && args.length === 0) return ['build', 'apk', '--release'];
-  if (action === 'dev') return ['run', '-d', selectedDevice()];
+  if (action === 'dev') return ['run', '-d', await devDevice()];
   throw new Error('Use npm run app:prod without arguments.');
 }
 
@@ -57,24 +100,79 @@ function adbExecutable() {
   return sdkAdb && existsSync(sdkAdb) ? sdkAdb : 'adb';
 }
 
-function selectedDevice() {
+function requestedDevice() {
   if (args.length === 2 && args[0] === '-d' && /^[\w.:-]+$/.test(args[1])) {
     return args[1];
   }
   if (args.length !== 0) {
     throw new Error(`Use npm run app:${action} -- -d <device-id>.`);
   }
+}
 
+function connectedDevices() {
   const result = spawnSync(adbExecutable(), ['devices'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
   if (result.error || result.status !== 0) {
     throw new Error('Could not run adb. Add Android platform-tools to PATH or pass -d <device-id>.');
   }
-  const devices = [...result.stdout.matchAll(/^([\w.:-]+)\s+device\s*$/gm)];
+  return [...result.stdout.matchAll(/^([\w.:-]+)[ \t]+device[ \t\r]*$/gm)]
+    .map((match) => match[1]);
+}
+
+function selectedDevice() {
+  const requested = requestedDevice();
+  if (requested) return requested;
+  const devices = connectedDevices();
   if (devices.length !== 1) {
     throw new Error(`Connect and authorize one Android device, or run npm run app:${action} -- -d <device-id>.`);
   }
-  console.log(`Using Android device ${devices[0][1]}.`);
-  return devices[0][1];
+  console.error(`Using Android device ${devices[0]}.`);
+  return devices[0];
+}
+
+async function devDevice() {
+  const requested = requestedDevice();
+  if (requested) return requested;
+  const preferred = 'RZGYA0LA25E';
+  const { stdin, stdout } = process;
+  if (!stdin.isTTY || !stdout.isTTY) return preferred;
+
+  const devices = connectedDevices();
+  if (devices.length === 0) {
+    throw new Error('No authorized Android devices found. Connect a phone or start an emulator.');
+  }
+  if (devices.length === 1) return devices[0];
+
+  let index = Math.max(0, devices.indexOf(preferred));
+  function render() {
+    for (const [position, id] of devices.entries()) {
+      stdout.write(`${position === index ? '>' : ' '} ${id}${id === preferred ? ' (Samsung S24)' : ''}\n`);
+    }
+  }
+
+  console.log('Select an Android device with Up/Down and Enter. Esc cancels.');
+  render();
+  emitKeypressEvents(stdin);
+  const wasRaw = stdin.isRaw;
+  stdin.setRawMode(true);
+  stdin.resume();
+  return new Promise((resolve, reject) => {
+    function onKey(_text, key) {
+      if (key?.name === 'return' || key?.name === 'escape' || (key?.ctrl && key.name === 'c')) {
+        stdin.off('keypress', onKey);
+        stdin.setRawMode(wasRaw);
+        stdin.pause();
+        if (key.name === 'return') resolve(devices[index]);
+        else reject(new Error('Device selection cancelled.'));
+        return;
+      }
+      const step = key?.name === 'up' ? -1 : key?.name === 'down' ? 1 : 0;
+      if (step === 0) return;
+      index = (index + step + devices.length) % devices.length;
+      stdout.moveCursor(0, -devices.length);
+      render();
+    }
+    stdin.on('keypress', onKey);
+  });
 }
 
 function flutterExecutable() {
@@ -128,23 +226,29 @@ try {
   } else if (action === 'logs') {
     const adb = adbExecutable();
     const target = ['-s', selectedDevice()];
-    const result = spawnSync(adb, [...target, 'shell', 'pidof', '-s', 'com.sunvine.scanner'], {
+    const packageId = logBuild === 'debug' ? 'com.sunvine.scanner.dev' : 'com.sunvine.scanner';
+    const result = spawnSync(adb, [...target, 'shell', 'pidof', '-s', packageId], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     if (result.error) throw result.error;
     const pid = result.stdout?.trim();
     if (result.status !== 0 || !/^\d+$/.test(pid ?? '')) {
-      throw new Error('Open the production Sunvine Scanner app on your phone, then rerun npm run app:logs.');
+      throw new Error(`Open ${packageId} on your device before attaching logs.`);
     }
-    run(adb, [...target, 'logcat', `--pid=${pid}`]);
+    const logcat = [...target, 'logcat', `--pid=${pid}`];
+    if (logMode === 'raw') run(adb, logcat);
+    else await runLogStream(adb, [...logcat, '-v', 'raw']);
   } else if (action === 'dev' || action === 'prod') {
-    const command = flutterArguments();
+    const command = await flutterArguments();
     requireFile(join(mobile, '.env'), 'Set up mobile/.env from mobile/.env.example.');
-    run(flutterExecutable(), [
+    const flutter = flutterExecutable();
+    const launch = [
       ...command,
       '--dart-define-from-file=.env',
-    ]);
+    ];
+    if (action === 'dev' && logMode !== 'raw') await runLogStream(flutter, launch, true);
+    else run(flutter, launch);
   } else {
     throw new Error('Use npm run with app:dev, app:prod, app:sign, app:install, or app:logs.');
   }

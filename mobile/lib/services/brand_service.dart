@@ -53,8 +53,8 @@ class BrandService {
         if (list.isNotEmpty) {
           _cachedBrands = list;
         }
-      } catch (e, stack) {
-        AppLogger.logError('Failed to fetch brands from Supabase: $e', stack);
+      } catch (e) {
+        AppLogger.record(LogEvent.brandLoad, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
       }
     }
 
@@ -108,8 +108,8 @@ class BrandService {
         final created = BrandModel.fromJson(inserted);
         _cachedBrands = [..._cachedBrands, created];
         return created;
-      } catch (e, stack) {
-        AppLogger.logError('Failed to save brand to Supabase: $e', stack);
+      } catch (e) {
+        AppLogger.record(LogEvent.brandSave, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
       }
     }
 

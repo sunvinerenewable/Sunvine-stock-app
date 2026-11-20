@@ -43,6 +43,8 @@ class ContinuousScannerState extends Equatable {
 
   bool get hasProvisionalItems =>
       stagingItems.any((i) => i['status'] == 'PROVISIONAL');
+  bool get hasVerifyingItems =>
+      stagingItems.any((i) => i['status'] == 'VERIFYING');
   int get panelCount =>
       stagingItems.where((i) => (i['itemType'] ?? 'PANEL') == 'PANEL').length;
   int get inverterCount =>

@@ -50,8 +50,7 @@ class DashboardCubit extends Cubit<DashboardState> {
           .receiveBroadcastStream()
           .cast<bool>()
           .listen(_onNetworkChange, onError: (Object error, StackTrace stack) {
-        AppLogger.logError(
-            'Dashboard network monitor unavailable: $error', stack);
+        AppLogger.record(LogEvent.dashboardLoad, LogCategory.network, LogOutcome.failed, level: LogLevel.error, error: error);
         _networkOnline = null;
         _scheduleRetry();
       });
@@ -135,8 +134,7 @@ class DashboardCubit extends Cubit<DashboardState> {
       }
       if (summary.containsKey('error')) {
         final error = summary['error'] as String;
-        AppLogger.logAlert('Dashboard stock summary error: $error',
-            isError: true);
+        AppLogger.record(LogEvent.dashboardLoad, LogCategory.ui, LogOutcome.failed, level: LogLevel.error, error: error);
         await _showOffline(error);
         _scheduleRetry();
         return;
@@ -164,8 +162,8 @@ class DashboardCubit extends Cubit<DashboardState> {
       } else if (!_refreshAgain && revision == _networkRevision) {
         emit(snapshot);
       }
-    } catch (error, stack) {
-      AppLogger.logError('Dashboard fetch failed: $error', stack);
+    } catch (error) {
+      AppLogger.record(LogEvent.dashboardLoad, LogCategory.ui, LogOutcome.failed, level: LogLevel.error, error: error);
       if (!isClosed && !_refreshAgain && revision == _networkRevision) {
         await _showOffline('Could not refresh stock. Check your connection.');
         _scheduleRetry();

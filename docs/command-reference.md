@@ -8,7 +8,7 @@ Run from the repository root. The scripts select the `mobile` working directory 
 
 | Command | Action |
 | --- | --- |
-| `npm run app:dev` | Launch on the only connected Android device. The debug build installs alongside the release app with the `com.sunvine.scanner.dev` package ID. |
+| `npm run app:dev` | In an interactive terminal, launch the only authorized Android device or choose among several with Up/Down and Enter. Samsung `RZGYA0LA25E` is highlighted when connected and is the default in non-interactive runs. The debug build installs alongside the release app with the `com.sunvine.scanner.dev` package ID. |
 | `npm run app:dev -- -d <device-id>` | Launch on the selected device. Get its ID with `flutter devices`. |
 | `npm run app:prod` | Build the production-mode APK at `mobile/build/app/outputs/flutter-apk/app-release.apk`. |
 | `npm run app:sign` | Sign the last release build with the original Sunvine key, verify the signature, and check ZIP alignment. |
@@ -49,6 +49,20 @@ npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:logs
 ```
 
 Use the intended Supabase project in `mobile/.env` before starting the development app or building a release. For a release, run `app:prod` successfully before `app:sign`. Signing prompts for the existing keystore password. The manual commands below cover phone testing, native ELF checks, and publishing.
+
+## Development logs
+
+Interactive `npm run app:dev` uses the Pretty view. Redirected output uses Compact by default. The Flutter launch and hot-reload messages are still available in the human-readable views.
+
+```powershell
+npm run app:dev -- --log=compact -d RZGYA0LA25E
+npm run app:logs -- --debug --log=json -d RZGYA0LA25E
+npm run app:logs -- --debug --log=raw -d RZGYA0LA25E
+```
+
+`app:logs` attaches to a running process. It targets the release app unless `--debug` is supplied. Reattach after a process restart. Raw mode shows the Android process log, including native vendor messages. Set `NO_COLOR` to disable ANSI or `SUNVINE_ASCII=1` to use ASCII icons. JSONL and redirected output are ANSI-free.
+
+Debug builds enable detailed events by default. Profile and release builds emit warnings and errors unless built with `--dart-define=SUNVINE_VERBOSE_LOGS=true`. A successful Supabase stock lookup taking at least 2,000 ms emits a slow warning with measured client request timing.
 
 ## Flutter development
 

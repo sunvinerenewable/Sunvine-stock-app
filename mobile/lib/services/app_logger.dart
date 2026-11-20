@@ -1,54 +1,241 @@
-import 'dart:developer' as developer;
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Centralized In-App Logger that filters out all unnecessary noisy framework logs
-/// and prints ONLY real errors in bright RED ANSI colors marked with `[IN APP ERROR]`.
+enum LogLevel { debug, info, warning, error }
+
+enum LogCategory {
+  camera,
+  scanner,
+  network,
+  database,
+  performance,
+  ui,
+  lifecycle
+}
+
+enum LogOutcome {
+  started,
+  success,
+  slow,
+  failed,
+  timeout,
+  unavailable,
+  ignored,
+  duplicate,
+  queued,
+  verifying,
+  verified,
+  rejected,
+  provisional,
+  stale,
+  fallback,
+  notFound,
+}
+
+enum LogEvent {
+  frameworkError,
+  uncaughtError,
+  appReady,
+  supabaseInit,
+  draftRestore,
+  dashboardLoad,
+  dashboardCache,
+  partyLoad,
+  partySave,
+  brandLoad,
+  brandSave,
+  cameraRoute,
+  cameraStart,
+  cameraStop,
+  cameraDispose,
+  cameraLifecycle,
+  cameraFirstCandidate,
+  cameraError,
+  scanSuppression,
+  scanCandidate,
+  scanIntake,
+  scanVerification,
+  scanAlert,
+  stockLookup,
+  stockLookupDecision,
+  dispatchRpc,
+  dispatchReconciliation,
+  inwardLedger,
+  outwardWrite,
+  databaseRpc,
+  stockSummary,
+  inwardSave,
+  dispatchSave,
+  inwardExport,
+  dispatchExport,
+  feedbackSound,
+  feedbackVibration,
+  frames,
+}
+
+class LogOperation {
+  LogOperation._(this.id, this.parent)
+      : _startedUs = AppLogger._clock.elapsedMicroseconds;
+
+  final int id;
+  final LogOperation? parent;
+  final int _startedUs;
+  int get rootId => parent?.rootId ?? id;
+
+  int get elapsedMs =>
+      (AppLogger._clock.elapsedMicroseconds - _startedUs) ~/ 1000;
+
+  T run<T>(T Function() action) =>
+      runZoned(action, zoneValues: {AppLogger._operationKey: this});
+}
+
 class AppLogger {
-  static const String _redBold = '\x1B[1;31m';
-  static const String _red = '\x1B[31m';
-  static const String _reset = '\x1B[0m';
+  static const _enabled = bool.fromEnvironment(
+    'SUNVINE_VERBOSE_LOGS',
+    defaultValue: kDebugMode,
+  );
+  static const _operationKey = #sunvineLogOperation;
+  static final _clock = Stopwatch()..start();
+  static int _sequence = 0;
+  static final _pending = Queue<
+      ({
+        LogLevel level,
+        Map<String, Object> event,
+        void Function(String) sink,
+      })>();
+  static const _maxPending = 256;
+  static const _flushLimit = 32;
+  static bool _scheduled = false;
 
-  /// Call in main() to suppress all noisy non-error logs in the terminal
-  static void initialize() {
-    final originalDebugPrint = debugPrint;
-    debugPrint = (String? message, {int? wrapWidth}) {
-      if (message == null) return;
-      // Only permit logs that contain [IN APP ERROR] or fatal crash traces
-      if (message.contains('[IN APP ERROR]') ||
-          message.contains('EXCEPTION CAUGHT BY FLUTTER') ||
-          message.contains('PostgrestException') ||
-          message.contains('Fatal error')) {
-        originalDebugPrint(message, wrapWidth: wrapWidth);
+  static bool get verbose => Zone.current[#sunvineVerbose] as bool? ?? _enabled;
+  static LogOperation? get current =>
+      Zone.current[_operationKey] as LogOperation?;
+  static LogOperation operation({LogOperation? parent}) =>
+      LogOperation._(++_sequence, parent ?? current);
+
+  @visibleForTesting
+  static T capture<T>(void Function(String) sink, T Function() action,
+          {bool verbose = true}) =>
+      runZoned(action, zoneValues: {
+        #sunvineSink: sink,
+        #sunvineVerbose: verbose,
+      });
+
+  static Future<T> measure<T>(
+      LogEvent event, LogCategory category, Future<T> Function() action) async {
+    final op = operation();
+    try {
+      final result = await op.run(action);
+      record(event, category, LogOutcome.success, operation: op, timed: true);
+      return result;
+    } catch (error) {
+      record(event, category,
+          error is TimeoutException ? LogOutcome.timeout : LogOutcome.failed,
+          level: LogLevel.error, operation: op, error: error, timed: true);
+      rethrow;
+    }
+  }
+
+  static String? errorCode(Object? error) {
+    if (error == null) return null;
+    if (error is TimeoutException) return 'transport_timeout';
+    if (error is SocketException) return 'connection_failed';
+    if (error is MobileScannerException) {
+      return error.errorCode == MobileScannerErrorCode.permissionDenied
+          ? 'camera_permission_denied'
+          : 'camera_plugin_error';
+    }
+    if (error is PostgrestException) {
+      return switch (error.code) {
+        '23505' => 'unique_conflict',
+        '23502' => 'missing_required_value',
+        '42501' => 'permission_denied',
+        '42883' || 'PGRST202' => 'rpc_not_available',
+        _ => 'database_request_failed',
+      };
+    }
+    if (error is FlutterError) return 'flutter_framework_error';
+    return 'unexpected_error';
+  }
+
+  static void record(
+    LogEvent event,
+    LogCategory category,
+    LogOutcome outcome, {
+    LogLevel level = LogLevel.debug,
+    LogOperation? operation,
+    Object? error,
+    bool timed = false,
+    int? cooldown,
+    int? held,
+    int? busy,
+    int? frames,
+    int? maxFrameMs,
+    bool slow = false,
+  }) {
+    if (!verbose && level.index < LogLevel.warning.index) return;
+    try {
+      final op = operation ?? current;
+      final code = errorCode(error);
+      final elapsed = timed ? op?.elapsedMs : null;
+      final entry = <String, Object>{
+        'v': 1,
+        'ts': DateTime.now().toUtc().toIso8601String(),
+        'level': level.name.toUpperCase(),
+        'category': category.name.toUpperCase(),
+        'event': event.name,
+        'outcome': outcome.name,
+        if (op != null) 'op_id': 'o-${op.id}',
+        if (op != null) 'root_id': 'o-${op.rootId}',
+        if (op?.parent != null) 'parent_id': 'o-${op!.parent!.id}',
+        if (elapsed != null) 'elapsed_ms': elapsed,
+        if (code != null) 'error_code': code,
+        if (cooldown != null) 'cooldown': cooldown,
+        if (held != null) 'held_label': held,
+        if (busy != null) 'busy': busy,
+        if (frames != null) 'frames': frames,
+        if (maxFrameMs != null) 'max_frame_ms': maxFrameMs,
+        if (slow) 'slow': true,
+      };
+      final sink = Zone.current[#sunvineSink] as void Function(String)? ??
+          debugPrintSynchronously;
+      // Uncaught errors may precede isolate shutdown, so report them immediately.
+      if (event == LogEvent.frameworkError || event == LogEvent.uncaughtError) {
+        sink('SUNVINE_EVENT ${jsonEncode(entry)}');
+        return;
       }
-    };
-  }
-
-  /// Log an in-app error or exception in RED
-  static void logError(Object error, [StackTrace? stackTrace]) {
-    final formatted = '$_redBold[IN APP ERROR] $error$_reset';
-    debugPrint(formatted);
-    if (stackTrace != null) {
-      debugPrint('$_red$stackTrace$_reset');
-    }
-    developer.log(
-      error.toString(),
-      name: 'IN_APP_ERROR',
-      level: 1000,
-      stackTrace: stackTrace,
-      error: error,
-    );
-  }
-
-  /// Log an alert message, ONLY if it is an error
-  static void logAlert(String message, {bool isError = true}) {
-    if (isError) {
-      debugPrint('$_redBold[IN APP ERROR] $message$_reset');
-      developer.log(message, name: 'IN_APP_ERROR', level: 900);
+      if (_pending.length >= _maxPending) {
+        if (level.index < LogLevel.warning.index) return;
+        final oldest = _pending.first;
+        if (level.index < oldest.level.index) return;
+        _pending.removeFirst();
+      }
+      _pending.add((level: level, event: entry, sink: sink));
+      if (!_scheduled) {
+        _scheduled = true;
+        Zone.root.run(() => Timer.run(_flush));
+      }
+    } catch (_) {
+      // Diagnostics are best effort and must not change application behavior.
     }
   }
 
-  /// Informational log for debug/audit purposes
-  static void logInfo(String message) {
-    developer.log(message, name: 'APP_INFO');
+  static void _flush() {
+    for (var count = 0; count < _flushLimit && _pending.isNotEmpty; count++) {
+      final record = _pending.removeFirst();
+      try {
+        record.sink('SUNVINE_EVENT ${jsonEncode(record.event)}');
+      } catch (_) {
+        // Continue draining if the host sink is unavailable.
+      }
+    }
+    _scheduled = _pending.isNotEmpty;
+    if (_scheduled) Timer.run(_flush);
   }
 }

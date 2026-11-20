@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -73,8 +74,11 @@ class SupabaseService {
 
   // 1. Check Serial Status
   Future<Map<String, dynamic>> checkSerialStatus(String rawSerial) async {
+    final operation = AppLogger.operation();
     final client = _client;
     if (client == null) {
+      AppLogger.record(LogEvent.stockLookup, LogCategory.network,
+          LogOutcome.unavailable, level: LogLevel.warning, operation: operation);
       return {'status': 'LOOKUP_ERROR', 'error': 'Database offline'};
     }
 
@@ -86,6 +90,15 @@ class SupabaseService {
               : query)
           .eq('serial_normalized', norm)
           .limit(2);
+      final slow = operation.elapsedMs >= 2000;
+      AppLogger.record(LogEvent.stockLookup, LogCategory.network,
+          LogOutcome.success,
+          level: slow ? LogLevel.warning : LogLevel.debug,
+          operation: operation, timed: true, slow: slow);
+      AppLogger.record(LogEvent.stockLookupDecision, LogCategory.database,
+          res.isEmpty ? LogOutcome.notFound
+              : res.length > 1 ? LogOutcome.rejected : LogOutcome.success,
+          operation: operation);
 
       if (res.length > 1) return {'status': 'AMBIGUOUS'};
       if (res.length == 1) {
@@ -96,8 +109,10 @@ class SupabaseService {
         };
       }
       return {'status': 'NOT_FOUND'};
-    } catch (e, stack) {
-      AppLogger.logError('Serial lookup error ($rawSerial): $e', stack);
+    } catch (e) {
+      AppLogger.record(LogEvent.stockLookup, LogCategory.network,
+          e is TimeoutException ? LogOutcome.timeout : LogOutcome.failed,
+          level: LogLevel.error, error: e, operation: operation, timed: true);
       return {'status': 'LOOKUP_ERROR', 'error': e.toString()};
     }
   }
@@ -154,7 +169,8 @@ class SupabaseService {
           'brand': item['brand'] ?? '',
         }).toList();
 
-        final dynamic rpcRes = await client.rpc(
+        final dynamic rpcRes = await AppLogger.measure(
+          LogEvent.dispatchRpc, LogCategory.network, () async => client.rpc(
           'commit_outward_dispatch_atomic',
           params: {
             'p_party_name': partyName.trim(),
@@ -163,21 +179,50 @@ class SupabaseService {
             'p_session_id': sessionId,
             'p_items': lines,
           },
-        );
+        ));
 
         if (rpcRes != null && rpcRes is Map) {
           return DispatchSessionModel.fromJson(Map<String, dynamic>.from(rpcRes));
         }
       } catch (e) {
         final errStr = e.toString();
-        // If it's a domain/validation error from the RPC (e.g. already dispatched or not found), bubble it up immediately
+        // 1. If it's a domain/validation error from the RPC (e.g. already dispatched or not found), bubble it up immediately
         if (errStr.contains('already') ||
             errStr.contains('not found') ||
             errStr.contains('Cannot dispatch') ||
             errStr.contains('required')) {
           rethrow;
         }
-        AppLogger.logInfo('commit_outward_dispatch_atomic RPC fallback: $e');
+
+        // 2. Reconcile ambiguous response / network timeout: check if the transaction committed despite the error
+        if (sessionId != null && sessionId.isNotEmpty) {
+          try {
+            final existing = await AppLogger.measure(
+                LogEvent.dispatchReconciliation, LogCategory.network, () async => client
+                .from('dispatch_sessions')
+                .select()
+                .eq('id', sessionId)
+                .maybeSingle());
+            if (existing != null) {
+              AppLogger.record(LogEvent.dispatchReconciliation, LogCategory.database, LogOutcome.success, level: LogLevel.info);
+              return DispatchSessionModel.fromJson(Map<String, dynamic>.from(existing));
+            }
+          } catch (reconcileErr) {
+            AppLogger.record(LogEvent.dispatchReconciliation, LogCategory.database, LogOutcome.failed, level: LogLevel.warning, error: reconcileErr);
+          }
+        }
+
+        // 3. Only fall back to legacy if RPC function is missing (PostgreSQL code 42883 or function not defined)
+        final isFunctionMissing = errStr.contains('42883') ||
+            errStr.contains('does not exist') ||
+            errStr.contains('Could not find the function');
+        if (isFunctionMissing) {
+          AppLogger.record(LogEvent.dispatchRpc, LogCategory.database, LogOutcome.fallback, level: LogLevel.warning, error: e);
+        } else {
+          // Network failure, socket timeout, or unexpected server error - DO NOT fall back to non-atomic writes
+          AppLogger.record(LogEvent.dispatchRpc, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
+          rethrow;
+        }
       }
     }
 
@@ -246,6 +291,22 @@ class SupabaseService {
       };
     }).toList();
 
+    final norms = payload.map((i) => i['serial_normalized'] as String).toList();
+    try {
+      final existingCheck = await client
+          .from(SupabaseConfig.tableInventoryStock)
+          .select('serial_raw, status')
+          .inFilter('serial_normalized', norms);
+      if (existingCheck.isNotEmpty) {
+        final duplicates = (existingCheck as List)
+            .map((e) => '${e['serial_raw']}')
+            .join(', ');
+        throw ArgumentError('Serial(s) already exist in database: $duplicates');
+      }
+    } catch (e) {
+      if (e is ArgumentError) rethrow;
+    }
+
     await client.from(SupabaseConfig.tableInventoryStock).insert(payload);
 
     try {
@@ -266,8 +327,8 @@ class SupabaseService {
           'batch_date': today,
           'total_items': payload.length,
         });
-      } catch (err, stack) {
-        AppLogger.logError('Failed to record inward batch log: $err', stack);
+      } catch (err) {
+        AppLogger.record(LogEvent.inwardLedger, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: err);
       }
     }
 
@@ -388,8 +449,8 @@ class SupabaseService {
       await client
           .from(SupabaseConfig.tableDispatchItems)
           .insert(dispatchItemsPayload);
-    } catch (e, stack) {
-      AppLogger.logError('Outward dispatch failure for session $sessionId: $e', stack);
+    } catch (e) {
+      AppLogger.record(LogEvent.outwardWrite, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
       // Attempt rollback to keep database clean
       try {
         await client.from(SupabaseConfig.tableDispatchItems).delete().eq('session_id', sessionId);
@@ -469,11 +530,13 @@ class SupabaseService {
     }
     hasPendingSubmission = true;
     try {
-      final result = await _authenticatedClient.rpc(rpc, params: {
+      final result = await AppLogger.measure(
+          LogEvent.databaseRpc, LogCategory.network,
+          () async => _authenticatedClient.rpc(rpc, params: {
         ...payload,
         'p_warehouse_id': warehouseId,
         'p_client_event_id': id,
-      }) as Map<String, dynamic>;
+      })) as Map<String, dynamic>;
       if (rpc == 'commit_inward_batch' || rpc == 'commit_outward_dispatch') {
         final draft = await _draftFile();
         if (await draft.exists()) await draft.delete();
@@ -481,8 +544,8 @@ class SupabaseService {
       await file.delete();
       hasPendingSubmission = false;
       return result;
-    } on PostgrestException catch (error, stack) {
-      AppLogger.logError('Database RPC ($rpc) error [${error.code}]: ${error.message} (details: ${error.details})', stack);
+    } on PostgrestException catch (error) {
+      AppLogger.record(LogEvent.databaseRpc, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: error);
       if (const {'22023', '23502', '23505', '23514'}.contains(error.code)) {
         await file.delete();
         hasPendingSubmission = false;
@@ -671,8 +734,8 @@ class SupabaseService {
         'brandBreakdown': brandBreakdown,
         'allItems': items,
       };
-    } catch (e, stack) {
-      AppLogger.logError('Live stock summary fetch error: $e', stack);
+    } catch (e) {
+      AppLogger.record(LogEvent.stockSummary, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
       return {'error': e.toString(), 'allItems': <InventoryItemModel>[]};
     }
   }
