@@ -13,7 +13,7 @@ Based on commit `58d8f11`. Workspace manifests specify dependency ranges and pac
 | Spreadsheets | ExcelJS and xlsx, with Drive reconciliation explored in a proof of concept | apps/web/src/excelUtils.ts, tests/poc |
 | Toolchain | npm workspaces, shared lockfile, TypeScript builds and Vite bundling | package.json and workspace package manifests |
 
-Use Node 24 for repository checks. Build shared before consumers. The root lint and test commands delegate only to workspaces defining those scripts. Use named checks from docs/guardrails.md for evidence.
+Use Node 24 for repository checks. Build shared before consumers. The root lint and test commands delegate only to workspaces defining those scripts. Run `npm run poc:scanner` for the scanner buffer check used in CI.
 
 ## Proposed toolchain
 

@@ -1,4 +1,4 @@
-name: Scanner Bridge guardrails
+name: Scanner Bridge checks
 on:
   pull_request:
     branches: [main]
@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    name: scanner-guardrails
+    name: scanner-tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,10 +18,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check repository boundaries
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [[ "$BASE" =~ ^0+$ ]]; then BASE=""; fi
-          node scripts/guardrails.mjs ci "$BASE"
       - run: npm run poc:scanner

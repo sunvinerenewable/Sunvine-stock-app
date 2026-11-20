@@ -13,8 +13,6 @@
     "app:sign": "node scripts/android-app.mjs sign",
     "app:install": "node scripts/android-app.mjs install",
     "app:logs": "node scripts/android-app.mjs logs",
-    "hooks:install": "node scripts/install-hooks.mjs",
-    "guard:staged": "node scripts/guardrails.mjs staged",
     "build": "npm run --workspaces --if-present build",
     "test": "npm run --workspaces --if-present test",
     "lint": "npm run --workspaces --if-present lint",

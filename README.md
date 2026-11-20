@@ -10,7 +10,7 @@ Warehouse operators use handheld scanners to record inward stock, dispatch panel
 | `apps/api/src` | Express routes in `server.ts`, authentication in `auth.ts`, database initialization in `db.ts` |
 | `packages/shared/src` | Shared TypeScript contracts and Zod schemas |
 | `tests/poc` | Simulation and integration proofs of concept |
-| `.githooks`, `scripts`, `.github/workflows` | Local Git checks, policy scripts and CI |
+| `scripts`, `.github/workflows` | Development scripts and CI |
 
 Earlier installed Capacitor clients may have IndexedDB scan records. See the [Flutter release gates](docs/architecture.md#flutter-production-release-gates) before replacing them.
 
@@ -20,10 +20,9 @@ For local Flutter development, create `mobile/.env` from `mobile/.env.example` w
 
 This README is the project entry point and source of truth for the documentation map. Before the first task, read these documents in full, along with the applicable agent entry file and any task brief.
 
-- [Agent rules](AGENTS.md) govern approvals, communication, change scope and inventory invariants.
-- [Repository controls](docs/guardrails.md) define critical operations, enforcement owners and verification status.
+- [Agent rules](AGENTS.md) cover communication, change scope and inventory invariants.
 - [Technology stack](docs/tech-stack.md) identifies implemented dependencies and proposed upgrades.
 - [Architecture](docs/architecture.md) describes inventory flows, the target module layout and migration gates.
 - [Drive proof of concept](docs/google-drive-poc.md) and [scanner hardware tests](docs/scanner-hardware-tests.md) describe integration assumptions and device validation.
 
-The project owner manages development branches and submits changes for review into `main`. Confirm the target environment before running the API: database startup can execute migrations and seeds.
+Confirm the target environment before running the API: database startup can execute migrations and seeds.

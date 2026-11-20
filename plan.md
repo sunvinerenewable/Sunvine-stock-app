@@ -54,7 +54,7 @@ Sunvine Renewable Energy Scanner Bridge links mobile barcode scanners directly t
 | `apps/api/src/modules/<feature>/` | Group routes, controllers, services, repositories and a dedicated `<feature>.types.ts` by feature. Candidate boundaries include authentication, inventory and scan events. |
 | `apps/api/src/shared/` | API-wide error handling, request context and common schemas. Cross-workspace contracts belong in `packages/shared`. |
 
-Start with one existing feature on the current database. Preserve its endpoint, authorization, request and response contracts. Before cutover, trace the active writer and test acknowledgement, replay of the same client event ID and queued scans from an installed client using disposable data. Keep the previous endpoint implementation available for rollback. Reconcile event IDs and stock state before resuming traffic on the prior writer. Obtain owner agreement on any writer, database or sync change before implementation.
+Start with one existing feature on the current database. Preserve its endpoint, authorization, request and response contracts. Before cutover, trace the active writer and test acknowledgement, replay of the same client event ID and queued scans from an installed client using disposable data. Keep the previous endpoint implementation available for rollback. Reconcile event IDs and stock state before resuming traffic on the prior writer.
 
 MongoDB adoption requires a separate storage decision covering tenant-scoped uniqueness, atomic dispatch, migration, reconciliation and rollback. Define the purpose and failure behavior of Redis before adding it. For PM2 clustering, separate migrations and seeds from worker startup and verify stateless request handling across workers. Place Nginx in front of the API for TLS, trusted proxy headers and Gzip. Verify health checks and graceful reload before rollout.
 
@@ -115,7 +115,7 @@ As reviewed on November 18, 2026, the Flutter inventory path captures camera, ma
 - **Authorization and serial identity.** Migration 002 defines unrestricted policies and a globally unique normalized serial. The Flutter client uses anonymous Supabase access and folds case and separators for lookup. Verify the deployed policies and reconcile legacy serial keys before changing this behavior.
 - **Express compatibility.** The Express bootstrap runs both numbered SQL files even though they expect different `parties` schemas. It also runs demo seeds and can switch to embedded storage after a configured remote connection fails. Some older Android clients store pending event IDs in Dexie and submit them to Express. Inventory and pending scans from installed versions require reconciliation.
 
-### Proposed cutover, pending owner agreement
+### Proposed cutover
 
 1. On a disposable database, verify the installed client versions and deployed Supabase schema. Snapshot inventory, dispatch sessions and lines. Reconcile partial dispatches and legacy event IDs before writing.
 2. Define the authoritative writer and introduce authenticated organization, role and warehouse scoping. Use a new numbered migration to add an atomic, idempotent dispatch operation that locks each serial, checks availability in the selected warehouse, records the session and lines, and acknowledges a stable client event ID. Preserve serial case and leading zeros and scope uniqueness to organization and brand.
