@@ -14,6 +14,35 @@ class StagingTrayList extends StatelessWidget {
     required this.onClearAll,
   });
 
+  Future<void> _confirmDelete(
+      BuildContext context, String id, String serial) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Delete scan?',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        content: Text(
+          'Remove "$serial" from this batch?',
+          style: const TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: AppTheme.warningRed),
+            child: const Text('Delete',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) onRemoveItem(id);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -82,7 +111,7 @@ class StagingTrayList extends StatelessWidget {
               padding: EdgeInsets.symmetric(vertical: 28),
               child: Center(
                 child: Text(
-                  'No items in staging tray.\nPoint camera at barcodes above to scan continuously.',
+                  'No items in staging tray.\nTap "Start Camera" above to scan.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
                 ),
@@ -98,6 +127,7 @@ class StagingTrayList extends StatelessWidget {
               itemBuilder: (context, idx) {
                 final item = items[idx];
                 final serial = item['serialNormalized'] as String;
+                final id = item['id'] as String? ?? serial;
                 final provisional = item['status'] == 'PROVISIONAL';
                 final brand = item['brand'] as String? ?? 'Sunvine';
                 final watt = item['wattageOrCapacity'] as String? ?? '550W';
@@ -108,13 +138,17 @@ class StagingTrayList extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   leading: CircleAvatar(
                     radius: 12,
-                    backgroundColor: AppTheme.surfaceLight,
+                    backgroundColor: provisional
+                        ? Colors.amber.shade50
+                        : AppTheme.surfaceLight,
                     child: Text(
                       '${items.length - idx}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.textMuted,
+                        color: provisional
+                            ? Colors.amber.shade800
+                            : AppTheme.textMuted,
                       ),
                     ),
                   ),
@@ -127,16 +161,20 @@ class StagingTrayList extends StatelessWidget {
                     ),
                   ),
                   subtitle: Text(
-                    provisional ? 'Provisional · verify online' : '$brand · $watt ($dcr)',
-                    style: const TextStyle(
+                    provisional
+                        ? 'Provisional · verify online'
+                        : '$brand · $watt ($dcr)',
+                    style: TextStyle(
                       fontSize: 10,
-                      color: AppTheme.textMuted,
+                      color: provisional
+                          ? Colors.amber.shade700
+                          : AppTheme.textMuted,
                     ),
                   ),
                   trailing: IconButton(
                     icon: const Icon(LucideIcons.trash2, size: 16),
                     color: AppTheme.warningRed,
-                    onPressed: () => onRemoveItem(item['id']),
+                    onPressed: () => _confirmDelete(context, id, serial),
                   ),
                 );
               },

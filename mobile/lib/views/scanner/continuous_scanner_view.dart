@@ -1,11 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../config/theme.dart';
 import '../../../blocs/scanner/continuous_scanner_cubit.dart';
 import '../../../blocs/scanner/continuous_scanner_state.dart';
@@ -13,9 +10,9 @@ import '../../../blocs/party/party_cubit.dart';
 import '../../../blocs/party/party_state.dart';
 import '../../../models/party_model.dart';
 import '../../../services/supabase_service.dart';
-import '../../../services/app_logger.dart';
 import '../../../services/brand_service.dart';
 import '../../../models/brand_model.dart';
+import 'camera_scan_page.dart';
 import 'widgets/staging_tray_list.dart';
 import 'modals/outward_merge_dialog.dart';
 import 'modals/inward_batch_summary_sheet.dart';
@@ -32,12 +29,7 @@ class ContinuousScannerView extends StatefulWidget {
 
 class _ContinuousScannerViewState extends State<ContinuousScannerView>
     with WidgetsBindingObserver, AutomaticKeepAliveClientMixin {
-  MobileScannerController _cameraController = _newController();
-
-  static MobileScannerController _newController() => MobileScannerController(
-        autoStart: false,
-        detectionSpeed: DetectionSpeed.normal,
-      );
+  // Camera controller removed — camera lives in CameraScanPage now.
 
   final TextEditingController _manualInputCtrl = TextEditingController();
   final _challanCtrl = TextEditingController();
@@ -45,103 +37,18 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   final _customerCtrl = TextEditingController();
   Future<List<PartyModel>>? _suppliers;
   Future<List<BrandModel>>? _brandsFuture;
-  Color? _flashColor;
-  Timer? _flashTimer;
-  // The native camera is shared even across scanner view instances.
-  static Future<void> _cameraWork = Future.value();
-  static const _cameraReleaseDelay = Duration(milliseconds: 250);
-  late StreamSubscription<BarcodeCapture> _detections;
-  CameraFacing _cameraDirection = CameraFacing.back;
-  bool _retrying = false;
 
-  bool get _shouldScan =>
-      mounted &&
-      widget.active &&
-      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-
-  void _queueCamera(Future<void> Function() operation) {
-    _cameraWork = _cameraWork
-        .then((_) => operation())
-        .catchError((Object error, StackTrace stack) {
-      AppLogger.logError('Camera operation failed: $error', stack);
-    });
-  }
-
-  Future<void> _syncCamera() async {
-    if (!mounted) return;
-    if (_shouldScan) {
-      if (!_cameraController.value.isRunning &&
-          _cameraController.value.error == null) {
-        await _cameraController.start(cameraDirection: _cameraDirection);
-        final error = _cameraController.value.error;
-        if (!kIsWeb &&
-            defaultTargetPlatform == TargetPlatform.android &&
-            error?.errorDetails?.message ==
-                'Called start() while already started') {
-          // In 5.2.3 both public stop paths return early without a Dart texture.
-          // Android still owns a session after a hot restart. Release it once.
-          const channel =
-              MethodChannel('dev.steenbakker.mobile_scanner/scanner/method');
-          await channel.invokeMethod<void>('stop');
-          await _resetCameraController();
-          if (_shouldScan) {
-            await _cameraController.start(cameraDirection: _cameraDirection);
-          }
-        }
-      }
-    } else if (_cameraController.value.isRunning) {
-      await _cameraController.stop();
-      await Future<void>.delayed(_cameraReleaseDelay);
-    }
-  }
-
-  Future<void> _resetCameraController() async {
-    await _cameraController.stop();
-    await _detections.cancel();
-    await _cameraController.dispose();
-    if (!mounted) return;
-    setState(() => _cameraController = _newController());
-    _detections = _cameraController.barcodes.listen(_onBarcodeDetected);
-    await Future<void>.delayed(_cameraReleaseDelay);
-  }
-
-  Future<void> _flipCamera() async {
-    final camera = _cameraController.value;
-    if (!_shouldScan || !camera.isRunning || (camera.availableCameras ?? 2) < 2)
-      return;
-
-    _cameraDirection = camera.cameraDirection == CameraFacing.front
-        ? CameraFacing.back
-        : CameraFacing.front;
-    await _cameraController.stop();
-    await Future<void>.delayed(_cameraReleaseDelay);
-    await _syncCamera();
-  }
-
-  void _restartCameraSafely() {
-    if (_retrying || !_shouldScan) return;
-    setState(() => _retrying = true);
-    _queueCamera(() async {
-      try {
-        if (!_shouldScan) return;
-        // 5.2.3 retains permission errors when stop() sees an idle controller.
-        await _resetCameraController();
-        await _syncCamera();
-      } finally {
-        if (mounted) setState(() => _retrying = false);
-      }
-    });
-  }
 
   @override
   void didUpdateWidget(ContinuousScannerView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active != oldWidget.active) _queueCamera(_syncCamera);
+    if (widget.active != oldWidget.active) {
+      context.read<ContinuousScannerCubit>().clearAlert();
+    }
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) =>
-      _queueCamera(_syncCamera);
+  void didChangeAppLifecycleState(AppLifecycleState state) {}
 
   @override
   void initState() {
@@ -151,8 +58,6 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     _vehicleCtrl.text = draft.vehicleNo;
     _customerCtrl.text = draft.customerName;
     WidgetsBinding.instance.addObserver(this);
-    _detections = _cameraController.barcodes.listen(_onBarcodeDetected);
-    _queueCamera(_syncCamera);
     if (draft.scanMode == ScanMode.outward) _loadCustomers();
   }
 
@@ -164,14 +69,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
 
   @override
   void dispose() {
-    _flashTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    unawaited(_detections.cancel());
-    _queueCamera(() async {
-      await _cameraController.stop();
-      await _cameraController.dispose();
-      await Future<void>.delayed(_cameraReleaseDelay);
-    });
     _manualInputCtrl.dispose();
     _challanCtrl.dispose();
     _vehicleCtrl.dispose();
@@ -179,14 +77,16 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     super.dispose();
   }
 
-  void _onBarcodeDetected(BarcodeCapture capture) {
-    if (!_shouldScan || !_cameraController.value.isRunning) return;
-    for (final barcode in capture.barcodes) {
-      final code = barcode.rawValue;
-      if (code != null && code.trim().isNotEmpty) {
-        context.read<ContinuousScannerCubit>().processBarcode(code);
-      }
-    }
+  void _openCamera(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider.value(
+          value: context.read<ContinuousScannerCubit>(),
+          child: const CameraScanPage(),
+        ),
+        fullscreenDialog: true,
+      ),
+    );
   }
 
   @override
@@ -195,7 +95,6 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final cameraViewport = RepaintBoundary(child: _buildCameraViewport());
     return BlocConsumer<ContinuousScannerCubit, ContinuousScannerState>(
       buildWhen: (previous, next) =>
           previous.scanMode != next.scanMode ||
@@ -225,25 +124,6 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
         if (state.challanNo.isEmpty) _challanCtrl.clear();
         if (state.vehicleNo.isEmpty) _vehicleCtrl.clear();
         if (state.customerName.isEmpty) _customerCtrl.clear();
-
-        // Visual flash trigger on scan alert
-        if (state.lastAlert != null) {
-          if (state.lastAlert!.type == AlertType.success) {
-            setState(() =>
-                _flashColor = AppTheme.primaryGreen.withValues(alpha: 0.35));
-            _flashTimer?.cancel();
-            _flashTimer = Timer(const Duration(milliseconds: 250), () {
-              if (mounted) setState(() => _flashColor = null);
-            });
-          } else if (state.lastAlert!.type == AlertType.error ||
-              state.lastAlert!.type == AlertType.warning) {
-            setState(() => _flashColor = Colors.red.withValues(alpha: 0.45));
-            _flashTimer?.cancel();
-            _flashTimer = Timer(const Duration(milliseconds: 350), () {
-              if (mounted) setState(() => _flashColor = null);
-            });
-          }
-        }
 
         if (state.showMergeDialog) {
           final cubit = context.read<ContinuousScannerCubit>();
@@ -485,13 +365,14 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
 
               const SizedBox(height: 14),
 
-              cameraViewport,
+              // Concept B: Dedicated Full-Screen Camera Launcher
+              _buildCameraLauncher(context, state, batchLocked),
 
               const SizedBox(height: 12),
 
               // Instant Alert Toast
               if (state.lastAlert != null) ...[
-                _buildAlertBanner(state.lastAlert!),
+                _buildAlertBanner(cubit, state.lastAlert!),
                 const SizedBox(height: 10),
               ],
 
@@ -697,161 +578,72 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     );
   }
 
-  Widget _buildCameraViewport() => ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          height: 220,
-          color: Colors.black,
-          child: Stack(
-            children: [
-              MobileScanner(
-                controller: _cameraController,
-                key: ObjectKey(_cameraController),
-                errorBuilder: (context, error, child) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.videocam_off_outlined,
-                              color: Colors.amber, size: 36),
-                          const SizedBox(height: 8),
-                          Text(
-                            error.errorCode ==
-                                    MobileScannerErrorCode.permissionDenied
-                                ? 'Camera permission required'
-                                : 'Camera paused (${error.errorCode.name})',
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600),
-                            textAlign: TextAlign.center,
-                          ),
-                          if (error.errorDetails?.message != null) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              error.errorDetails!.message!,
-                              style: const TextStyle(
-                                  color: Colors.white60, fontSize: 10),
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.primaryGreen,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 8),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                            ),
-                            icon: const Icon(Icons.refresh, size: 16),
-                            label: const Text('Start Camera',
-                                style: TextStyle(fontSize: 12)),
-                            onPressed: _retrying ? null : _restartCameraSafely,
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
+  Widget _buildCameraLauncher(
+      BuildContext context, ContinuousScannerState state, bool batchLocked) {
+    final isOutward = state.scanMode == ScanMode.outward;
+    final primaryColor =
+        isOutward ? AppTheme.primaryGreen : Colors.blue.shade700;
 
-              // Floating Torch & Flip Controls
-              Positioned(
-                top: 10,
-                right: 10,
-                child: ValueListenableBuilder<MobileScannerState>(
-                  valueListenable: _cameraController,
-                  builder: (_, camera, __) {
-                    if (!camera.isRunning) return const SizedBox.shrink();
-                    final torchOn = camera.torchState == TorchState.on;
-                    return Row(children: [
-                      IconButton(
-                        style: IconButton.styleFrom(
-                          backgroundColor: torchOn
-                              ? Colors.amber
-                              : Colors.black.withValues(alpha: 0.5),
-                          foregroundColor:
-                              torchOn ? Colors.black : Colors.white,
-                        ),
-                        icon: const Icon(LucideIcons.flashlight, size: 18),
-                        onPressed: camera.torchState == TorchState.unavailable
-                            ? null
-                            : () => _queueCamera(() async {
-                                  if (_shouldScan &&
-                                      _cameraController.value.isRunning) {
-                                    await _cameraController.toggleTorch();
-                                  }
-                                }),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.black.withValues(alpha: 0.5),
-                          foregroundColor: Colors.white,
-                        ),
-                        icon: const Icon(LucideIcons.refreshCw, size: 18),
-                        onPressed: () => _queueCamera(_flipCamera),
-                      ),
-                    ]);
-                  },
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.cardBorder),
+        boxShadow: [
+          BoxShadow(
+            color: primaryColor.withValues(alpha: 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: primaryColor,
+              foregroundColor: Colors.white,
+              elevation: 2,
+              minimumSize: const Size.fromHeight(52),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: batchLocked ? null : () => _openCamera(context),
+            icon: const Icon(LucideIcons.camera, size: 20),
+            label: const Text(
+              'Open Camera Scanner',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.3,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: const [
+              Icon(LucideIcons.scanLine,
+                  size: 13, color: AppTheme.textMuted),
+              SizedBox(width: 5),
+              Text(
+                'Full-screen continuous viewfinder with instant feedback',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: AppTheme.textMuted,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-
-              // Continuous Scanner Indicator
-              Positioned(
-                bottom: 10,
-                left: 12,
-                child: ValueListenableBuilder<MobileScannerState>(
-                  valueListenable: _cameraController,
-                  builder: (_, camera, badge) =>
-                      camera.isRunning ? badge! : const SizedBox.shrink(),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: const [
-                        CircleAvatar(
-                          radius: 4,
-                          backgroundColor: AppTheme.accentLime,
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          'Continuous Camera Active',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // Instant Visual Flash Overlay (Green for success, Red for duplicate/error)
-              if (_flashColor != null)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      color: _flashColor,
-                    ),
-                  ),
-                ),
             ],
           ),
-        ),
-      );
+        ],
+      ),
+    );
+  }
 
   void _showAddBrandDialog(
       BuildContext context, ContinuousScannerCubit cubit, String currentType) {
@@ -1274,7 +1066,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     );
   }
 
-  Widget _buildAlertBanner(ScanAlert alert) {
+  Widget _buildAlertBanner(ContinuousScannerCubit cubit, ScanAlert alert) {
     Color bg = const Color(0xFFF0FDF4);
     Color border = const Color(0xFFBBF7D0);
     Color textCol = const Color(0xFF14532D);
@@ -1295,11 +1087,28 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     final isTraySwitchBlock =
         alert.message.contains('in tray! Save batch or clear tray');
 
+    // Clean duplicate leading icons
+    String cleanText = alert.message;
+    if (cleanText.startsWith('✓ ') ||
+        cleanText.startsWith('⚠️ ') ||
+        cleanText.startsWith('🎉 ')) {
+      cleanText = cleanText.substring(2).trim();
+    }
+
+    // Split "(Sunvine Solar 550W)" into a neat secondary line so it doesn't wrap awkwardly
+    final parenIdx = cleanText.indexOf('(');
+    String mainText = cleanText;
+    String? subText;
+    if (parenIdx > 0 && cleanText.endsWith(')')) {
+      mainText = cleanText.substring(0, parenIdx).trim();
+      subText = cleanText.substring(parenIdx + 1, cleanText.length - 1).trim();
+    }
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: border),
       ),
       child: Column(
@@ -1307,16 +1116,51 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 16, color: textCol),
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(icon, size: 16, color: textCol),
+              ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  alert.message,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: textCol,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      mainText,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: textCol,
+                        height: 1.25,
+                      ),
+                    ),
+                    if (subText != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subText,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: textCol.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: cubit.clearAlert,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(
+                    LucideIcons.x,
+                    size: 14,
+                    color: textCol.withValues(alpha: 0.7),
                   ),
                 ),
               ),

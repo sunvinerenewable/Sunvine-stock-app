@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../services/app_logger.dart';
@@ -27,9 +29,30 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
   ContinuousScannerCubit(this._supabaseService, {ContinuousScannerState? draft})
       : super(draft ?? const ContinuousScannerState());
 
+  Timer? _alertDismissTimer;
+
+  void clearAlert() {
+    _alertDismissTimer?.cancel();
+    if (!isClosed && state.lastAlert != null) {
+      emit(state.copyWith(clearAlert: true));
+    }
+  }
+
   @override
   void onChange(Change<ContinuousScannerState> change) {
     super.onChange(change);
+
+    // Auto-dismiss scan alerts after 4 seconds once read
+    if (change.nextState.lastAlert != null &&
+        change.nextState.lastAlert != change.currentState.lastAlert) {
+      _alertDismissTimer?.cancel();
+      _alertDismissTimer = Timer(const Duration(seconds: 4), () {
+        if (!isClosed && state.lastAlert != null) {
+          emit(state.copyWith(clearAlert: true));
+        }
+      });
+    }
+
     if (change.nextState.hasSameDraftAs(change.currentState)) return;
     final draft = change.nextState.toDraft();
     _draftWrite = _draftWrite.then((_) async {
@@ -44,12 +67,17 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     });
   }
 
+  @override
+  Future<void> close() {
+    _alertDismissTimer?.cancel();
+    return super.close();
+  }
+
   void setScanMode(ScanMode mode) {
     if (!_canEditTray || mode == state.scanMode) return;
     if (state.stagingItems.isNotEmpty) {
       final modeName = state.scanMode == ScanMode.inward ? 'Inward' : 'Outward';
-      _alert(
-          AlertType.warning,
+      _alert(AlertType.warning,
           'Pending $modeName items (${state.stagingItems.length}) in tray! Save batch or clear tray to switch modes.');
       return;
     }
@@ -98,7 +126,9 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
           : (state.dcrType == 'DCR'
               ? InwardSubBatch.dcrPallet
               : InwardSubBatch.nonDcrPallet),
-      wattageOrCap: isInv ? '5kW' : (state.wattageOrCap.contains('kW') ? '550W' : state.wattageOrCap),
+      wattageOrCap: isInv
+          ? '5kW'
+          : (state.wattageOrCap.contains('kW') ? '550W' : state.wattageOrCap),
     ));
   }
 
@@ -158,7 +188,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
   }
 
   // Process Scanned Code / Multiple serials
-  Future<void> processBarcode(String rawCode) async {
+  Future<void> processBarcode(String rawCode, {String? replaceId}) async {
     final clean = rawCode.trim();
     if (clean.isEmpty ||
         _locked ||
@@ -173,6 +203,12 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         .toList();
 
     if (lines.isEmpty) return;
+    if (replaceId != null &&
+        (lines.length != 1 ||
+            !state.stagingItems.any((item) => item["id"] == replaceId))) {
+      _alert(AlertType.warning, "Enter one serial to correct this scan.");
+      return;
+    }
     if (state.scanMode == ScanMode.inward && lines.any(_isWebLink)) {
       _alert(AlertType.warning,
           'This QR code contains a web link. Scan the stock serial barcode.');
@@ -181,9 +217,10 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     _activeReads++;
     if (!state.isReading) emit(state.copyWith(isReading: true));
     try {
-      for (final raw in lines) {
-        if (isClosed) break;
-        await _processSingleSerial(raw);
+      if (lines.length > 1) {
+        await _processBatchSerials(lines);
+      } else {
+        await _processSingleSerial(lines.first, replaceId);
       }
     } finally {
       _activeReads--;
@@ -192,26 +229,236 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     }
   }
 
-  Future<void> _processSingleSerial(String raw) async {
+  Future<void> _processBatchSerials(List<String> lines) async {
+    final uniqueRaws = <String>[];
+    final seen = <String>{};
+    for (final raw in lines) {
+      final norm = _supabaseService.normalizeSerial(raw);
+      if (norm.isNotEmpty && seen.add(norm)) {
+        uniqueRaws.add(raw);
+      }
+    }
+
+    if (uniqueRaws.isEmpty) return;
+
+    final existingNorms = state.stagingItems
+        .map((i) => i['serialNormalized'] as String)
+        .toSet();
+
+    final toCheck = <Map<String, String>>[];
+    int duplicateCount = 0;
+    for (final raw in uniqueRaws) {
+      final norm = _supabaseService.normalizeSerial(raw);
+      if (existingNorms.contains(norm) || _pendingSerials.contains(norm)) {
+        duplicateCount++;
+      } else {
+        toCheck.add({'raw': raw, 'norm': norm});
+      }
+    }
+
+    if (toCheck.isEmpty) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      _lastScannedTime.removeWhere((_, time) => nowMs - time >= 1500);
+      final allRecent = uniqueRaws.every((raw) {
+        final norm = _supabaseService.normalizeSerial(raw);
+        final lastTime = _lastScannedTime[norm] ?? 0;
+        return nowMs - lastTime < 1500;
+      });
+      if (allRecent) return; // Debounce: ignore repeated detections of the same QR
+
+      await _soundService.playErrorWarning();
+      if (!isClosed) {
+        emit(state.copyWith(
+          lastAlert: ScanAlert(
+            type: AlertType.error,
+            message: 'All $duplicateCount serials in QR are already in this batch.',
+          ),
+        ));
+      }
+      return;
+    }
+
+    final addedNorms = <String>{};
+    for (final item in toCheck) {
+      final norm = item['norm']!;
+      if (_pendingSerials.add(norm)) {
+        addedNorms.add(norm);
+      }
+    }
+
+    try {
+      final results = await Future.wait(toCheck.map((e) async {
+        final check = await _supabaseService.checkSerialStatus(e['norm']!);
+        return {
+          'raw': e['raw']!,
+          'norm': e['norm']!,
+          'check': check,
+        };
+      }));
+
+      if (isClosed) return;
+
+      if (state.scanMode == ScanMode.inward) {
+        final isPanel = state.productType != 'INVERTER';
+        final dcr = isPanel ? state.dcrType : 'NON_DCR';
+        final capacity = int.tryParse(
+          state.wattageOrCap.replaceAll(RegExp(r'[^0-9]'), ''),
+        );
+        if (capacity == null || capacity <= 0) {
+          _alert(AlertType.error, 'Select a valid wattage or capacity.');
+          return;
+        }
+
+        final validItems = <Map<String, dynamic>>[];
+        int inDbCount = 0;
+
+        for (final r in results) {
+          final check = r['check'] as Map<String, dynamic>;
+          final raw = r['raw'] as String;
+          final norm = r['norm'] as String;
+
+          if (check['status'] == 'AVAILABLE') {
+            inDbCount++;
+            continue;
+          }
+
+          validItems.add({
+            'id': norm,
+            'rawSerial': raw,
+            'serialNormalized': norm,
+            'itemType': isPanel ? 'PANEL' : 'INVERTER',
+            'brand': state.brand,
+            'wattageOrCapacity': state.wattageOrCap,
+            'wattageWp': isPanel ? capacity : capacity * 1000,
+            'dcrType': dcr,
+            'scannedAt': DateTime.now().toIso8601String(),
+            'status': 'AVAILABLE',
+          });
+        }
+
+        if (validItems.isNotEmpty) {
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          for (final it in validItems) {
+            _lastScannedTime[it['serialNormalized'] as String] = nowMs;
+          }
+
+          final updated = [...validItems, ...state.stagingItems];
+          final skipped = duplicateCount + inDbCount;
+          final message = skipped > 0
+              ? '✓ Added ${validItems.length} serials ($skipped skipped: already in stock/tray)'
+              : '✓ Added ${validItems.length} serials from QR code';
+
+          emit(state.copyWith(
+            stagingItems: updated,
+            lastAlert: ScanAlert(
+              type: AlertType.success,
+              message: message,
+            ),
+          ));
+          if (await _draftWrite) await _soundService.playSuccessBeep();
+        } else {
+          await _soundService.playErrorWarning();
+          emit(state.copyWith(
+            lastAlert: ScanAlert(
+              type: AlertType.error,
+              message: 'All serials in QR already exist in inventory or tray.',
+            ),
+          ));
+        }
+      } else {
+        // OUTWARD
+        final validItems = <Map<String, dynamic>>[];
+        int unavailableCount = 0;
+
+        for (final r in results) {
+          final check = r['check'] as Map<String, dynamic>;
+          final raw = r['raw'] as String;
+          final norm = r['norm'] as String;
+          final itemObj = check['item'];
+
+          if (check['status'] == 'AVAILABLE' && itemObj != null) {
+            validItems.add({
+              'id': norm,
+              'rawSerial': raw,
+              'serialNormalized': norm,
+              'itemType': itemObj.itemType,
+              'brand': itemObj.brand,
+              'wattageOrCapacity': itemObj.wattageOrCapacity,
+              'wattageWp': itemObj.wattageWp,
+              'dcrType': itemObj.dcrType,
+              'scannedAt': DateTime.now().toIso8601String(),
+              'status': 'AVAILABLE',
+            });
+          } else if (check['status'] == 'LOOKUP_ERROR') {
+            validItems.add({
+              'id': norm,
+              'rawSerial': raw,
+              'serialNormalized': norm,
+              'status': 'PROVISIONAL',
+              'scannedAt': DateTime.now().toIso8601String(),
+            });
+          } else {
+            unavailableCount++;
+          }
+        }
+
+        if (validItems.isNotEmpty) {
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          for (final it in validItems) {
+            _lastScannedTime[it['serialNormalized'] as String] = nowMs;
+          }
+
+          final updated = [...validItems, ...state.stagingItems];
+          final skipped = duplicateCount + unavailableCount;
+          final message = skipped > 0
+              ? 'Staged ${validItems.length} serials for dispatch ($skipped skipped: unavailable)'
+              : 'Staged ${validItems.length} serials from QR code for dispatch';
+
+          emit(state.copyWith(
+            stagingItems: updated,
+            lastAlert: ScanAlert(
+              type: AlertType.success,
+              message: message,
+            ),
+          ));
+          if (await _draftWrite) await _soundService.playSuccessBeep();
+        } else {
+          await _soundService.playErrorWarning();
+          emit(state.copyWith(
+            lastAlert: ScanAlert(
+              type: AlertType.error,
+              message:
+                  'None of the serials in QR are available for outward dispatch.',
+            ),
+          ));
+        }
+      }
+    } finally {
+      _pendingSerials.removeAll(addedNorms);
+    }
+  }
+
+  Future<void> _processSingleSerial(String raw, String? replaceId) async {
     final norm = _supabaseService.normalizeSerial(raw);
     if (norm.isEmpty || !_pendingSerials.add(norm)) return;
     try {
-      await _stageSerial(raw, norm);
+      await _stageSerial(raw, norm, replaceId);
     } finally {
       _pendingSerials.remove(norm);
     }
   }
 
-  Future<void> _stageSerial(String raw, String norm) async {
+  Future<void> _stageSerial(String raw, String norm, String? replaceId) async {
     // Cooldown check (1.5 seconds debounce)
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     _lastScannedTime.removeWhere((_, time) => nowMs - time >= 1500);
     final lastTime = _lastScannedTime[norm] ?? 0;
-    if (nowMs - lastTime < 1500) return;
+    if (replaceId == null && nowMs - lastTime < 1500) return;
     _lastScannedTime[norm] = nowMs;
 
     // Duplicate in current staging check
-    final exists = state.stagingItems.any((i) => i['serialNormalized'] == norm);
+    final exists = state.stagingItems
+        .any((i) => i['id'] != replaceId && i['serialNormalized'] == norm);
     if (exists) {
       await _soundService.playErrorWarning();
       if (isClosed) return;
@@ -263,7 +510,10 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
       };
 
       if (isClosed) return;
-      final updated = [item, ...state.stagingItems];
+      final updated = [
+        item,
+        ...state.stagingItems.where((item) => item['id'] != replaceId)
+      ];
       emit(state.copyWith(
         stagingItems: updated,
         lastAlert: ScanAlert(
@@ -297,7 +547,8 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         emit(state.copyWith(
           lastAlert: ScanAlert(
             type: AlertType.error,
-            message: '⚠️ Product not in database! Serial $norm not found in inventory.',
+            message:
+                '⚠️ Product not in database! Serial $norm not found in inventory.',
           ),
         ));
         return;
@@ -315,7 +566,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
               'status': 'PROVISIONAL',
               'scannedAt': DateTime.now().toIso8601String(),
             },
-            ...state.stagingItems
+            ...state.stagingItems.where((item) => item['id'] != replaceId)
           ],
           lastAlert: ScanAlert(
               type: AlertType.warning,
@@ -351,7 +602,10 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
       };
 
       if (isClosed) return;
-      final updated = [item, ...state.stagingItems];
+      final updated = [
+        item,
+        ...state.stagingItems.where((item) => item['id'] != replaceId)
+      ];
       emit(state.copyWith(
         stagingItems: updated,
         lastAlert: ScanAlert(
@@ -413,14 +667,19 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     bool exportExcel = true,
     String? remarks,
   }) async {
-    if (state.stagingItems.isEmpty || state.scanMode != ScanMode.inward) return false;
+    if (state.stagingItems.isEmpty || state.scanMode != ScanMode.inward)
+      return false;
     emit(state.copyWith(isSaving: true, showInwardSummaryModal: false));
     final batchCode = state.inwardBatchCode.isNotEmpty
         ? state.inwardBatchCode
         : _generateBatchCode(state.supplierName);
-    final supplier = state.supplierName.trim().isEmpty ? 'Direct Inward' : state.supplierName.trim();
-    final challan = state.challanNo.trim().isEmpty ? null : state.challanNo.trim();
-    final vehicle = state.vehicleNo.trim().isEmpty ? null : state.vehicleNo.trim();
+    final supplier = state.supplierName.trim().isEmpty
+        ? 'Direct Inward'
+        : state.supplierName.trim();
+    final challan =
+        state.challanNo.trim().isEmpty ? null : state.challanNo.trim();
+    final vehicle =
+        state.vehicleNo.trim().isEmpty ? null : state.vehicleNo.trim();
     final finalRemarks = (remarks ?? state.remarks).trim();
 
     try {
@@ -446,9 +705,11 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
             remarks: finalRemarks.isNotEmpty ? finalRemarks : null,
             items: state.stagingItems,
           );
-          await ExcelExportService.shareExcelFile(file, 'Sunvine Inward Manifest - $batchCode');
+          await ExcelExportService.shareExcelFile(
+              file, 'Sunvine Inward Manifest - $batchCode');
         } catch (excelErr, stack) {
-          AppLogger.logError('Excel generation failed for inward: $excelErr', stack);
+          AppLogger.logError(
+              'Excel generation failed for inward: $excelErr', stack);
         }
       }
 
@@ -519,7 +780,8 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
   }
 
   Future<void> beginOutwardSave() async {
-    if (state.stagingItems.isEmpty || state.scanMode != ScanMode.outward) return;
+    if (state.stagingItems.isEmpty || state.scanMode != ScanMode.outward)
+      return;
     if (state.hasProvisionalItems) {
       _alert(AlertType.error,
           'Cannot dispatch while offline or with provisional items. Connect to internet to verify stock.');
@@ -560,7 +822,8 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
     required bool mergeWithPrevious,
     String? remarks,
   }) async {
-    if (state.stagingItems.isEmpty || state.scanMode != ScanMode.outward) return;
+    if (state.stagingItems.isEmpty || state.scanMode != ScanMode.outward)
+      return;
     if (customerName != null && customerName.trim().isNotEmpty) {
       emit(state.copyWith(customerName: customerName.trim()));
     }
@@ -619,7 +882,10 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
           final previous = batch.existingTodayDispatches.take(
             mergeWithPrevious ? batch.existingTodayDispatches.length : 0,
           );
-          final sessionIds = [for (final prior in previous) prior.id, session.id];
+          final sessionIds = [
+            for (final prior in previous) prior.id,
+            session.id
+          ];
           final items =
               await _supabaseService.getDispatchItemsForSessions(sessionIds);
           final expected = previous.fold<int>(batch.stagingItems.length,
@@ -637,7 +903,8 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
           );
           await ExcelExportService.shareExcelFile(file, 'Sunvine Dispatch');
         } catch (excelErr, stack) {
-          AppLogger.logError('Excel generation failed for dispatch: $excelErr', stack);
+          AppLogger.logError(
+              'Excel generation failed for dispatch: $excelErr', stack);
         }
       }
 
