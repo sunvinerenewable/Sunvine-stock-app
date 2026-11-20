@@ -3,8 +3,9 @@ import '../../../config/theme.dart';
 
 class KpiCard extends StatelessWidget {
   final String title;
-  final String totalCount;
-  final String availableCount;
+  final String heroCount;
+  final String heroUnit;
+  final String totalInwardCount;
   final String soldCount;
   final IconData icon;
   final Color accentColor;
@@ -13,8 +14,9 @@ class KpiCard extends StatelessWidget {
   const KpiCard({
     super.key,
     required this.title,
-    required this.totalCount,
-    required this.availableCount,
+    required this.heroCount,
+    this.heroUnit = 'in stock',
+    required this.totalInwardCount,
     required this.soldCount,
     required this.icon,
     this.accentColor = AppTheme.primaryGreen,
@@ -23,8 +25,8 @@ class KpiCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final parsedTotal = int.tryParse(totalCount);
-    final parsedAvail = int.tryParse(availableCount);
+    final parsedHero = int.tryParse(heroCount);
+    final parsedTotal = int.tryParse(totalInwardCount);
     final parsedSold = int.tryParse(soldCount);
 
     return Container(
@@ -80,10 +82,10 @@ class KpiCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryGreen.withValues(alpha: 0.12),
+                  color: AppTheme.surfaceLight,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: AppTheme.primaryGreen.withValues(alpha: 0.2),
+                    color: AppTheme.cardBorder,
                     width: 1,
                   ),
                 ),
@@ -93,39 +95,20 @@ class KpiCard extends StatelessWidget {
                     Container(
                       width: 6,
                       height: 6,
-                      decoration: const BoxDecoration(
-                        color: AppTheme.primaryGreen,
+                      decoration: BoxDecoration(
+                        color: accentColor,
                         shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 5),
-                    if (parsedAvail != null)
-                      TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: parsedAvail.toDouble()),
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 180),
-                        curve: Curves.easeOutCubic,
-                        builder: (context, val, child) {
-                          return Text(
-                            '${val.toInt()} Avail',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.darkGreen,
-                            ),
-                          );
-                        },
-                      )
-                    else
-                      Text(
-                        '$availableCount Avail',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.darkGreen,
-                        ),
+                    Text(
+                      'Total Inward: $totalInwardCount',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textDark,
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -136,9 +119,9 @@ class KpiCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              if (parsedTotal != null)
+              if (parsedHero != null)
                 TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: parsedTotal.toDouble()),
+                  tween: Tween(begin: 0, end: parsedHero.toDouble()),
                   duration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : const Duration(milliseconds: 180),
@@ -157,7 +140,7 @@ class KpiCard extends StatelessWidget {
                 )
               else
                 Text(
-                  totalCount,
+                  heroCount,
                   style: const TextStyle(
                     fontSize: 32,
                     fontWeight: FontWeight.w900,
@@ -166,9 +149,9 @@ class KpiCard extends StatelessWidget {
                   ),
                 ),
               const SizedBox(width: 8),
-              const Text(
-                'total units',
-                style: TextStyle(
+              Text(
+                heroUnit,
+                style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: AppTheme.textMuted,
@@ -185,16 +168,16 @@ class KpiCard extends StatelessWidget {
               Row(
                 children: [
                   const Text(
-                    'In Stock: ',
+                    'Total Inward: ',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
                       color: AppTheme.textMuted,
                     ),
                   ),
-                  if (parsedAvail != null)
+                  if (parsedTotal != null)
                     TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: parsedAvail.toDouble()),
+                      tween: Tween(begin: 0, end: parsedTotal.toDouble()),
                       duration: MediaQuery.disableAnimationsOf(context)
                           ? Duration.zero
                           : const Duration(milliseconds: 180),
@@ -205,18 +188,18 @@ class KpiCard extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
-                            color: AppTheme.darkGreen,
+                            color: AppTheme.textDark,
                           ),
                         );
                       },
                     )
                   else
                     Text(
-                      availableCount,
+                      totalInwardCount,
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        color: AppTheme.darkGreen,
+                        color: AppTheme.textDark,
                       ),
                     ),
                 ],

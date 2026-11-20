@@ -46,4 +46,9 @@ class AppLogger {
       developer.log(message, name: 'IN_APP_ERROR', level: 900);
     }
   }
+
+  /// Informational log for debug/audit purposes
+  static void logInfo(String message) {
+    developer.log(message, name: 'APP_INFO');
+  }
 }

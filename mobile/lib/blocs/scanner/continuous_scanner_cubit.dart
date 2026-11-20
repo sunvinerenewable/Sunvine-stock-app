@@ -47,8 +47,10 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
   void setScanMode(ScanMode mode) {
     if (!_canEditTray || mode == state.scanMode) return;
     if (state.stagingItems.isNotEmpty) {
+      final modeName = state.scanMode == ScanMode.inward ? 'Inward' : 'Outward';
       _alert(
-          AlertType.warning, 'Save or clear the tray before switching modes.');
+          AlertType.warning,
+          'Pending $modeName items (${state.stagingItems.length}) in tray! Save batch or clear tray to switch modes.');
       return;
     }
     _lastScannedTime.clear();

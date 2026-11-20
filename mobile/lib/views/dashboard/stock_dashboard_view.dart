@@ -154,8 +154,9 @@ class _StockDashboardViewState extends State<StockDashboardView>
                     child: KpiCard(
                       title: 'Solar Panels Stock',
                       icon: LucideIcons.zap,
-                      totalCount: '${state.totalPanels}',
-                      availableCount: '${state.availablePanels}',
+                      heroCount: '${state.availablePanels}',
+                      heroUnit: 'in stock',
+                      totalInwardCount: '${state.totalPanels}',
                       soldCount: '${state.dispatchedPanels}',
                       accentColor: AppTheme.primaryGreen,
                       subDetail: Row(
@@ -190,8 +191,9 @@ class _StockDashboardViewState extends State<StockDashboardView>
                     child: KpiCard(
                       title: 'Solar Inverters Stock',
                       icon: LucideIcons.boxes,
-                      totalCount: '${state.totalInverters}',
-                      availableCount: '${state.availableInverters}',
+                      heroCount: '${state.availableInverters}',
+                      heroUnit: 'in stock',
+                      totalInwardCount: '${state.totalInverters}',
                       soldCount: '${state.dispatchedInverters}',
                       accentColor: Colors.blue.shade700,
                     ),

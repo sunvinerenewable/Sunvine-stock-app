@@ -155,7 +155,7 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
                               border: Border.all(color: AppTheme.cardBorder),
                             ),
                             child: Text(
-                              '${e.key}: ${e.value} pcs',
+                              '${e.key}: ${e.value} in stock',
                               style: const TextStyle(
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.w600,

@@ -1292,6 +1292,9 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
       icon = LucideIcons.alertCircle;
     }
 
+    final isTraySwitchBlock =
+        alert.message.contains('in tray! Save batch or clear tray');
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -1299,20 +1302,89 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: border),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: textCol),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              alert.message,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: textCol,
+          Row(
+            children: [
+              Icon(icon, size: 16, color: textCol),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  alert.message,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: textCol,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
+          if (isTraySwitchBlock) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    side: BorderSide(color: Colors.red.shade300),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    backgroundColor: Colors.white,
+                  ),
+                  onPressed: () {
+                    context.read<ContinuousScannerCubit>().clearStaging();
+                  },
+                  child: Text(
+                    'Clear Tray',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.red.shade700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    backgroundColor: AppTheme.primaryGreen,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onPressed: () {
+                    final cubit = context.read<ContinuousScannerCubit>();
+                    if (cubit.state.scanMode == ScanMode.inward) {
+                      cubit.openInwardSummaryModal();
+                    } else {
+                      cubit.beginOutwardSave();
+                    }
+                  },
+                  child: Text(
+                    context.read<ContinuousScannerCubit>().state.scanMode ==
+                            ScanMode.inward
+                        ? 'Save Batch'
+                        : 'Confirm Outward',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
