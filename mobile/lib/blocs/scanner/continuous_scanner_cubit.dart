@@ -355,7 +355,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
               message: message,
             ),
           ));
-          if (await _draftWrite) await _soundService.playSuccessBeep();
+          unawaited(_soundService.playSuccessBeep());
         } else {
           await _soundService.playErrorWarning();
           emit(state.copyWith(
@@ -421,7 +421,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
               message: message,
             ),
           ));
-          if (await _draftWrite) await _soundService.playSuccessBeep();
+          unawaited(_soundService.playSuccessBeep());
         } else {
           await _soundService.playErrorWarning();
           emit(state.copyWith(
@@ -521,7 +521,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
           message: '✓ Added $norm (${state.brand} ${state.wattageOrCap})',
         ),
       ));
-      if (await _draftWrite) await _soundService.playSuccessBeep();
+      unawaited(_soundService.playSuccessBeep());
     } else {
       // OUTWARD (Live stock verification against Supabase)
       final check = await _supabaseService.checkSerialStatus(norm);
@@ -613,7 +613,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
           message: 'Staged $norm for dispatch (${itemObj.brand}).',
         ),
       ));
-      if (await _draftWrite) await _soundService.playSuccessBeep();
+      unawaited(_soundService.playSuccessBeep());
     }
   }
 
@@ -693,30 +693,11 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         remarks: finalRemarks.isNotEmpty ? finalRemarks : null,
       );
 
-      // Generate Inward Excel if requested
-      if (exportExcel) {
-        try {
-          final file = await ExcelExportService.generateInwardExcel(
-            batchCode: batchCode,
-            supplierName: supplier,
-            inwardDate: DateTime.now().toIso8601String().split('T').first,
-            challanNo: challan,
-            vehicleNo: vehicle,
-            remarks: finalRemarks.isNotEmpty ? finalRemarks : null,
-            items: state.stagingItems,
-          );
-          await ExcelExportService.shareExcelFile(
-              file, 'Sunvine Inward Manifest - $batchCode');
-        } catch (excelErr, stack) {
-          AppLogger.logError(
-              'Excel generation failed for inward: $excelErr', stack);
-        }
-      }
-
-      await _soundService.playBatchSaved();
-
-      if (isClosed) return true;
+      final savedItems = List<Map<String, dynamic>>.from(state.stagingItems);
       _lastScannedTime.clear();
+      unawaited(_soundService.playBatchSaved());
+
+      // Instantly acknowledge successful inward save
       emit(state.copyWith(
         isSaving: false,
         stagingItems: [],
@@ -729,6 +710,29 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
           message: '🎉 Inward batch $batchCode saved successfully!',
         ),
       ));
+
+      // Asynchronously generate and share Excel without keeping UI locked
+      if (exportExcel) {
+        unawaited(() async {
+          try {
+            final file = await ExcelExportService.generateInwardExcel(
+              batchCode: batchCode,
+              supplierName: supplier,
+              inwardDate: DateTime.now().toIso8601String().split('T').first,
+              challanNo: challan,
+              vehicleNo: vehicle,
+              remarks: finalRemarks.isNotEmpty ? finalRemarks : null,
+              items: savedItems,
+            );
+            await ExcelExportService.shareExcelFile(
+                file, 'Sunvine Inward Manifest - $batchCode');
+          } catch (excelErr, stack) {
+            AppLogger.logError(
+                'Excel generation failed for inward: $excelErr', stack);
+          }
+        }());
+      }
+
       return true;
     } catch (e, stackTrace) {
       AppLogger.logError('Save Inward Batch Failed: $e', stackTrace);
@@ -866,50 +870,58 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         items: batch.stagingItems,
       );
       committed = true;
-      if (isClosed) return;
       _lastScannedTime.clear();
+      unawaited(_soundService.playBatchSaved());
+
+      // Instantly acknowledge successful dispatch
       emit(state.copyWith(
+        isSaving: false,
         stagingItems: [],
         challanNo: '',
         vehicleNo: '',
         remarks: '',
         existingTodayDispatches: [],
         showOutwardSummaryModal: false,
+        lastAlert: ScanAlert(
+          type: AlertType.success,
+          message: '🎉 Dispatch $sessionId confirmed and saved!',
+        ),
       ));
 
+      // Asynchronously generate and share Excel without keeping UI locked
       if (exportExcel) {
-        try {
-          final previous = batch.existingTodayDispatches.take(
-            mergeWithPrevious ? batch.existingTodayDispatches.length : 0,
-          );
-          final sessionIds = [
-            for (final prior in previous) prior.id,
-            session.id
-          ];
-          final items =
-              await _supabaseService.getDispatchItemsForSessions(sessionIds);
-          final expected = previous.fold<int>(batch.stagingItems.length,
-              (sum, prior) => sum + prior.totalPanels + prior.totalInverters);
-          if (items.length != expected)
-            throw StateError('Dispatch export is missing line items');
-          final file = await ExcelExportService.generateDispatchExcel(
-            dispatchId: session.id,
-            partyName: session.partyName,
-            dispatchDate: session.dispatchDate,
-            challanNo: session.challanNo,
-            vehicleNo: session.vehicleNo,
-            items: items,
-            isMerged: mergeWithPrevious,
-          );
-          await ExcelExportService.shareExcelFile(file, 'Sunvine Dispatch');
-        } catch (excelErr, stack) {
-          AppLogger.logError(
-              'Excel generation failed for dispatch: $excelErr', stack);
-        }
+        unawaited(() async {
+          try {
+            final previous = batch.existingTodayDispatches.take(
+              mergeWithPrevious ? batch.existingTodayDispatches.length : 0,
+            );
+            final sessionIds = [
+              for (final prior in previous) prior.id,
+              session.id
+            ];
+            final items =
+                await _supabaseService.getDispatchItemsForSessions(sessionIds);
+            final expected = previous.fold<int>(batch.stagingItems.length,
+                (sum, prior) => sum + prior.totalPanels + prior.totalInverters);
+            if (items.length != expected) {
+              throw StateError('Dispatch export is missing line items');
+            }
+            final file = await ExcelExportService.generateDispatchExcel(
+              dispatchId: session.id,
+              partyName: session.partyName,
+              dispatchDate: session.dispatchDate,
+              challanNo: session.challanNo,
+              vehicleNo: session.vehicleNo,
+              items: items,
+              isMerged: mergeWithPrevious,
+            );
+            await ExcelExportService.shareExcelFile(file, 'Sunvine Dispatch');
+          } catch (excelErr, stack) {
+            AppLogger.logError(
+                'Excel generation failed for dispatch: $excelErr', stack);
+          }
+        }());
       }
-
-      await _soundService.playBatchSaved();
-      _alert(AlertType.success, '🎉 Dispatch $sessionId confirmed and saved!');
     } catch (e, stackTrace) {
       AppLogger.logError('Confirm Outward Dispatch Failed: $e', stackTrace);
       await _soundService.playSaveError();

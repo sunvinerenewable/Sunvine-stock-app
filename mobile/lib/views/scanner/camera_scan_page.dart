@@ -28,8 +28,21 @@ class _CameraScanPageState extends State<CameraScanPage>
   );
 
   static Future<void> _cameraWork = Future.value();
-  bool _active = true;
-  bool _busy = false;
+  bool _userPaused = false;
+  bool _idlePaused = false;
+  bool _dialogOpen = false;
+  final Map<String, int> _recentDetections = {};
+
+  bool get _isPaused => _userPaused || _idlePaused;
+
+  bool get _shouldScan =>
+      !_userPaused &&
+      !_idlePaused &&
+      !_dialogOpen &&
+      mounted &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
   Color? _flashBorderColor;
   Timer? _flashTimer;
   Timer? _idleTimer;
@@ -51,9 +64,7 @@ class _CameraScanPageState extends State<CameraScanPage>
 
   void _syncCamera() => _queue(() async {
         if (!mounted) return;
-        if (_active &&
-            WidgetsBinding.instance.lifecycleState ==
-                AppLifecycleState.resumed) {
+        if (_shouldScan) {
           if (!_camera.value.isRunning) {
             await _camera.start();
           }
@@ -65,29 +76,40 @@ class _CameraScanPageState extends State<CameraScanPage>
         }
       });
 
-  void _setActive(bool active) {
+  void _togglePause() {
     _idleTimer?.cancel();
-    setState(() => _active = active);
+    setState(() {
+      _userPaused = !_userPaused;
+      _idlePaused = false;
+    });
+    _syncCamera();
+  }
+
+  void _resumeFromPause() {
+    _idleTimer?.cancel();
+    setState(() {
+      _userPaused = false;
+      _idlePaused = false;
+    });
     _syncCamera();
   }
 
   // Auto-pause after 60 seconds of no scan activity to conserve battery
   void _resetIdleTimer() {
     _idleTimer?.cancel();
+    if (_isPaused) return;
     _idleTimer = Timer(const Duration(seconds: 60), () {
-      if (mounted && _active) {
-        _setActive(false);
+      if (mounted && !_userPaused) {
+        setState(() => _idlePaused = true);
+        _syncCamera();
       }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      _setActive(false);
-    } else if (state == AppLifecycleState.resumed && _active) {
-      _syncCamera();
-    }
+    // Clean lifecycle recovery: stops on background, restarts on foreground if not user paused
+    _syncCamera();
   }
 
   @override
@@ -108,161 +130,179 @@ class _CameraScanPageState extends State<CameraScanPage>
   }
 
   void _onDetect(BarcodeCapture capture) {
-    if (!_active || _busy || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!_shouldScan) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _recentDetections.removeWhere((_, time) => now - time >= 1200);
+
     for (final barcode in capture.barcodes) {
       final raw = barcode.rawValue;
-      if (raw != null && raw.trim().isNotEmpty) {
-        _resetIdleTimer();
-        unawaited(_stageSerial(raw));
-        break;
-      }
-    }
-  }
+      if (raw == null || raw.trim().isEmpty) continue;
+      final clean = raw.trim();
 
-  Future<void> _stageSerial(String serial, {String? replaceId}) async {
-    setState(() => _busy = true);
-    try {
-      await context
-          .read<ContinuousScannerCubit>()
-          .processBarcode(serial, replaceId: replaceId);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      // Non-blocking local debounce per distinct barcode content
+      final last = _recentDetections[clean] ?? 0;
+      if (now - last < 1200) continue;
+      _recentDetections[clean] = now;
+
+      _resetIdleTimer();
+      // Decoupled intake: send directly to cubit without freezing the viewfinder for other distinct labels
+      context.read<ContinuousScannerCubit>().processBarcode(clean);
+      break;
     }
   }
 
   Future<void> _editSerial(Map<String, dynamic> item) async {
     final serial = item['rawSerial'] as String? ?? '';
     final id = item['id'] as String? ?? serial;
-    final resume = _active;
-    _setActive(false);
+    _dialogOpen = true;
+    _syncCamera();
 
-    final editCtrl = TextEditingController(text: serial);
-    final newSerial = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Edit Serial',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-        content: TextField(
-          controller: editCtrl,
-          autofocus: true,
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            labelText: 'Barcode Serial',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryGreen,
-              foregroundColor: Colors.white,
+    try {
+      final editCtrl = TextEditingController(text: serial);
+      final newSerial = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Edit Serial',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          content: TextField(
+            controller: editCtrl,
+            autofocus: true,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(
+              labelText: 'Barcode Serial',
+              border: OutlineInputBorder(),
             ),
-            onPressed: () {
-              final text = editCtrl.text.trim();
-              if (text.isNotEmpty) Navigator.pop(ctx, text);
-            },
-            child: const Text('Update'),
           ),
-        ],
-      ),
-    );
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                final text = editCtrl.text.trim();
+                if (text.isNotEmpty) Navigator.pop(ctx, text);
+              },
+              child: const Text('Update'),
+            ),
+          ],
+        ),
+      );
 
-    if (newSerial != null && newSerial.isNotEmpty && mounted) {
-      await _stageSerial(newSerial, replaceId: id);
+      if (newSerial != null && newSerial.isNotEmpty && mounted) {
+        await context
+            .read<ContinuousScannerCubit>()
+            .processBarcode(newSerial, replaceId: id);
+      }
+    } finally {
+      _dialogOpen = false;
+      _syncCamera();
     }
-    if (mounted && resume) _setActive(true);
   }
 
   Future<void> _confirmDelete(Map<String, dynamic> item) async {
     final serial = item['serialNormalized'] as String? ?? '';
     final id = item['id'] as String? ?? serial;
-    final resume = _active;
-    _setActive(false);
+    _dialogOpen = true;
+    _syncCamera();
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete scan?',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-        content: Text(
-          'Remove "$serial" from this batch?',
-          style: const TextStyle(fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Delete scan?',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          content: Text(
+            'Remove "$serial" from this batch?',
+            style: const TextStyle(fontSize: 13),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.warningRed,
-              foregroundColor: Colors.white,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
             ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.warningRed,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
 
-    if (confirmed == true && mounted) {
-      context.read<ContinuousScannerCubit>().removeItem(id);
+      if (confirmed == true && mounted) {
+        context.read<ContinuousScannerCubit>().removeItem(id);
+      }
+    } finally {
+      _dialogOpen = false;
+      _syncCamera();
     }
-    if (mounted && resume) _setActive(true);
   }
 
   Future<void> _openManualEntry() async {
-    final resume = _active;
-    _setActive(false);
+    _dialogOpen = true;
+    _syncCamera();
 
-    final ctrl = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Manual Entry',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            hintText: 'Type serial number...',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryGreen,
-              foregroundColor: Colors.white,
+    try {
+      final ctrl = TextEditingController();
+      final result = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Manual Entry',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(
+              hintText: 'Type serial number...',
+              border: OutlineInputBorder(),
             ),
-            onPressed: () {
-              final text = ctrl.text.trim();
-              if (text.isNotEmpty) Navigator.pop(ctx, text);
-            },
-            child: const Text('Add Serial'),
           ),
-        ],
-      ),
-    );
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                final text = ctrl.text.trim();
+                if (text.isNotEmpty) Navigator.pop(ctx, text);
+              },
+              child: const Text('Add Serial'),
+            ),
+          ],
+        ),
+      );
 
-    if (result != null && result.isNotEmpty && mounted) {
-      await _stageSerial(result);
+      if (result != null && result.isNotEmpty && mounted) {
+        await context
+            .read<ContinuousScannerCubit>()
+            .processBarcode(result);
+      }
+    } finally {
+      _dialogOpen = false;
+      _syncCamera();
     }
-    if (mounted && resume) _setActive(true);
   }
 
   @override
@@ -310,7 +350,7 @@ class _CameraScanPageState extends State<CameraScanPage>
                         child: _ScanGuidePainterWidget(
                           guideRect: guideRect,
                           flashColor: _flashBorderColor,
-                          isActive: _active,
+                          isActive: !_isPaused,
                         ),
                       ),
                     ],
@@ -327,7 +367,7 @@ class _CameraScanPageState extends State<CameraScanPage>
               ),
 
               // 3. Paused Overlay / Resume Banner
-              if (!_active)
+              if (_isPaused)
                 Positioned(
                   top: MediaQuery.of(context).size.height * 0.36,
                   left: 24,
@@ -345,12 +385,19 @@ class _CameraScanPageState extends State<CameraScanPage>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(LucideIcons.pauseCircle,
-                              color: Colors.amber, size: 20),
+                          Icon(
+                            _idlePaused
+                                ? LucideIcons.clock
+                                : LucideIcons.pauseCircle,
+                            color: Colors.amber,
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
-                          const Text(
-                            'Scanner Paused',
-                            style: TextStyle(
+                          Text(
+                            _idlePaused
+                                ? 'Paused (Idle timeout)'
+                                : 'Scanner Paused',
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
@@ -368,7 +415,7 @@ class _CameraScanPageState extends State<CameraScanPage>
                                 borderRadius: BorderRadius.circular(14),
                               ),
                             ),
-                            onPressed: () => _setActive(true),
+                            onPressed: _resumeFromPause,
                             child: const Text('Resume',
                                 style: TextStyle(
                                     fontSize: 12, fontWeight: FontWeight.bold)),
@@ -545,24 +592,26 @@ class _CameraScanPageState extends State<CameraScanPage>
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(
-                      color: _active
+                      color: !_isPaused
                           ? Colors.white.withValues(alpha: 0.25)
                           : AppTheme.accentLime,
                     ),
-                    foregroundColor: _active ? Colors.white70 : AppTheme.accentLime,
+                    foregroundColor:
+                        !_isPaused ? Colors.white70 : AppTheme.accentLime,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                     padding: const EdgeInsets.symmetric(vertical: 10),
                   ),
-                  onPressed: () => _setActive(!_active),
+                  onPressed: _togglePause,
                   icon: Icon(
-                    _active ? LucideIcons.pause : LucideIcons.play,
+                    !_isPaused ? LucideIcons.pause : LucideIcons.play,
                     size: 16,
                   ),
                   label: Text(
-                    _active ? 'Pause' : 'Resume',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    !_isPaused ? 'Pause' : 'Resume',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
