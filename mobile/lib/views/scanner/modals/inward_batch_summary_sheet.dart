@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../config/theme.dart';
+import '../../widgets/physical_keyboard_fallback.dart';
 
 class InwardBatchSummarySheet extends StatefulWidget {
   final String batchCode;
@@ -153,6 +154,8 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
             TextField(
               controller: _remarksController,
               decoration: InputDecoration(
+                suffixIcon: const ScannerKeyboardButton(),
+                suffixIconConstraints: const BoxConstraints(),
                 labelText: 'Batch Notes / Remarks (Optional)',
                 hintText: 'e.g. Received in good condition, pallet 2 of 4',
                 labelStyle: const TextStyle(fontSize: 12, color: AppTheme.textMuted),

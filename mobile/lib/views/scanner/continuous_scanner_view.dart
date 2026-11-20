@@ -17,6 +17,7 @@ import 'widgets/staging_tray_list.dart';
 import 'modals/outward_merge_dialog.dart';
 import 'modals/inward_batch_summary_sheet.dart';
 import 'modals/outward_dispatch_summary_sheet.dart';
+import '../widgets/physical_keyboard_fallback.dart';
 
 class ContinuousScannerView extends StatefulWidget {
   const ContinuousScannerView({super.key, required this.active});
@@ -37,7 +38,6 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   final _customerCtrl = TextEditingController();
   Future<List<PartyModel>>? _suppliers;
   Future<List<BrandModel>>? _brandsFuture;
-
 
   @override
   void didUpdateWidget(ContinuousScannerView oldWidget) {
@@ -390,6 +390,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                       ),
                       textCapitalization: TextCapitalization.characters,
                       decoration: InputDecoration(
+                        suffixIcon: const ScannerKeyboardButton(),
+                        suffixIconConstraints: const BoxConstraints(),
                         hintText: 'Manual serial or Bluetooth Gun scan...',
                         hintStyle: const TextStyle(fontSize: 11),
                         filled: true,
@@ -653,6 +655,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('Add Brand',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
@@ -664,6 +667,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               autofocus: true,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
+                suffixIcon: ScannerKeyboardButton(),
+                suffixIconConstraints: BoxConstraints(),
                 labelText: 'Brand Name',
                 hintText: 'e.g. Waaree energies',
                 isDense: true,
@@ -674,6 +679,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
             TextField(
               controller: capCtrl,
               decoration: InputDecoration(
+                suffixIcon: const ScannerKeyboardButton(),
+                suffixIconConstraints: const BoxConstraints(),
                 labelText: currentType == 'INVERTER' ? 'Capacity' : 'Wattage',
                 hintText: currentType == 'INVERTER' ? 'e.g. 5kW' : 'e.g. 550W',
                 isDense: true,
@@ -953,6 +960,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   onChanged: cubit.setChallanNo,
                   style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
                   decoration: const InputDecoration(
+                    suffixIcon: ScannerKeyboardButton(),
+                    suffixIconConstraints: BoxConstraints(),
                     labelText: 'Inward Challan / PO No.',
                     isDense: true,
                     contentPadding:
@@ -969,6 +978,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   onChanged: cubit.setVehicleNo,
                   style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
                   decoration: const InputDecoration(
+                    suffixIcon: ScannerKeyboardButton(),
+                    suffixIconConstraints: BoxConstraints(),
                     labelText: 'Vehicle No',
                     isDense: true,
                     contentPadding:
@@ -1012,6 +1023,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
             onChanged: cubit.setCustomerName,
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             decoration: InputDecoration(
+              suffixIcon: const ScannerKeyboardButton(),
+              suffixIconConstraints: const BoxConstraints(),
               labelText: 'Customer / Party Name *',
               hintText: 'Enter customer or company name',
               isDense: true,
@@ -1035,6 +1048,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   onChanged: cubit.setChallanNo,
                   style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
                   decoration: const InputDecoration(
+                    suffixIcon: ScannerKeyboardButton(),
+                    suffixIconConstraints: BoxConstraints(),
                     labelText: 'Challan / Inv No',
                     isDense: true,
                     contentPadding:
@@ -1051,6 +1066,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   onChanged: cubit.setVehicleNo,
                   style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
                   decoration: const InputDecoration(
+                    suffixIcon: ScannerKeyboardButton(),
+                    suffixIconConstraints: BoxConstraints(),
                     labelText: 'Vehicle No',
                     isDense: true,
                     contentPadding:

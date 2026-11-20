@@ -10,7 +10,9 @@ import '../../services/excel_export_service.dart';
 import '../../services/supabase_service.dart';
 import '../dashboard/stock_dashboard_view.dart';
 import '../scanner/continuous_scanner_view.dart';
+import '../scanner/scanner_manual_page.dart';
 import 'widgets/bottom_nav_dock.dart';
+import '../widgets/physical_keyboard_fallback.dart';
 
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
@@ -51,13 +53,19 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               TextFormField(
-                decoration: const InputDecoration(labelText: 'Exact serial'),
+                decoration: const InputDecoration(
+                    suffixIcon: ScannerKeyboardButton(),
+                    suffixIconConstraints: BoxConstraints(),
+                    labelText: 'Exact serial'),
                 validator: (value) =>
                     value?.trim().isNotEmpty == true ? null : 'Enter a serial',
                 onSaved: (value) => serial = value!.trim(),
               ),
               TextFormField(
-                decoration: const InputDecoration(labelText: 'Brand'),
+                decoration: const InputDecoration(
+                    suffixIcon: ScannerKeyboardButton(),
+                    suffixIconConstraints: BoxConstraints(),
+                    labelText: 'Brand'),
                 validator: (value) =>
                     value?.trim().isNotEmpty == true ? null : 'Enter the brand',
                 onSaved: (value) => brand = value!.trim(),
@@ -172,6 +180,25 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.surfaceLight,
+      drawer: Drawer(
+        child: SafeArea(
+          child: ListView(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.menu_book_outlined),
+                title: const Text('Scanner Manual'),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.push<void>(MaterialPageRoute(
+                    builder: (_) => const ScannerManualPage(),
+                  ));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
       appBar: AppBar(
         toolbarHeight: 68,
         elevation: 0,
@@ -257,6 +284,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 stagingCount: stagingCount,
                 onIndexChanged: (idx) {
                   if (idx == _activeTab) return;
+                  FocusManager.instance.primaryFocus?.unfocus();
                   setState(() => _activeTab = idx);
                   _pageController.animateToPage(
                     idx,

@@ -9,6 +9,7 @@ import '../../../config/theme.dart';
 import '../../../services/app_logger.dart';
 import '../../../blocs/scanner/continuous_scanner_cubit.dart';
 import '../../../blocs/scanner/continuous_scanner_state.dart';
+import '../widgets/physical_keyboard_fallback.dart';
 
 /// Full-screen camera scanner page (Concept B).
 /// Immersive viewfinder with zero-shift overlay for the latest scanned item,
@@ -216,6 +217,7 @@ class _CameraScanPageState extends State<CameraScanPage>
       final newSerial = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
+          scrollable: true,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text('Edit Serial',
@@ -226,6 +228,8 @@ class _CameraScanPageState extends State<CameraScanPage>
             style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
             textCapitalization: TextCapitalization.characters,
             decoration: const InputDecoration(
+              suffixIcon: ScannerKeyboardButton(),
+              suffixIconConstraints: BoxConstraints(),
               labelText: 'Barcode Serial',
               border: OutlineInputBorder(),
             ),
@@ -310,6 +314,7 @@ class _CameraScanPageState extends State<CameraScanPage>
       final result = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
+          scrollable: true,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Text('Manual Entry',
@@ -320,6 +325,8 @@ class _CameraScanPageState extends State<CameraScanPage>
             style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
             textCapitalization: TextCapitalization.characters,
             decoration: const InputDecoration(
+              suffixIcon: ScannerKeyboardButton(),
+              suffixIconConstraints: BoxConstraints(),
               hintText: 'Type serial number...',
               border: OutlineInputBorder(),
             ),

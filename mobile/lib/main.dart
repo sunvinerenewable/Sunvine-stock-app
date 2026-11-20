@@ -15,6 +15,7 @@ import 'blocs/scanner/continuous_scanner_cubit.dart';
 import 'blocs/scanner/continuous_scanner_state.dart';
 import 'blocs/party/party_cubit.dart';
 import 'views/home/main_navigation_screen.dart';
+import 'views/widgets/physical_keyboard_fallback.dart';
 import 'views/splash/splash_screen.dart';
 
 const _requireSignIn = bool.fromEnvironment('SCANNER_REQUIRE_SIGN_IN');
@@ -188,6 +189,7 @@ Future<Widget> _initializeApp() async {
           title: 'Sunvine Scanner',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
+          builder: buildPhysicalKeyboardFallback,
           home: const MainNavigationScreen(),
         ),
       ),
@@ -215,6 +217,7 @@ class SunvineScannerApp extends StatelessWidget {
       title: 'Sunvine Scanner',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
+      builder: buildPhysicalKeyboardFallback,
       home: database == null
           ? const Scaffold(
               body: Center(
@@ -280,11 +283,17 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
           TextField(
               controller: _email,
               keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Work email')),
+              decoration: const InputDecoration(
+                  suffixIcon: ScannerKeyboardButton(),
+                  suffixIconConstraints: BoxConstraints(),
+                  labelText: 'Work email')),
           TextField(
               controller: _password,
               obscureText: true,
-              decoration: const InputDecoration(labelText: 'Password')),
+              decoration: const InputDecoration(
+                  suffixIcon: ScannerKeyboardButton(),
+                  suffixIconConstraints: BoxConstraints(),
+                  labelText: 'Password')),
           if (_error != null) Text(_error!),
           const SizedBox(height: 16),
           FilledButton(

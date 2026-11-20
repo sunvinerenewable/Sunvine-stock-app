@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../config/theme.dart';
 import '../../../models/dispatch_session_model.dart';
+import '../../widgets/physical_keyboard_fallback.dart';
 
 class OutwardDispatchSummarySheet extends StatefulWidget {
   final String dispatchCode;
@@ -134,6 +135,8 @@ class _OutwardDispatchSummarySheetState
               controller: _customerController,
               textCapitalization: TextCapitalization.words,
               decoration: InputDecoration(
+                suffixIcon: const ScannerKeyboardButton(),
+                suffixIconConstraints: const BoxConstraints(),
                 labelText: 'Customer / Party Name *',
                 hintText: 'Enter customer name',
                 labelStyle:
@@ -265,6 +268,8 @@ class _OutwardDispatchSummarySheetState
             TextField(
               controller: _remarksController,
               decoration: InputDecoration(
+                suffixIcon: const ScannerKeyboardButton(),
+                suffixIconConstraints: const BoxConstraints(),
                 labelText: 'Remarks / Notes (Optional)',
                 hintText: 'e.g. Paid in cash, gate pass issued',
                 labelStyle:

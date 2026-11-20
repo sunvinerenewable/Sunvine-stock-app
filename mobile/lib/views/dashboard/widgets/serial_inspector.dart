@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../config/theme.dart';
 import '../../../models/inventory_item_model.dart';
+import '../../widgets/physical_keyboard_fallback.dart';
 
 class SerialInspector extends StatefulWidget {
   final List<InventoryItemModel> allItems;
@@ -79,6 +80,8 @@ class _SerialInspectorState extends State<SerialInspector> {
               fontWeight: FontWeight.w600,
             ),
             decoration: InputDecoration(
+              suffixIcon: const ScannerKeyboardButton(),
+              suffixIconConstraints: const BoxConstraints(),
               hintText: 'Type part of a serial or scan it',
               hintStyle:
                   const TextStyle(fontSize: 12, color: AppTheme.textMuted),
