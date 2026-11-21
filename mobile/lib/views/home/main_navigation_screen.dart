@@ -13,6 +13,7 @@ import '../scanner/continuous_scanner_view.dart';
 import '../scanner/scanner_manual_page.dart';
 import 'widgets/bottom_nav_dock.dart';
 import '../widgets/physical_keyboard_fallback.dart';
+import '../widgets/app_dropdown.dart';
 
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
@@ -70,18 +71,22 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     value?.trim().isNotEmpty == true ? null : 'Enter the brand',
                 onSaved: (value) => brand = value!.trim(),
               ),
-              DropdownButtonFormField<String>(
-                initialValue: action,
-                decoration: const InputDecoration(labelText: 'Movement'),
+              const SizedBox(height: 10),
+              AppDropdown<String>(
+                label: 'Movement',
+                value: action,
+                searchable: false,
                 items: const [
-                  DropdownMenuItem(
-                      value: 'RETURN', child: Text('Receive into quarantine')),
-                  DropdownMenuItem(
-                      value: 'AVAILABLE', child: Text('Inspection passed')),
-                  DropdownMenuItem(
-                      value: 'DAMAGED', child: Text('Mark damaged')),
+                  AppDropdownItem(
+                      value: 'RETURN', label: 'Receive into quarantine'),
+                  AppDropdownItem(
+                      value: 'AVAILABLE', label: 'Inspection passed'),
+                  AppDropdownItem(
+                      value: 'DAMAGED', label: 'Mark damaged'),
                 ],
-                onChanged: (value) => action = value!,
+                onChanged: (value) {
+                  if (value != null) action = value;
+                },
               ),
             ]),
           ),
@@ -240,63 +245,43 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: Stack(
-        children: [
-          // Smooth sliding page view preserving state and camera lifecycle
-          PageView(
-            controller: _pageController,
-            physics: const NeverScrollableScrollPhysics(),
-            children: [
-              const StockDashboardView(),
-              ContinuousScannerView(active: _activeTab == 1),
-            ],
-          ),
-
-          // Fade the content immediately behind the floating dock.
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 82,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: [0.0, 0.72, 1.0],
-                    colors: [
-                      Color(0x00F8FAFC),
-                      AppTheme.surfaceLight,
-                      AppTheme.surfaceLight
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          // Floating bottom navigation dock
-          BlocSelector<ContinuousScannerCubit, ContinuousScannerState, int>(
-            selector: (state) => state.stagingItems.length,
-            builder: (context, stagingCount) {
-              return BottomNavDock(
-                activeIndex: _activeTab,
-                stagingCount: stagingCount,
-                onIndexChanged: (idx) {
-                  if (idx == _activeTab) return;
-                  FocusManager.instance.primaryFocus?.unfocus();
-                  setState(() => _activeTab = idx);
-                  _pageController.animateToPage(
-                    idx,
-                    duration: const Duration(milliseconds: 250),
-                    curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+      body: SafeArea(
+        top: false,
+        bottom: MediaQuery.viewInsetsOf(context).bottom == 0,
+        child: PageView(
+          controller: _pageController,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            const StockDashboardView(),
+            ContinuousScannerView(active: _activeTab == 1),
+          ],
+        ),
+      ),
+      bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+          ? null
+          : SafeArea(
+              top: false,
+              child: BlocSelector<ContinuousScannerCubit,
+                  ContinuousScannerState, int>(
+                selector: (state) => state.stagingItems.length,
+                builder: (context, stagingCount) {
+                  return BottomNavDock(
+                    activeIndex: _activeTab,
+                    stagingCount: stagingCount,
+                    onIndexChanged: (idx) {
+                      if (idx == _activeTab) return;
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      setState(() => _activeTab = idx);
+                      _pageController.animateToPage(
+                        idx,
+                        duration: const Duration(milliseconds: 250),
+                        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                      );
+                    },
                   );
                 },
-              );
-            },
-          ),
-        ],
-      ),
+              ),
+            ),
     );
   }
 }

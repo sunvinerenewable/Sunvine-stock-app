@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -18,6 +19,7 @@ import 'modals/outward_merge_dialog.dart';
 import 'modals/inward_batch_summary_sheet.dart';
 import 'modals/outward_dispatch_summary_sheet.dart';
 import '../widgets/physical_keyboard_fallback.dart';
+import '../widgets/app_dropdown.dart';
 
 class ContinuousScannerView extends StatefulWidget {
   const ContinuousScannerView({super.key, required this.active});
@@ -32,6 +34,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     with WidgetsBindingObserver, AutomaticKeepAliveClientMixin {
   // Camera controller removed — camera lives in CameraScanPage now.
 
+  final FocusNode _manualFocusNode = FocusNode();
   final TextEditingController _manualInputCtrl = TextEditingController();
   final _challanCtrl = TextEditingController();
   final _vehicleCtrl = TextEditingController();
@@ -44,6 +47,9 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     super.didUpdateWidget(oldWidget);
     if (widget.active != oldWidget.active) {
       context.read<ContinuousScannerCubit>().clearAlert();
+      if (widget.active) {
+        _refocusManualInput();
+      }
     }
   }
 
@@ -58,6 +64,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     _vehicleCtrl.text = draft.vehicleNo;
     _customerCtrl.text = draft.customerName;
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     if (draft.scanMode == ScanMode.outward) _loadCustomers();
   }
 
@@ -69,7 +76,9 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
+    _manualFocusNode.dispose();
     _manualInputCtrl.dispose();
     _challanCtrl.dispose();
     _vehicleCtrl.dispose();
@@ -77,8 +86,76 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     super.dispose();
   }
 
-  void _openCamera(BuildContext context) {
-    Navigator.of(context).push(
+  void _refocusManualInput() {
+    if (!mounted) return;
+    _manualFocusNode.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _manualFocusNode.canRequestFocus) {
+        _manualFocusNode.requestFocus();
+      }
+    });
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!widget.active || !mounted) return false;
+
+    // Check if a modal dialog or route is covering this screen
+    final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+    if (!isCurrentRoute) return false;
+
+    // If batch is locked or saving, ignore
+    final cubit = context.read<ContinuousScannerCubit>();
+    if (cubit.state.isSaving || cubit.state.showMergeDialog) {
+      return false;
+    }
+
+    // If manual focus node already has focus, TextField handles it natively
+    if (_manualFocusNode.hasPrimaryFocus) {
+      return false;
+    }
+
+    // If user is editing another field (e.g. Customer, Challan, Vehicle), don't intercept
+    final primaryFocus = FocusManager.instance.primaryFocus;
+    final editor =
+        primaryFocus?.context?.findAncestorStateOfType<EditableTextState>();
+    if (editor != null && editor.widget.controller != _manualInputCtrl) {
+      return false;
+    }
+
+    // Otherwise, direct the physical scanner gun input to the serial box
+    if (event is KeyDownEvent) {
+      if (event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+        final val = _manualInputCtrl.text.trim();
+        if (val.isNotEmpty) {
+          cubit.processBarcode(val);
+          _manualInputCtrl.clear();
+        }
+        _refocusManualInput();
+        return true;
+      } else if (event.logicalKey == LogicalKeyboardKey.backspace) {
+        if (_manualInputCtrl.text.isNotEmpty) {
+          _manualInputCtrl.text = _manualInputCtrl.text
+              .substring(0, _manualInputCtrl.text.length - 1);
+          _manualInputCtrl.selection =
+              TextSelection.collapsed(offset: _manualInputCtrl.text.length);
+        }
+        _refocusManualInput();
+        return true;
+      } else if (event.character != null && event.character!.isNotEmpty) {
+        _manualInputCtrl.text += event.character!;
+        _manualInputCtrl.selection =
+            TextSelection.collapsed(offset: _manualInputCtrl.text.length);
+        _refocusManualInput();
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  void _openCamera(BuildContext context) async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider.value(
           value: context.read<ContinuousScannerCubit>(),
@@ -87,6 +164,9 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
         fullscreenDialog: true,
       ),
     );
+    if (mounted) {
+      _refocusManualInput();
+    }
   }
 
   @override
@@ -234,10 +314,10 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
             top: 12,
             left: 16,
             right: 16,
-            bottom: 110,
+            bottom: 16,
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Mode Switcher (Inward vs Outward) - styled identically to BottomNavDock with sliding pill
               LayoutBuilder(
@@ -250,7 +330,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   final isOutward = state.scanMode == ScanMode.outward;
 
                   return Container(
-                    height: 46,
+                    constraints: const BoxConstraints(minHeight: 46),
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
                       color: Colors.white,
@@ -382,7 +462,9 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   Expanded(
                     child: TextField(
                       controller: _manualInputCtrl,
+                      focusNode: _manualFocusNode,
                       enabled: !batchLocked,
+                      textInputAction: TextInputAction.none,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 12,
@@ -405,10 +487,12 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                         ),
                       ),
                       onSubmitted: (val) {
-                        if (val.trim().isNotEmpty) {
-                          cubit.processBarcode(val);
+                        final text = val.trim();
+                        if (text.isNotEmpty) {
+                          cubit.processBarcode(text);
                           _manualInputCtrl.clear();
                         }
+                        _refocusManualInput();
                       },
                     ),
                   ),
@@ -426,11 +510,12 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                     onPressed: batchLocked
                         ? null
                         : () {
-                            final val = _manualInputCtrl.text;
-                            if (val.trim().isNotEmpty) {
+                            final val = _manualInputCtrl.text.trim();
+                            if (val.isNotEmpty) {
                               cubit.processBarcode(val);
                               _manualInputCtrl.clear();
                             }
+                            _refocusManualInput();
                           },
                     child: const Icon(LucideIcons.plus, size: 18),
                   ),
@@ -441,6 +526,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
 
               // Live Staging Tray Badges
               Container(
+                width: double.infinity,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
@@ -448,78 +534,105 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppTheme.cardBorder),
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Row(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final textScale =
+                        MediaQuery.textScalerOf(context).scale(11) / 11;
+                    final isCompact = constraints.maxWidth < 280 * textScale;
+
+                    final totalSummary = Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: (state.scanMode == ScanMode.inward
+                                    ? Colors.blue.shade700
+                                    : AppTheme.primaryGreen)
+                                .withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            LucideIcons.boxes,
+                            size: 15,
+                            color: state.scanMode == ScanMode.inward
+                                ? Colors.blue.shade700
+                                : AppTheme.primaryGreen,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${state.stagingItems.length}',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textDark,
+                                height: 1.1,
+                              ),
+                            ),
+                            Text(
+                              state.scanMode == ScanMode.inward
+                                  ? 'Total Inward'
+                                  : 'Total Outward',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+
+                    final pills = Wrap(
+                      alignment:
+                          isCompact ? WrapAlignment.start : WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        _buildCountPill(
+                          label: 'Panels',
+                          count: state.panelCount,
+                          icon: LucideIcons.sunMedium,
+                          color: Colors.amber.shade800,
+                        ),
+                        _buildCountPill(
+                          label: 'Inverters',
+                          count: state.inverterCount,
+                          icon: LucideIcons.zap,
+                          color: Colors.deepPurple.shade700,
+                        ),
+                      ],
+                    );
+
+                    if (isCompact) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: (state.scanMode == ScanMode.inward
-                                      ? Colors.blue.shade700
-                                      : AppTheme.primaryGreen)
-                                  .withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Icon(
-                              LucideIcons.boxes,
-                              size: 15,
-                              color: state.scanMode == ScanMode.inward
-                                  ? Colors.blue.shade700
-                                  : AppTheme.primaryGreen,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '${state.stagingItems.length}',
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppTheme.textDark,
-                                    height: 1.1,
-                                  ),
-                                ),
-                                Text(
-                                  state.scanMode == ScanMode.inward
-                                      ? 'Total Inward'
-                                      : 'Total Outward',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppTheme.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          totalSummary,
+                          const SizedBox(height: 8),
+                          pills,
                         ],
-                      ),
-                    ),
-                    Container(
-                        height: 20, width: 1, color: Colors.grey.shade200),
-                    const SizedBox(width: 6),
-                    _buildCountPill(
-                      label: 'Panels',
-                      count: state.panelCount,
-                      icon: LucideIcons.sunMedium,
-                      color: Colors.amber.shade800,
-                    ),
-                    const SizedBox(width: 5),
-                    _buildCountPill(
-                      label: 'Inverters',
-                      count: state.inverterCount,
-                      icon: LucideIcons.zap,
-                      color: Colors.deepPurple.shade700,
-                    ),
-                  ],
+                      );
+                    }
+
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        totalSummary,
+                        const SizedBox(width: 8),
+                        Flexible(child: pills),
+                      ],
+                    );
+                  },
                 ),
               ),
 
@@ -535,9 +648,11 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               const SizedBox(height: 16),
 
               // Save Action Button
-              SizedBox(
-                width: double.infinity,
-                height: 52,
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: double.infinity,
+                  minHeight: 52,
+                ),
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: state.scanMode == ScanMode.inward
@@ -629,15 +744,16 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: const [
-              Icon(LucideIcons.scanLine,
-                  size: 13, color: AppTheme.textMuted),
+              Icon(LucideIcons.scanLine, size: 13, color: AppTheme.textMuted),
               SizedBox(width: 5),
-              Text(
-                'Full-screen continuous viewfinder with instant feedback',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: AppTheme.textMuted,
-                  fontWeight: FontWeight.w600,
+              Flexible(
+                child: Text(
+                  'Full-screen continuous viewfinder with instant feedback',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: AppTheme.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -725,23 +841,33 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   Widget _buildInwardConfig(
       ContinuousScannerState state, ContinuousScannerCubit cubit) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.cardBorder),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.cardBorder, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
             'INWARD SUB-BATCH TYPE',
             style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.textMuted),
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+              color: AppTheme.textMuted,
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           LayoutBuilder(
             builder: (context, constraints) {
               const options = [
@@ -795,201 +921,143 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               );
             },
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              // Dynamic Brand selector with Add Brand button
-              Expanded(
-                flex: 3,
-                child: FutureBuilder<List<BrandModel>>(
-                  future: _brandsFuture ??=
-                      BrandService().getBrands(productType: state.productType),
-                  builder: (context, snapshot) {
-                    final brandList =
-                        snapshot.data ?? BrandService.defaultBrands;
-                    final names = brandList.map((b) => b.name).toSet();
-                    if (state.brand.isNotEmpty) names.add(state.brand);
-                    final currentBrand =
-                        names.contains(state.brand) ? state.brand : names.first;
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final textScale =
+                  MediaQuery.textScalerOf(context).scale(11) / 11;
+              final sideBySide = constraints.maxWidth >= 280 * textScale;
 
-                    return Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            key: ValueKey('${state.productType}_$currentBrand'),
-                            initialValue: currentBrand,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Brand',
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
-                              border: OutlineInputBorder(),
-                            ),
-                            items: names
-                                .map((b) => DropdownMenuItem(
-                                    value: b,
-                                    child: Text(b,
-                                        style: const TextStyle(fontSize: 12),
-                                        overflow: TextOverflow.ellipsis)))
-                                .toList(),
-                            onChanged: state.isSaving || state.isReading
-                                ? null
-                                : (v) {
-                                    if (v != null) cubit.setBrand(v);
-                                  },
+              final brandField = FutureBuilder<List<BrandModel>>(
+                future: _brandsFuture ??=
+                    BrandService().getBrands(productType: state.productType),
+                builder: (context, snapshot) {
+                  final brandList =
+                      snapshot.data ?? BrandService.defaultBrands;
+                  final names = brandList.map((b) => b.name).toSet();
+                  if (state.brand.isNotEmpty) names.add(state.brand);
+                  final currentBrand =
+                      names.contains(state.brand) ? state.brand : names.first;
+
+                  return AppDropdown<String>(
+                    key: ValueKey('${state.productType}_$currentBrand'),
+                    label: 'Brand',
+                    headerTrailing: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => _showAddBrandDialog(
+                            context, cubit, state.productType),
+                        borderRadius: BorderRadius.circular(6),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(LucideIcons.plus,
+                                  size: 11, color: AppTheme.primaryGreen),
+                              SizedBox(width: 2),
+                              Text(
+                                'Add',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryGreen,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        IconButton(
-                          icon: const Icon(LucideIcons.plusCircle, size: 18),
-                          tooltip: 'Add Brand',
-                          padding: EdgeInsets.zero,
-                          constraints:
-                              const BoxConstraints(minWidth: 28, minHeight: 28),
-                          color: AppTheme.primaryGreen,
-                          onPressed: () => _showAddBrandDialog(
-                              context, cubit, state.productType),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Wattage or Capacity Selector
-              Expanded(
-                flex: 2,
-                child: Builder(
-                  builder: (context) {
-                    final wattageItems = state.productType == 'INVERTER'
-                        ? ['3kW', '5kW', '8kW', '10kW', '15kW', '20kW']
-                        : ['540W', '545W', '550W', '580W', '600W'];
-                    final items = <String>{
-                      ...wattageItems,
-                      if (state.wattageOrCap.isNotEmpty) state.wattageOrCap,
-                    }.toList();
-                    final currentWattage = items.contains(state.wattageOrCap)
-                        ? state.wattageOrCap
-                        : items.first;
-
-                    return DropdownButtonFormField<String>(
-                      key: ValueKey('${state.productType}_$currentWattage'),
-                      initialValue: currentWattage,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: state.productType == 'INVERTER'
-                            ? 'Capacity'
-                            : 'Watt Pick',
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
-                        border: const OutlineInputBorder(),
                       ),
-                      items: items
-                          .map((w) => DropdownMenuItem(
-                              value: w,
-                              child: Text(w,
-                                  style: const TextStyle(fontSize: 12))))
-                          .toList(),
-                      onChanged: state.isSaving || state.isReading
-                          ? null
-                          : (v) {
-                              if (v != null) cubit.setWattageOrCap(v);
-                            },
-                    );
-                  },
-                ),
-              ),
-            ],
+                    ),
+                    value: currentBrand,
+                    options: names.toList(),
+                    enabled: !state.isSaving && !state.isReading,
+                    onChanged: (v) {
+                      if (v != null) cubit.setBrand(v);
+                    },
+                  );
+                },
+              );
+
+                  final isInv = state.productType == 'INVERTER';
+                  final wattageItems = isInv
+                      ? ['3kW', '5kW', '8kW', '10kW', '15kW', '20kW']
+                      : ['540W', '545W', '550W', '580W', '600W'];
+                  final items = <String>{
+                    ...wattageItems,
+                    if (state.wattageOrCap.isNotEmpty) state.wattageOrCap,
+                  }.toList();
+                  final currentWattage = items.contains(state.wattageOrCap)
+                      ? state.wattageOrCap
+                      : items.first;
+
+                  final wattField = AppDropdown<String>(
+                    key: ValueKey('${state.productType}_$currentWattage'),
+                    label: isInv ? 'Capacity' : 'Watt Pick',
+                    value: currentWattage,
+                    options: items,
+                    searchable: false,
+                    enabled: !state.isSaving && !state.isReading,
+                    onChanged: (v) {
+                      if (v != null) cubit.setWattageOrCap(v);
+                    },
+                  );
+
+              if (!sideBySide) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    brandField,
+                    const SizedBox(height: 12),
+                    wattField,
+                  ],
+                );
+              }
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 3, child: brandField),
+                  const SizedBox(width: 10),
+                  Expanded(flex: 2, child: wattField),
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           // Supplier Selector
           FutureBuilder<List<PartyModel>>(
             future: _suppliers ??=
                 context.read<SupabaseService>().getParties('SUPPLIER'),
             builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return TextButton(
-                  onPressed: () => setState(() {
-                    _suppliers =
-                        context.read<SupabaseService>().getParties('SUPPLIER');
-                  }),
-                  child: const Text('Could not load suppliers. Retry'),
-                );
-              }
-              final names = snapshot.data?.map((party) => party.name).toSet() ??
-                  <String>{};
-              return DropdownButtonFormField<String>(
-                initialValue: names.contains(state.supplierName)
+              final names =
+                  snapshot.data?.map((party) => party.name).toSet() ??
+                      <String>{};
+              final hintText = names.isEmpty
+                  ? (snapshot.connectionState == ConnectionState.waiting
+                      ? 'Loading suppliers...'
+                      : 'No suppliers listed (Optional)')
+                  : 'Select Supplier';
+              return AppDropdown<String>(
+                label: 'Supplier Name (Optional)',
+                value: names.contains(state.supplierName)
                     ? state.supplierName
                     : null,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Supplier Name',
-                  isDense: true,
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  border: OutlineInputBorder(),
-                ),
-                hint: const Text('Select Supplier (Optional)',
-                    style: TextStyle(fontSize: 12)),
-                items: [
-                  for (final name in names)
-                    DropdownMenuItem(
-                        value: name,
-                        child:
-                            Text(name, style: const TextStyle(fontSize: 12))),
-                ],
-                onChanged: state.isSaving || names.isEmpty
-                    ? null
-                    : (name) {
-                        if (name != null) cubit.setSupplierName(name);
-                      },
+                hint: hintText,
+                options: names.toList(),
+                searchable: true,
+                searchHint: 'Search supplier...',
+                enabled: !state.isSaving && names.isNotEmpty,
+                onChanged: (name) {
+                  if (name != null) cubit.setSupplierName(name);
+                },
               );
             },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           // Challan / PO No & Vehicle No side-by-side
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _challanCtrl,
-                  enabled: !state.isSaving && !state.showMergeDialog,
-                  onChanged: cubit.setChallanNo,
-                  style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                  decoration: const InputDecoration(
-                    suffixIcon: ScannerKeyboardButton(),
-                    suffixIconConstraints: BoxConstraints(),
-                    labelText: 'Inward Challan / PO No.',
-                    isDense: true,
-                    contentPadding:
-                        EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextFormField(
-                  controller: _vehicleCtrl,
-                  enabled: !state.isSaving && !state.showMergeDialog,
-                  onChanged: cubit.setVehicleNo,
-                  style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                  decoration: const InputDecoration(
-                    suffixIcon: ScannerKeyboardButton(),
-                    suffixIconConstraints: BoxConstraints(),
-                    labelText: 'Vehicle No',
-                    isDense: true,
-                    contentPadding:
-                        EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          _buildDocumentFields(state, cubit, 'Challan / PO No.'),
         ],
       ),
     );
@@ -998,88 +1066,193 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   Widget _buildOutwardConfig(
       ContinuousScannerState state, ContinuousScannerCubit cubit) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.cardBorder),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.cardBorder, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
             'OUTWARD DISPATCH DETAILS',
             style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.textMuted),
-          ),
-          const SizedBox(height: 8),
-
-          // Customer Name Text Field
-          TextFormField(
-            controller: _customerCtrl,
-            enabled: !state.isSaving && !state.showMergeDialog,
-            onChanged: cubit.setCustomerName,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            decoration: InputDecoration(
-              suffixIcon: const ScannerKeyboardButton(),
-              suffixIconConstraints: const BoxConstraints(),
-              labelText: 'Customer / Party Name *',
-              hintText: 'Enter customer or company name',
-              isDense: true,
-              prefixIcon: const Icon(LucideIcons.userCheck, size: 18),
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+              color: AppTheme.textMuted,
             ),
           ),
-
           const SizedBox(height: 10),
 
-          Row(
+          // Customer Name Text Field
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _challanCtrl,
-                  enabled: !state.isSaving && !state.showMergeDialog,
-                  onChanged: cubit.setChallanNo,
-                  style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                  decoration: const InputDecoration(
-                    suffixIcon: ScannerKeyboardButton(),
-                    suffixIconConstraints: BoxConstraints(),
-                    labelText: 'Challan / Inv No',
-                    isDense: true,
-                    contentPadding:
-                        EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    border: OutlineInputBorder(),
-                  ),
+              const Text(
+                'Customer / Party Name *',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textDark,
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextFormField(
-                  controller: _vehicleCtrl,
-                  enabled: !state.isSaving && !state.showMergeDialog,
-                  onChanged: cubit.setVehicleNo,
-                  style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                  decoration: const InputDecoration(
-                    suffixIcon: ScannerKeyboardButton(),
-                    suffixIconConstraints: BoxConstraints(),
-                    labelText: 'Vehicle No',
-                    isDense: true,
-                    contentPadding:
-                        EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    border: OutlineInputBorder(),
+              const SizedBox(height: 5),
+              TextFormField(
+                controller: _customerCtrl,
+                enabled: !state.isSaving && !state.showMergeDialog,
+                onChanged: cubit.setCustomerName,
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                decoration: InputDecoration(
+                  suffixIcon: const ScannerKeyboardButton(),
+                  suffixIconConstraints: const BoxConstraints(),
+                  hintText: 'Enter customer or company name',
+                  hintStyle:
+                      const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                  isDense: true,
+                  prefixIcon: const Icon(LucideIcons.userCheck,
+                      size: 16, color: AppTheme.textMuted),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                        color: AppTheme.cardBorder, width: 1.2),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                        color: AppTheme.cardBorder, width: 1.2),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                        color: AppTheme.primaryGreen, width: 1.5),
                   ),
                 ),
               ),
             ],
           ),
+
+          const SizedBox(height: 12),
+
+          _buildDocumentFields(state, cubit, 'Challan / Inv No'),
         ],
       ),
+    );
+  }
+
+  Widget _buildDocumentFields(
+    ContinuousScannerState state,
+    ContinuousScannerCubit cubit,
+    String documentLabel,
+  ) {
+    Widget field(
+      TextEditingController controller,
+      String label,
+      String hint,
+      ValueChanged<String> onChanged,
+    ) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textDark,
+            ),
+          ),
+          const SizedBox(height: 5),
+          TextFormField(
+            controller: controller,
+            enabled: !state.isSaving && !state.showMergeDialog,
+            onChanged: onChanged,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              fontFamily: 'monospace',
+            ),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: const TextStyle(
+                fontSize: 11.5,
+                fontFamily: 'sans-serif',
+                color: AppTheme.textMuted,
+              ),
+              suffixIcon: const ScannerKeyboardButton(),
+              suffixIconConstraints: const BoxConstraints(),
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10.5),
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide:
+                    const BorderSide(color: AppTheme.cardBorder, width: 1.2),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide:
+                    const BorderSide(color: AppTheme.cardBorder, width: 1.2),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide:
+                    const BorderSide(color: AppTheme.primaryGreen, width: 1.5),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sideBySide = constraints.maxWidth >= 240;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            SizedBox(
+              width: sideBySide
+                  ? (constraints.maxWidth - 10) / 2
+                  : constraints.maxWidth,
+              child: field(
+                _challanCtrl,
+                documentLabel,
+                'e.g. CH-9901',
+                cubit.setChallanNo,
+              ),
+            ),
+            SizedBox(
+              width: sideBySide
+                  ? (constraints.maxWidth - 10) / 2
+                  : constraints.maxWidth,
+              child: field(
+                _vehicleCtrl,
+                'Vehicle No',
+                'e.g. GJ03XX1234',
+                cubit.setVehicleNo,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1269,14 +1442,15 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
         children: [
           Icon(icon, size: 12, color: color),
           const SizedBox(width: 4),
-          Text(
+          Flexible(
+              child: Text(
             '$count $label',
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
               color: color,
             ),
-          ),
+          )),
         ],
       ),
     );
@@ -1304,8 +1478,9 @@ class _ModeSwitchButton extends StatelessWidget {
         enableFeedback: false,
         onTap: onTap,
         borderRadius: BorderRadius.circular(26),
-        child: SizedBox(
-          height: 38,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -1318,24 +1493,19 @@ class _ModeSwitchButton extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.center,
-                  child: TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(
-                      end: isSelected ? Colors.white : AppTheme.textMuted,
-                    ),
-                    duration: const Duration(milliseconds: 200),
-                    builder: (_, color, __) => Text(
-                      label,
-                      maxLines: 1,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight:
-                            isSelected ? FontWeight.w800 : FontWeight.w600,
-                        color: color,
-                      ),
+                child: TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(
+                    end: isSelected ? Colors.white : AppTheme.textMuted,
+                  ),
+                  duration: const Duration(milliseconds: 200),
+                  builder: (_, color, __) => Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight:
+                          isSelected ? FontWeight.w800 : FontWeight.w600,
+                      color: color,
                     ),
                   ),
                 ),
@@ -1363,42 +1533,72 @@ class _SubBatchPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      enableFeedback: false,
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 56),
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppTheme.primaryGreen.withValues(alpha: 0.1)
-              : AppTheme.surfaceLight,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected ? AppTheme.primaryGreen : AppTheme.cardBorder,
-            width: 1.5,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        enableFeedback: false,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minHeight: 58),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? AppTheme.primaryGreen.withValues(alpha: 0.08)
+                : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected ? AppTheme.primaryGreen : AppTheme.cardBorder,
+              width: isSelected ? 1.5 : 1.2,
+            ),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: AppTheme.primaryGreen.withValues(alpha: 0.12),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    )
+                  ]
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.02),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    )
+                  ],
           ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: isSelected ? AppTheme.darkGreen : AppTheme.textDark,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
+                  color: isSelected ? AppTheme.darkGreen : AppTheme.textDark,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 9, color: AppTheme.textMuted),
-            ),
-          ],
+              const SizedBox(height: 3),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  color: isSelected
+                      ? AppTheme.primaryGreen.withValues(alpha: 0.9)
+                      : AppTheme.textMuted,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

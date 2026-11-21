@@ -15,7 +15,8 @@ class InwardBatchSummarySheet extends StatefulWidget {
   final int panelCount;
   final int inverterCount;
   final bool isSaving;
-  final void Function({required bool exportExcel, required String remarks}) onConfirm;
+  final void Function({required bool exportExcel, required String remarks})
+      onConfirm;
   final VoidCallback onDismiss;
 
   const InwardBatchSummarySheet({
@@ -36,7 +37,8 @@ class InwardBatchSummarySheet extends StatefulWidget {
   });
 
   @override
-  State<InwardBatchSummarySheet> createState() => _InwardBatchSummarySheetState();
+  State<InwardBatchSummarySheet> createState() =>
+      _InwardBatchSummarySheetState();
 }
 
 class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
@@ -99,7 +101,8 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(LucideIcons.x, size: 18, color: AppTheme.textMuted),
+                  icon: const Icon(LucideIcons.x,
+                      size: 18, color: AppTheme.textMuted),
                   onPressed: widget.onDismiss,
                   splashRadius: 18,
                 ),
@@ -117,7 +120,8 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
               ),
               child: Column(
                 children: [
-                  _summaryRow('Total Items Scanned', '${widget.totalCount}', isHighlight: true),
+                  _summaryRow('Total Items Scanned', '${widget.totalCount}',
+                      isHighlight: true),
                   if (widget.panelCount > 0) ...[
                     const SizedBox(height: 6),
                     _summaryRow('Solar Panels', '${widget.panelCount}'),
@@ -129,7 +133,9 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                   const Divider(height: 16, color: AppTheme.cardBorder),
                   _summaryRow(
                     'Supplier',
-                    widget.supplierName.isEmpty ? 'Direct Inward' : widget.supplierName,
+                    widget.supplierName.isEmpty
+                        ? 'Direct Inward'
+                        : widget.supplierName,
                   ),
                   const SizedBox(height: 6),
                   _summaryRow('Brand', widget.brand),
@@ -158,9 +164,11 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                 suffixIconConstraints: const BoxConstraints(),
                 labelText: 'Batch Notes / Remarks (Optional)',
                 hintText: 'e.g. Received in good condition, pallet 2 of 4',
-                labelStyle: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                labelStyle:
+                    const TextStyle(fontSize: 12, color: AppTheme.textMuted),
                 hintStyle: TextStyle(fontSize: 12, color: Colors.grey.shade400),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 filled: true,
                 fillColor: AppTheme.surfaceLight,
                 border: OutlineInputBorder(
@@ -189,9 +197,11 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                       width: 24,
                       child: Checkbox(
                         value: _exportExcel,
-                        onChanged: (val) => setState(() => _exportExcel = val ?? true),
+                        onChanged: (val) =>
+                            setState(() => _exportExcel = val ?? true),
                         activeColor: AppTheme.primaryGreen,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(4)),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -220,11 +230,15 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       side: const BorderSide(color: AppTheme.cardBorder),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
                     ),
                     child: const Text(
                       'Cancel',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textMuted),
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.textMuted),
                     ),
                   ),
                 ),
@@ -243,13 +257,15 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                       foregroundColor: Colors.white,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
                     ),
                     child: widget.isSaving
                         ? const SizedBox(
                             height: 18,
                             width: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white),
                           )
                         : const Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -258,7 +274,8 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                               SizedBox(width: 6),
                               Text(
                                 'Save Inward Batch',
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                                style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w800),
                               ),
                             ],
                           ),
@@ -273,8 +290,10 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
   }
 
   Widget _summaryRow(String label, String value, {bool isHighlight = false}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: 8,
+      runSpacing: 4,
       children: [
         Text(
           label,

@@ -413,20 +413,25 @@ class _CameraScanPageState extends State<CameraScanPage>
                 },
               ),
 
-              // 2. Top Navigation Bar Overlay
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: _buildTopBar(context, state, isInward),
-              ),
-
-              // 3. Frosted Bottom Panel with Latest Serial & Controls
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: _buildBottomPanel(context, state, latestItem),
+              Positioned.fill(
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildTopBar(context, state, isInward),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: SingleChildScrollView(
+                            child: _buildBottomPanel(context, state, latestItem),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),

@@ -39,6 +39,18 @@ class AppTheme {
           side: const BorderSide(color: cardBorder, width: 1),
         ),
       ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(enableFeedback: false),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(enableFeedback: false),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(enableFeedback: false),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(enableFeedback: false),
+      ),
     );
   }
 }

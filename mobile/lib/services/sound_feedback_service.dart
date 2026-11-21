@@ -28,7 +28,6 @@ class SoundFeedbackService {
         AppLogger.record(LogEvent.feedbackSound, LogCategory.ui, LogOutcome.success);
       } catch (_) {
         AppLogger.record(LogEvent.feedbackSound, LogCategory.ui, LogOutcome.fallback, level: LogLevel.warning);
-        SystemSound.play(SystemSoundType.click);
       }
     } catch (error) {
       AppLogger.record(LogEvent.feedbackVibration, LogCategory.ui, LogOutcome.failed, level: LogLevel.warning, error: error);
@@ -69,9 +68,7 @@ class SoundFeedbackService {
       try {
         await _audioPlayer.stop();
         await _audioPlayer.play(AssetSource('sounds/batch_saved.wav'), volume: 1.0);
-      } catch (_) {
-        SystemSound.play(SystemSoundType.click);
-      }
+      } catch (_) {}
     } catch (_) {}
   }
 
@@ -81,9 +78,7 @@ class SoundFeedbackService {
       try {
         await _audioPlayer.stop();
         await _audioPlayer.play(AssetSource('sounds/item_remove.wav'), volume: 0.85);
-      } catch (_) {
-        SystemSound.play(SystemSoundType.click);
-      }
+      } catch (_) {}
     } catch (_) {}
   }
 

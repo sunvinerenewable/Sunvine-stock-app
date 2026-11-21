@@ -745,13 +745,30 @@ class SupabaseService {
     final client = _client;
     if (client == null) throw StateError('Stock database is unavailable.');
 
-    final query = client.from(SupabaseConfig.tableParties).select();
-    final res = await (hasWarehouseScope
-            ? query.eq('organization_id', organizationId)
-            : query)
-        .eq('type', type)
-        .order('name');
-    return res.map(PartyModel.fromJson).toList();
+    try {
+      if (hasWarehouseScope && organizationId.isNotEmpty) {
+        final res = await client
+            .from(SupabaseConfig.tableParties)
+            .select()
+            .eq('organization_id', organizationId)
+            .eq('type', type)
+            .order('name');
+        return (res as List).map((e) => PartyModel.fromJson(e as Map<String, dynamic>)).toList();
+      }
+    } catch (_) {
+      // Organization scope column may not exist on parties table in Supabase
+    }
+
+    try {
+      final res = await client
+          .from(SupabaseConfig.tableParties)
+          .select()
+          .eq('type', type)
+          .order('name');
+      return (res as List).map((e) => PartyModel.fromJson(e as Map<String, dynamic>)).toList();
+    } catch (_) {
+      return <PartyModel>[];
+    }
   }
 
   Future<PartyModel> addParty({

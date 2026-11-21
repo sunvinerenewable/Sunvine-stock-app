@@ -33,7 +33,7 @@ class OutwardMergeDialog extends StatelessWidget {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       backgroundColor: Colors.white,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -87,33 +87,49 @@ class OutwardMergeDialog extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    runSpacing: 2,
                     children: [
                       const Text('Previous Dispatches:',
-                          style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                          style: TextStyle(
+                              fontSize: 11, color: AppTheme.textMuted)),
                       Text('${existingSessions.length} sessions',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          style: const TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.w700)),
                     ],
                   ),
                   const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    runSpacing: 2,
                     children: [
                       const Text('Previously Dispatched:',
-                          style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                          style: TextStyle(
+                              fontSize: 11, color: AppTheme.textMuted)),
                       Text('$totalPrevPanels Panels, $totalPrevInverters Inv',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          style: const TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.w700)),
                     ],
                   ),
                   const Divider(height: 12, color: AppTheme.cardBorder),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    runSpacing: 2,
                     children: [
                       const Text('Current Scanned Batch:',
-                          style: TextStyle(fontSize: 11, color: AppTheme.primaryGreen, fontWeight: FontWeight.w700)),
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.primaryGreen,
+                              fontWeight: FontWeight.w700)),
                       Text('+$newItemsCount Items',
-                          style: const TextStyle(fontSize: 11, color: AppTheme.primaryGreen, fontWeight: FontWeight.w900)),
+                          style: const TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.primaryGreen,
+                              fontWeight: FontWeight.w900)),
                     ],
                   ),
                 ],
@@ -122,7 +138,10 @@ class OutwardMergeDialog extends StatelessWidget {
             const SizedBox(height: 16),
             const Text(
               'Aap is customer ka data kaise record & export karna chahte hain?',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textDark),
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textDark),
             ),
             const SizedBox(height: 12),
 
@@ -139,7 +158,8 @@ class OutwardMergeDialog extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(LucideIcons.layers, size: 20, color: AppTheme.primaryGreen),
+                    const Icon(LucideIcons.layers,
+                        size: 20, color: AppTheme.primaryGreen),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -147,12 +167,16 @@ class OutwardMergeDialog extends StatelessWidget {
                         children: const [
                           Text(
                             'Merge into Today\'s Master Sheet (Recommended)',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppTheme.textDark),
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textDark),
                           ),
                           SizedBox(height: 2),
                           Text(
                             'Aaj ke pehle dispatches aur is naye scan ko ek hi final Excel me jod dega.',
-                            style: TextStyle(fontSize: 10, color: AppTheme.textMuted),
+                            style: TextStyle(
+                                fontSize: 10, color: AppTheme.textMuted),
                           ),
                         ],
                       ),
@@ -177,7 +201,8 @@ class OutwardMergeDialog extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(LucideIcons.fileSpreadsheet, size: 20, color: AppTheme.textMuted),
+                    const Icon(LucideIcons.fileSpreadsheet,
+                        size: 20, color: AppTheme.textMuted),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -185,12 +210,16 @@ class OutwardMergeDialog extends StatelessWidget {
                         children: [
                           Text(
                             'Create Separate Excel (Batch #${existingSessions.length + 1})',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.textDark),
+                            style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textDark),
                           ),
                           const SizedBox(height: 2),
                           const Text(
                             'Alag challan ya alag gaadi ke liye naya standalone Excel file banega.',
-                            style: TextStyle(fontSize: 10, color: AppTheme.textMuted),
+                            style: TextStyle(
+                                fontSize: 10, color: AppTheme.textMuted),
                           ),
                         ],
                       ),
@@ -205,7 +234,8 @@ class OutwardMergeDialog extends StatelessWidget {
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: onDismiss,
-                child: const Text('Cancel', style: TextStyle(color: AppTheme.textMuted)),
+                child: const Text('Cancel',
+                    style: TextStyle(color: AppTheme.textMuted)),
               ),
             ),
           ],

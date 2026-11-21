@@ -39,10 +39,10 @@ class _StockDashboardViewState extends State<StockDashboardView>
 
         if (state is DashboardError) {
           return Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
                     padding: const EdgeInsets.all(16),
@@ -104,11 +104,10 @@ class _StockDashboardViewState extends State<StockDashboardView>
                 top: 14,
                 left: 16,
                 right: 16,
-                bottom:
-                    120, // Generous space so content flows comfortably above the floating dock
+                bottom: 16,
               ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Offline Cached Notice Banner
                   if (state.isOfflineCached && state.cachedAt != null)
@@ -159,7 +158,9 @@ class _StockDashboardViewState extends State<StockDashboardView>
                       totalInwardCount: '${state.totalPanels}',
                       soldCount: '${state.dispatchedPanels}',
                       accentColor: AppTheme.primaryGreen,
-                      subDetail: Row(
+                      subDetail: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
                         children: [
                           Text(
                             '${state.dcrPanels} DCR Subsidy',
@@ -169,7 +170,6 @@ class _StockDashboardViewState extends State<StockDashboardView>
                               color: AppTheme.darkGreen,
                             ),
                           ),
-                          const SizedBox(width: 8),
                           Text(
                             '•  ${state.nonDcrPanels} Non-DCR',
                             style: const TextStyle(

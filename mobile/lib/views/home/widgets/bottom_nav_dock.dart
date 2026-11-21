@@ -24,14 +24,16 @@ class BottomNavDock extends StatelessWidget {
 
         return Align(
           alignment: Alignment.bottomCenter,
+          heightFactor: 1,
           child: Padding(
             padding: EdgeInsets.only(
-              bottom: 22,
+              top: 6,
+              bottom: 8,
               left: isCompact ? 14 : 20,
               right: isCompact ? 14 : 20,
             ),
             child: Container(
-              height: 52,
+              constraints: const BoxConstraints(minHeight: 58),
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -144,8 +146,9 @@ class _NavButton extends StatelessWidget {
         enableFeedback: false,
         onTap: onTap,
         borderRadius: BorderRadius.circular(26),
-        child: SizedBox(
-          height: 42,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -157,7 +160,8 @@ class _NavButton extends StatelessWidget {
                       end: isSelected ? Colors.white : AppTheme.textMuted,
                     ),
                     duration: const Duration(milliseconds: 200),
-                    builder: (_, color, __) => Icon(icon, size: 18, color: color),
+                    builder: (_, color, __) =>
+                        Icon(icon, size: 18, color: color),
                   ),
                   if (badgeCount > 0)
                     Positioned(
@@ -190,23 +194,19 @@ class _NavButton extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(
-                      end: isSelected ? Colors.white : AppTheme.textMuted,
-                    ),
-                    duration: const Duration(milliseconds: 200),
-                    builder: (_, color, __) => Text(
-                      label,
-                      maxLines: 1,
-                      style: TextStyle(
-                        color: color,
-                        fontSize: 12,
-                        fontWeight:
-                            isSelected ? FontWeight.w800 : FontWeight.w600,
-                      ),
+                child: TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(
+                    end: isSelected ? Colors.white : AppTheme.textMuted,
+                  ),
+                  duration: const Duration(milliseconds: 200),
+                  builder: (_, color, __) => Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 12,
+                      fontWeight:
+                          isSelected ? FontWeight.w800 : FontWeight.w600,
                     ),
                   ),
                 ),

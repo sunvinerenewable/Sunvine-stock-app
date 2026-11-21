@@ -279,26 +279,29 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Sunvine Scanner')),
-        body: ListView(padding: const EdgeInsets.all(24), children: [
-          TextField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                  suffixIcon: ScannerKeyboardButton(),
-                  suffixIconConstraints: BoxConstraints(),
-                  labelText: 'Work email')),
-          TextField(
-              controller: _password,
-              obscureText: true,
-              decoration: const InputDecoration(
-                  suffixIcon: ScannerKeyboardButton(),
-                  suffixIconConstraints: BoxConstraints(),
-                  labelText: 'Password')),
-          if (_error != null) Text(_error!),
-          const SizedBox(height: 16),
-          FilledButton(
-              onPressed: _busy ? null : _signIn, child: const Text('Sign in')),
-        ]),
+        body: SafeArea(
+            top: false,
+            child: ListView(padding: const EdgeInsets.all(24), children: [
+              TextField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                      suffixIcon: ScannerKeyboardButton(),
+                      suffixIconConstraints: BoxConstraints(),
+                      labelText: 'Work email')),
+              TextField(
+                  controller: _password,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                      suffixIcon: ScannerKeyboardButton(),
+                      suffixIconConstraints: BoxConstraints(),
+                      labelText: 'Password')),
+              if (_error != null) Text(_error!),
+              const SizedBox(height: 16),
+              FilledButton(
+                  onPressed: _busy ? null : _signIn,
+                  child: const Text('Sign in')),
+            ])),
       );
 }
 
@@ -401,33 +404,35 @@ class _WarehouseGateState extends State<_WarehouseGate> {
               icon: const Icon(Icons.logout),
               onPressed: _opening ? null : () => widget.client.auth.signOut()),
         ]),
-        body: FutureBuilder<List<Map<String, dynamic>>>(
-          future: _warehouses,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Center(
-                  child: TextButton(
-                onPressed: () =>
-                    setState(() => _warehouses = _loadWarehouses()),
-                child: const Text('Warehouse list unavailable. Retry'),
-              ));
-            }
-            final rows = snapshot.data!;
-            if (rows.isEmpty)
-              return const Center(
-                  child: Text('No warehouses assigned to this account.'));
-            return ListView(children: [
-              for (final row in rows)
-                ListTile(
-                  title: Text(row['name'] as String),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: _opening ? null : () => _open(row),
-                ),
-            ]);
-          },
-        ),
+        body: SafeArea(
+            top: false,
+            child: FutureBuilder<List<Map<String, dynamic>>>(
+              future: _warehouses,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                      child: TextButton(
+                    onPressed: () =>
+                        setState(() => _warehouses = _loadWarehouses()),
+                    child: const Text('Warehouse list unavailable. Retry'),
+                  ));
+                }
+                final rows = snapshot.data!;
+                if (rows.isEmpty)
+                  return const Center(
+                      child: Text('No warehouses assigned to this account.'));
+                return ListView(children: [
+                  for (final row in rows)
+                    ListTile(
+                      title: Text(row['name'] as String),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _opening ? null : () => _open(row),
+                    ),
+                ]);
+              },
+            )),
       );
 }

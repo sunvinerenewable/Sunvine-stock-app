@@ -210,12 +210,14 @@ class _OutwardDispatchSummarySheetState
                         const Icon(LucideIcons.alertTriangle,
                             color: Colors.amber, size: 16),
                         const SizedBox(width: 8),
-                        Text(
-                          'Party has ${widget.existingTodayDispatches.length} dispatch(es) today',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.amber.shade900,
+                        Flexible(
+                          child: Text(
+                            'Party has ${widget.existingTodayDispatches.length} dispatch(es) today',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.amber.shade900,
+                            ),
                           ),
                         ),
                       ],
@@ -223,8 +225,8 @@ class _OutwardDispatchSummarySheetState
                     const SizedBox(height: 6),
                     Text(
                       'Earlier today: $priorPanels panels, $priorInverters inverters dispatched.',
-                      style: TextStyle(
-                          fontSize: 10, color: Colors.amber.shade800),
+                      style:
+                          TextStyle(fontSize: 10, color: Colors.amber.shade800),
                     ),
                     const SizedBox(height: 8),
                     InkWell(
@@ -237,8 +239,8 @@ class _OutwardDispatchSummarySheetState
                             width: 20,
                             child: Checkbox(
                               value: _mergeWithPrevious,
-                              onChanged: (val) => setState(() =>
-                                  _mergeWithPrevious = val ?? false),
+                              onChanged: (val) => setState(
+                                  () => _mergeWithPrevious = val ?? false),
                               activeColor: AppTheme.primaryGreen,
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(4)),
@@ -360,7 +362,8 @@ class _OutwardDispatchSummarySheetState
                             if (party.isEmpty) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                    content: Text('Please enter a customer name.')),
+                                    content:
+                                        Text('Please enter a customer name.')),
                               );
                               return;
                             }
@@ -409,8 +412,10 @@ class _OutwardDispatchSummarySheetState
   }
 
   Widget _summaryRow(String label, String value, {bool isHighlight = false}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: 8,
+      runSpacing: 4,
       children: [
         Text(
           label,

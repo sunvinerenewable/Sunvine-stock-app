@@ -59,13 +59,15 @@ class _SerialInspectorState extends State<SerialInspector> {
             children: const [
               Icon(LucideIcons.search, size: 14, color: AppTheme.textMuted),
               SizedBox(width: 6),
-              Text(
-                'LIVE SERIAL INSPECTOR',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
-                  color: AppTheme.textDark,
+              Flexible(
+                child: Text(
+                  'LIVE SERIAL INSPECTOR',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: AppTheme.textDark,
+                  ),
                 ),
               ),
             ],
