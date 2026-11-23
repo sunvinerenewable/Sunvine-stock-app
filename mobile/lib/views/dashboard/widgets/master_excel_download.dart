@@ -15,16 +15,6 @@ class MasterExcelDownload extends StatefulWidget {
 }
 
 class _MasterExcelDownloadState extends State<MasterExcelDownload> {
-  String? get _accessMessage {
-    if (!SupabaseService.scopedMode) {
-      return 'This build opens without sign-in. Open the signed-in Excel build to export stock.';
-    }
-    if (!SupabaseService.masterExcelEnabled) {
-      return 'Master Excel is disabled in this build.';
-    }
-    return null;
-  }
-
   late var _availability = _snapshot(true, {});
   bool _open = false;
 
@@ -32,10 +22,9 @@ class _MasterExcelDownloadState extends State<MasterExcelDownload> {
       bool preview, Map<String, String> filters) async {
     final client = Supabase.instance.client;
     if (client.auth.currentUser?.id != widget.scope.operatorId) {
-      throw StateError('Sign in to export warehouse stock.');
+      throw StateError('Sign in to export stock.');
     }
     final json = await client.rpc('master_excel_snapshot', params: {
-      'p_warehouse_id': null,
       'p_preview': preview,
       ...filters,
     });
@@ -44,7 +33,7 @@ class _MasterExcelDownloadState extends State<MasterExcelDownload> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>?>(
-        future: _accessMessage == null ? _availability : null,
+        future: _availability,
         builder: (context, snapshot) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -62,10 +51,9 @@ class _MasterExcelDownloadState extends State<MasterExcelDownload> {
                             context: context,
                             builder: (context) => AlertDialog(
                               title: const Text('Master Excel unavailable'),
-                              content: Text(_accessMessage ??
-                                  'The server could not verify export access. Check your session and warehouse membership, then retry.'),
+                              content: const Text(
+                                  'The server could not verify export access. Check your session and connection, then retry.'),
                               actions: [
-                                if (_accessMessage == null)
                                   TextButton(
                                     onPressed: () {
                                       Navigator.pop(context);
@@ -138,11 +126,9 @@ class _ExportDialogState extends State<_ExportDialog> {
         _preview = preview;
         _reviewed = filters;
       });
-      if (preview['over_limit'] == true ||
-          (preview['inward_columns'] as num) > 14 ||
-          (preview['outward_columns'] as num) > 14) {
+      if (preview['over_limit'] == true) {
         setState(() => _message =
-            'The template fits 14 batches per sheet. Select a narrower date range.');
+            'The export exceeds Excel worksheet limits. Select a narrower date range.');
         return;
       }
       if (changed) {

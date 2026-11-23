@@ -17,10 +17,10 @@ class ExcelExportService {
   static Future<void> shareMaster(List<int> bytes) async {
     final cache = await getTemporaryDirectory();
     final directory = await cache.createTemp('sunvine-master-');
-    final file = File('${directory.path}/Sunvine_Master_Stock.xlsm');
+    final file = File('${directory.path}/Sunvine_Master_Stock.xlsx');
     await file.writeAsBytes(bytes, flush: true);
     await Share.shareXFiles([
-      XFile(file.path, mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12'),
+      XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
     ], subject: 'Sunvine Master Stock');
   }
 

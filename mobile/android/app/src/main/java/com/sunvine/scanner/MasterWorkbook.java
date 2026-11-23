@@ -7,12 +7,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,10 +29,8 @@ import org.w3c.dom.NodeList;
 /** Populate the reviewed Excel package in place, using only platform APIs. */
 final class MasterWorkbook {
     static final int MAX_TEMPLATE_BYTES = 1_000_000;
-    private static final String HASH = "d9911db94a0a5f627e39316b6b3f21863cfcef4b9ff3d7b17feb660c5b586ffb";
+    private static final String HASH = "c0e65df9ab4c6d1fff1cc1437a07bb3ab4ff7259301f04f71f76af829c299722";
     private static final String XML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-    private static final int MAX_BATCHES = 14;
-    private static final int MAX_SERIALS = 85;
     private static final Pattern CHARACTER_REFERENCE = Pattern.compile("&#(x[0-9a-fA-F]+|[0-9]+);");
 
     static byte[] populate(byte[] template, List<?> inward, List<?> outward, String warehouse) throws Exception {
@@ -56,7 +52,7 @@ final class MasterWorkbook {
         if (outwardFirst) {
             String name = "xl/workbook.xml";
             Document workbook = parse(parts.get(name));
-            first(workbook, "workbookView").setAttribute("activeTab", "2");
+            first(workbook, "workbookView").setAttribute("activeTab", "1");
             parts.put(name, serialize(workbook));
         }
         for (int i = 2; i <= 3; i++) {
@@ -95,84 +91,95 @@ final class MasterWorkbook {
 
     private static void populateMovements(Document sheet, List<?> movements, boolean inward, String warehouse)
         throws Exception {
-        if (movements.size() > MAX_BATCHES) {
-            throw new IllegalArgumentException("The template fits 14 batches per sheet. Select a narrower date range.");
+        if (movements.size() > 16383) throw new IOException("Too many batch columns.");
+        Element data = first(sheet, "sheetData");
+        List<Element> sheetRows = new ArrayList<>();
+        NodeList original = data.getElementsByTagNameNS(XML, "row");
+        for (int i = 0; i < original.getLength(); i++) sheetRows.add((Element)original.item(i));
+        Element lastTemplate = sheetRows.get(96);
+        List<Element> columnStyles = new ArrayList<>();
+        for (Element row : sheetRows) {
+            NodeList cells = row.getElementsByTagNameNS(XML,"c");
+            columnStyles.add((Element)cells.item(cells.getLength()-1));
         }
-        List<List<?>> rows = new ArrayList<>();
-        List<List<?>> allSerials = new ArrayList<>();
-        for (Object item : movements) {
-            Map<?, ?> movement = (Map<?, ?>) item;
-            List<?> source = (List<?>) movement.get("metadata");
-            List<?> serials = (List<?>) movement.get("serials");
-            if (serials.size() > MAX_SERIALS) {
-                throw new IllegalArgumentException("A batch exceeds the template limit of 85 serials.");
+        int width = Math.max(14, movements.size());
+        String lastColumn = columnName(width);
+        first(sheet,"dimension").setAttribute("ref","A1:"+lastColumn+"97");
+        NodeList widths = sheet.getElementsByTagNameNS(XML,"col");
+        ((Element)widths.item(widths.getLength()-1)).setAttribute("max",Integer.toString(width+1));
+        for (int i=0; i<width; i++) {
+            String col = columnName(i+1);
+            Map<?,?> movement = i<movements.size() ? (Map<?,?>)movements.get(i) : null;
+            List<?> serials = movement==null ? java.util.Collections.emptyList() : (List<?>)movement.get("serials");
+            if (serials.size()>1048564) throw new IOException("Too many serials in a batch.");
+            List<Object> headers = new ArrayList<>();
+            if (movement!=null) {
+                headers.add(formatDate((String)movement.get("date")));
+                headers.addAll((List<?>)movement.get("metadata"));
+                headers.add(movement.get(inward ? "pallet_id" : "brand"));
+                headers.add(movement.get(inward ? "warehouse_name" : "capacity"));
+                headers.add(movement.get("remarks"));
             }
-            allSerials.add(serials);
-            String date = formatDate((String) movement.get("date"));
-            List<Object> values = new ArrayList<>();
-            values.add(date);
-            for (int i = 0; i < 6; i++) values.add(source.get(i));
-            if (inward) {
-                values.add(movement.get("pallet_id"));
-                values.add(movement.get("warehouse_name") != null ? movement.get("warehouse_name") : warehouse);
-                values.add(movement.get("remarks"));
-            } else {
-                values.add(movement.get("brand"));
-                values.add(movement.get("capacity"));
-                values.add(movement.get("remarks"));
-            }
-            rows.add(values);
-        }
-        Set<String> filled = new HashSet<>();
-        for (Element cell : cells(sheet)) {
-            String address = cell.getAttribute("r");
-            if (!address.matches("[B-O][0-9]+")) continue;
-            int index = address.charAt(0) - 'B';
-            int row = Integer.parseInt(address.substring(1));
-            if (row < 2 || row > 97) continue;
-            Element cached = child(cell, "v");
-            if (row == 12) {
-                if (child(cell, "f") == null || cached == null) throw new IOException("Template total formula missing.");
-                cached.setTextContent(Integer.toString(index < movements.size() ? allSerials.get(index).size() : 0));
-                continue;
-            }
-            if (child(cell, "f") != null) throw new IOException("Unexpected template formula in data area.");
-            if (cached != null) cell.removeChild(cached);
-            Element oldString = child(cell, "is");
-            if (oldString != null) cell.removeChild(oldString);
-            cell.removeAttribute("t");
-            if (index >= rows.size()) continue;
-            Object value = row <= 11 ? rows.get(index).get(row - 2)
-                : row - 13 < allSerials.get(index).size() ? allSerials.get(index).get(row - 13) : null;
-            if (value != null) {
-                inline(sheet, cell, value.toString());
-                filled.add(address);
-            }
-        }
-        for (int i = 0; i < rows.size(); i++) {
-            String column = Character.toString((char) ('B' + i));
-            for (int j = 0; j < allSerials.get(i).size(); j++) {
-                if (!filled.contains(column + (j + 13))) throw new IOException("Template serial cell is missing.");
-            }
-            for (int j = 0; j < rows.get(i).size(); j++) {
-                if (rows.get(i).get(j) != null && !filled.contains(column + (j + 2))) {
-                    throw new IOException("Template metadata cell is missing.");
+            for (int r=2; r<=Math.max(12,12+serials.size()); r++) {
+                if (r>sheetRows.size()) {
+                    Element next=(Element)lastTemplate.cloneNode(false);
+                    next.setAttribute("r",Integer.toString(r));
+                    Element label=(Element)lastTemplate.getElementsByTagNameNS(XML,"c").item(0).cloneNode(false);
+                    label.setAttribute("r","A"+r);
+                    inline(sheet,label,"Serial No. "+(r-12));
+                    next.appendChild(label);
+                    data.appendChild(next);
+                    sheetRows.add(next);
+                }
+                Element row=sheetRows.get(r-1);
+                Element cell=null;
+                if (r<=97 && i<14) {
+                    NodeList existing=row.getElementsByTagNameNS(XML,"c");
+                    cell=(Element)existing.item(i+1);
+                }
+                if (cell==null) {
+                    cell=(Element)columnStyles.get(Math.min(r,97)-1).cloneNode(false);
+                    cell.setAttribute("r",col+r);
+                    row.appendChild(cell);
+                }
+                while (cell.hasChildNodes()) cell.removeChild(cell.getFirstChild());
+                cell.removeAttribute("t");
+                if (r==12) {
+                    Element formula=sheet.createElementNS(XML,"f");
+                    formula.setTextContent("COUNTA("+col+"13:"+col+Math.max(97,12+serials.size())+")");
+                    cell.appendChild(formula);
+                    Element total=sheet.createElementNS(XML,"v");
+                    total.setTextContent(Integer.toString(serials.size()));
+                    cell.appendChild(total);
+                } else if (movement!=null) {
+                    Object value=r<12 ? headers.get(r-2) : serials.get(r-13);
+                    if (r==2) {
+                        cell.setAttribute("s","40");
+                        Element date=sheet.createElementNS(XML,"v");
+                        date.setTextContent(value.toString());
+                        cell.appendChild(date);
+                    } else if (value!=null) inline(sheet,cell,value.toString());
                 }
             }
         }
+        first(sheet,"dimension").setAttribute("ref","A1:"+lastColumn+sheetRows.size());
     }
 
+    private static String columnName(int index) {
+        StringBuilder name=new StringBuilder();
+        for (int value=index+1; value>0; value=(value-1)/26)
+            name.append((char)('A'+(value-1)%26));
+        return name.reverse().toString();
+    }
     private static String formatDate(String date) throws Exception {
         if (date == null || !date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
             throw new IOException("Stock movement does not have a valid date.");
         }
         SimpleDateFormat reader = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
-        SimpleDateFormat writer = new SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH);
         TimeZone utc = TimeZone.getTimeZone("UTC");
         reader.setTimeZone(utc);
-        writer.setTimeZone(utc);
         reader.setLenient(false);
-        return writer.format(reader.parse(date));
+        return Long.toString(reader.parse(date).getTime() / 86400000L + 25569L);
     }
 
     private static void inline(Document doc, Element cell, String value) {
@@ -183,13 +190,6 @@ final class MasterWorkbook {
         data.appendChild(text);
         cell.setAttribute("t", "inlineStr");
         cell.appendChild(data);
-    }
-
-    private static List<Element> cells(Document doc) {
-        NodeList nodes = doc.getElementsByTagNameNS(XML, "c");
-        List<Element> result = new ArrayList<>();
-        for (int i = 0; i < nodes.getLength(); i++) result.add((Element) nodes.item(i));
-        return result;
     }
 
     private static Element first(Document doc, String localName) throws IOException {

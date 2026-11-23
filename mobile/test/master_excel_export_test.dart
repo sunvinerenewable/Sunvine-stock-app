@@ -35,10 +35,10 @@ void main() {
     messenger.setMockMethodCallHandler(native, (call) async {
       expect(call.method, 'save');
       expect(call.arguments, bytes);
-      return 'Sunvine_Master_Stock_123.xlsm';
+      return 'Sunvine_Master_Stock_123.xlsx';
     });
     addTearDown(() => messenger.setMockMethodCallHandler(native, null));
     expect(await ExcelExportService.saveMaster(bytes),
-        'Sunvine_Master_Stock_123.xlsm');
+        'Sunvine_Master_Stock_123.xlsx');
   });
 }

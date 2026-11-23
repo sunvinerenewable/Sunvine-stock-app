@@ -12,13 +12,11 @@ class MockSupabaseService extends SupabaseService {
 
   MockSupabaseService()
       : super(
-          organizationId: 'test-org',
-          warehouseId: 'test-wh',
+
+
           operatorId: 'test-op',
         );
 
-  @override
-  bool get hasWarehouseScope => false;
 
   @override
   bool get hasPendingSubmission => false;

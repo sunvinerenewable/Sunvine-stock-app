@@ -29,7 +29,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "populate" -> {
                         val snapshot = requireNotNull(call.arguments as? Map<*, *>)
-                        val template = assets.open("master_stock_template.xlsm").use { MasterWorkbook.copy(it) }
+                        val template = assets.open("master_stock_template.xlsx").use { MasterWorkbook.copy(it) }
                         result.success(MasterWorkbook.populate(
                             template,
                             snapshot["inward"] as List<*>,
@@ -141,10 +141,10 @@ class MainActivity : FlutterActivity() {
 
     @android.annotation.TargetApi(Build.VERSION_CODES.Q)
     private fun saveWorkbook(bytes: ByteArray): String {
-        val filename = "Sunvine_Master_Stock_${System.currentTimeMillis()}.xlsm"
+        val filename = "Sunvine_Master_Stock_${System.currentTimeMillis()}.xlsx"
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, filename)
-            put(MediaStore.Downloads.MIME_TYPE, "application/vnd.ms-excel.sheet.macroEnabled.12")
+            put(MediaStore.Downloads.MIME_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }

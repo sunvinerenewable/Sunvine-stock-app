@@ -1,10 +1,7 @@
-import 'dart:convert';
-import 'dart:io';
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/supabase_config.dart';
 import 'config/theme.dart';
@@ -165,45 +162,7 @@ Future<Widget> _initializeApp() async {
 
   final client =
       url.isNotEmpty && anonKey.isNotEmpty ? _initializedClient() : null;
-  if (SupabaseService.scopedMode) {
-    return SunvineScannerApp(client: client);
-  } else {
-    final service = SupabaseService.withoutSignIn();
-    ContinuousScannerState? draft;
-    final operation = AppLogger.operation();
-    try {
-      final saved = await service.loadDraft();
-      if (saved != null) draft = ContinuousScannerState.fromDraft(saved);
-      AppLogger.record(LogEvent.draftRestore, LogCategory.lifecycle,
-          saved == null ? LogOutcome.notFound : LogOutcome.success,
-          operation: operation, timed: true);
-    } catch (error) {
-      AppLogger.record(
-          LogEvent.draftRestore, LogCategory.lifecycle, LogOutcome.failed,
-          level: LogLevel.error,
-          error: error,
-          operation: operation,
-          timed: true);
-    }
-    return RepositoryProvider.value(
-      value: service,
-      child: MultiBlocProvider(
-        providers: [
-          BlocProvider(create: (_) => DashboardCubit(service)),
-          BlocProvider(
-              create: (_) => ContinuousScannerCubit(service, draft: draft)),
-          BlocProvider(create: (_) => PartyCubit(service)),
-        ],
-        child: MaterialApp(
-          title: 'Sunvine Scanner',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme,
-          builder: buildPhysicalKeyboardFallback,
-          home: const MainNavigationScreen(),
-        ),
-      ),
-    );
-  }
+  return SunvineScannerApp(client: client);
 }
 
 SupabaseClient? _initializedClient() {
@@ -238,7 +197,7 @@ class SunvineScannerApp extends StatelessWidget {
                 final user = database.auth.currentUser;
                 return user == null
                     ? _OperatorSignIn(client: database)
-                    : _SharedStockGate(
+                    : _SignedInDashboard(
                         key: ValueKey(user.id), client: database);
               },
             ),
@@ -315,87 +274,21 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
       );
 }
 
-class _SharedStockGate extends StatefulWidget {
-  const _SharedStockGate({super.key, required this.client});
+class _SignedInDashboard extends StatefulWidget {
+  const _SignedInDashboard({super.key, required this.client});
   final SupabaseClient client;
 
   @override
-  State<_SharedStockGate> createState() => _SharedStockGateState();
+  State<_SignedInDashboard> createState() => _SignedInDashboardState();
 }
 
-class _SharedStockGateState extends State<_SharedStockGate> {
+class _SignedInDashboardState extends State<_SignedInDashboard> {
   late Future<Widget?> _dashboard = _openSharedStock();
 
   Future<Widget?> _openSharedStock() async {
     final operator = widget.client.auth.currentUser;
     if (operator == null) return null;
-    try {
-      final scanner = await _openWarehouseStock(operator);
-      if (scanner != null) return scanner;
-    } catch (_) {
-      // Scanner setup or replay can be retried without blocking stock viewing.
-    }
-    if (widget.client.auth.currentUser?.id != operator.id) return null;
-    final service = SupabaseService(
-      organizationId: '',
-      warehouseId: '',
-      operatorId: operator.id,
-    );
-    final saved = await service.loadDraft();
-    final draft =
-        saved == null ? null : ContinuousScannerState.fromDraft(saved);
-    if (widget.client.auth.currentUser?.id != operator.id) return null;
-    return RepositoryProvider.value(
-      value: service,
-      child: MultiBlocProvider(
-        providers: [
-          BlocProvider(create: (_) => DashboardCubit(service)),
-          BlocProvider(
-              create: (_) => ContinuousScannerCubit(service, draft: draft)),
-          BlocProvider(create: (_) => PartyCubit(service)),
-        ],
-        child:
-            MainNavigationScreen(onSignOut: () => widget.client.auth.signOut()),
-      ),
-    );
-  }
-
-  Future<Widget?> _openWarehouseStock(User operator) async {
-    final directory = await getApplicationSupportDirectory();
-    final file = File(
-      '${directory.path}${Platform.pathSeparator}shared-stock-${operator.id}.json',
-    );
-
-    Map<String, dynamic>? warehouse;
-    try {
-      final result = await widget.client.rpc('scanner_shared_stock');
-      final rows = (result as List).cast<Map<String, dynamic>>();
-      warehouse = rows.isEmpty ? null : rows.single;
-      try {
-        final temp = await File('${file.path}.tmp')
-            .writeAsString(jsonEncode(warehouse), flush: true);
-        await temp.rename(file.path);
-      } on FileSystemException {
-        // An online session does not depend on local storage.
-      }
-    } on PostgrestException {
-      rethrow;
-    } on AuthException {
-      rethrow;
-    } catch (_) {
-      if (!await file.exists()) rethrow;
-      warehouse =
-          jsonDecode(await file.readAsString()) as Map<String, dynamic>?;
-    }
-    if (warehouse == null || widget.client.auth.currentUser?.id != operator.id)
-      return null;
-
-    final service = SupabaseService(
-      organizationId: warehouse['organization_id'] as String,
-      warehouseId: warehouse['id'] as String,
-      warehouseName: warehouse['name'] as String?,
-      operatorId: operator.id,
-    );
+    final service = SupabaseService(operatorId: operator.id);
     await service.replayPendingSubmission();
     final saved = await service.loadDraft();
     final draft =
@@ -443,7 +336,7 @@ class _SharedStockGateState extends State<_SharedStockGate> {
                             error is ScopedStockException
                                 ? error.message
                                 : snapshot.hasError
-                                    ? 'Shared stock could not be opened. Check your connection and ask your administrator to verify setup.'
+                                    ? 'Stock could not be opened. Check your connection and retry.'
                                     : 'Sign in again to view stock.',
                             textAlign: TextAlign.center,
                           ),

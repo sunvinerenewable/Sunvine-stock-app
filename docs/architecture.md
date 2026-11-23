@@ -216,3 +216,7 @@ Unlinked receipts remain excluded from the workbook. Deploy 012 after
 checking the receipt and dispatch schema, then deploy the client. To reverse
 access policy, restore the prior RPC definitions, explicitly restore any
 needed viewer grants and deploy a compatible client.
+
+## Signed-in stock operations (014)
+
+The Flutter scanner opens one company-wide dashboard after Supabase password authentication. PostgreSQL enforces authenticated reads and atomic submissions. Historical warehouse metadata is retained for old exports. New receipts and dispatches do not require a warehouse. See [rollout and rollback](rollout-runbook.md).

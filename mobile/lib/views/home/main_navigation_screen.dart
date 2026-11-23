@@ -232,13 +232,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           ],
         ),
         actions: [
-          if (context.read<SupabaseService>().hasWarehouseScope)
             IconButton(
               tooltip: 'Return or inspection',
               icon: const Icon(Icons.assignment_return_outlined),
               onPressed: _activeTab == 0 ? _openReturn : null,
             ),
-          if (context.read<SupabaseService>().hasWarehouseScope)
             IconButton(
               tooltip: 'Dispatch history and export',
               icon: const Icon(Icons.history),

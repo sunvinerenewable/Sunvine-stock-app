@@ -3,7 +3,11 @@ import jwt from 'jsonwebtoken';
 import { getDb } from './db.js';
 import { UserRole } from '@sunvine/shared';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'sunvine_super_secure_default_secret_key_change_in_prod';
+function signingKey(): string {
+  const value = process.env.JWT_SECRET;
+  if (!value || value.length < 32) throw new Error('Configure JWT_SECRET with at least 32 characters');
+  return value;
+}
 
 export interface AuthUser {
   id: string;
@@ -28,7 +32,7 @@ export function generateToken(user: AuthUser): string {
       username: user.username,
       role: user.role,
     },
-    JWT_SECRET,
+    signingKey(),
     { expiresIn: '7d' }
   );
 }
@@ -42,7 +46,7 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
 
   const token = authHeader.split(' ')[1];
   try {
-    const payload = jwt.verify(token, JWT_SECRET) as AuthUser;
+    const payload = jwt.verify(token, signingKey(), { algorithms: ['HS256'] }) as AuthUser;
     const db = await getDb();
     
     // Check if user is active in DB

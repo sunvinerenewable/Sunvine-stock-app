@@ -233,8 +233,50 @@ try {
   assert.equal(linkedInward.unlinked_inward_serials, 0);
   assert.equal(linkedInward.inward.length, 1);
   await db.exec('RESET ROLE');
+  if (process.argv.includes('--missing-007')) {
+    await db.exec(`
+      DROP POLICY member_dispatch_header ON dispatch_sessions;
+      DROP POLICY member_dispatch_lines ON dispatch_items;
+      DROP FUNCTION commit_scoped_outward_dispatch(uuid,text,text,text,jsonb,text);
+      DROP TABLE scoped_dispatch_requests;
+      DROP FUNCTION commit_outward_dispatch_core(text,text,text,text,jsonb);
+    `);
+  }
+  await apply(['014_signed_in_stock_operations']);
+  await db.exec('SET ROLE authenticated');
+  const fresh = await db.query('SELECT master_excel_snapshot(true)');
+  assert.ok(fresh.rows[0].master_excel_snapshot.inward_columns > 0);
+  const testItems = JSON.stringify([{serial_raw:'001Case',brand:'Brand',item_type:'PANEL',wattage_or_capacity:'550W',dcr_type:'DCR'}]);
+  const receive = () => db.query('SELECT commit_inward_batch($1,$2,NULL,$3)', [other,supplier,testItems]);
+  assert.deepEqual((await receive()).rows,(await receive()).rows);
+  const staffDispatch = () => db.query("SELECT commit_scoped_outward_dispatch($1,'Customer',NULL,NULL,$2)", [other,testItems]);
+  assert.deepEqual((await staffDispatch()).rows,(await staffDispatch()).rows);
+  await db.query("SELECT record_stock_return($1,'001Case','Brand')",[event]);
+  await db.query("SELECT record_stock_return($1,'001Case','Brand','AVAILABLE')",[other]);
+  await db.exec('RESET ROLE; SET ROLE anon');
+  await assert.rejects(db.query('SELECT * FROM inventory_stock'), /permission denied/);
+  await assert.rejects(receive(), /permission denied/);
+  await assert.rejects(staffDispatch(), /permission denied/);
+  await assert.rejects(db.query("SELECT commit_outward_dispatch_core('X',NULL,NULL,NULL,'[]')"), /permission denied/);
+  await assert.rejects(db.query('SELECT master_excel_snapshot(true)'), /permission denied/);
+  await db.exec('RESET ROLE');
+  await apply(['015_inward_export_receipt_order']);
+  // Exercise three same-day receipts with distinct recorded creation times.
+  for (const [index, quantity] of [9,10,4].entries()) {
+    const serials = Array.from({length:quantity}, (_,j)=>({
+      serial_raw:`order-${index}-${j}`,brand:'OrderTest',item_type:'PANEL',
+      wattage_or_capacity:'550W',dcr_type:index===2?'NON_DCR':'DCR'
+    }));
+    const batch = await db.query("SELECT commit_inward_batch(gen_random_uuid(),NULL,NULL,$1)->>'batch_id' AS id",[JSON.stringify(serials)]);
+    await db.query("UPDATE inward_batches SET created_at=timestamptz '2026-11-23 09:00Z'+$1::int*interval '1 hour' WHERE id=$2",[index,batch.rows[0].id]);
+  }
+  await db.exec('SET ROLE authenticated');
+  const ordered = await db.query("SELECT master_excel_snapshot(false,NULL,NULL,'OrderTest') AS book");
+  assert.deepEqual(ordered.rows[0].book.inward.map(batch=>batch.serials.length),[9,10,4]);
+  console.log('Login-only operations and anonymous denial passed.');
   console.log('Rollback catalog matched baseline; guarded populated rollback, legacy DML and mixed-warehouse detail passed.');
   console.log('Migration rehearsal passed: atomic receipt, exact replay, denied access, filtered and full snapshots, read-only retries.');
 } finally {
   await db.close();
 }
+

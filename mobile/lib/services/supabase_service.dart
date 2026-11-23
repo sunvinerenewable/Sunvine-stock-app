@@ -21,34 +21,29 @@ class ScopedStockException implements Exception {
 }
 
 class SupabaseService {
-  static const scopedMode = bool.fromEnvironment('SCOPED_MODE');
-  static const masterExcelEnabled = bool.fromEnvironment('ENABLE_MASTER_EXCEL');
-  SupabaseService({
-    required this.organizationId,
-    required this.warehouseId,
-    this.warehouseName,
-    required this.operatorId,
-  });
+  SupabaseService({required this.operatorId});
 
-  SupabaseService.withoutSignIn()
-      : organizationId = '',
-        warehouseId = '',
-        warehouseName = null,
-        operatorId = 'local';
-
-  bool get hasWarehouseScope => warehouseId.isNotEmpty;
-
-  final String organizationId;
-  final String warehouseId;
-  final String? warehouseName;
   final String operatorId;
   bool _submissionInFlight = false;
   bool hasPendingSubmission = false;
 
-  Future<File> _draftFile() async {
+  // Continue using a pre-cutover operator file when a warehouse-specific draft
+  // or unacknowledged submission still exists on this installation.
+  Future<File> _operatorFile(String suffix) async {
     final directory = await getApplicationSupportDirectory();
-    return File('${_pendingPath(directory.path, operatorId)}.draft');
+    final primary = File('${_pendingPath(directory.path, operatorId)}$suffix');
+    final prefix = 'scanner-$operatorId-';
+    final matches = await directory.list().where((entry) {
+      final name = entry.uri.pathSegments.last;
+      return entry is File && name.startsWith(prefix) && name.endsWith('.json$suffix');
+    }).cast<File>().toList();
+    if (matches.length > 1) {
+      throw const ScopedStockException('Multiple saved scanner sessions need reconciliation. Your files have been preserved.');
+    }
+    return matches.isEmpty ? primary : matches.single;
   }
+
+  Future<File> _draftFile() => _operatorFile('.draft');
 
   Future<Map<String, dynamic>?> loadDraft() async {
     final file = await _draftFile();
@@ -80,9 +75,7 @@ class SupabaseService {
   }
 
   String normalizeSerial(String raw) {
-    return hasWarehouseScope
-        ? raw.trim()
-        : raw.trim().toUpperCase().replaceAll(RegExp(r'[\s\-_]'), '');
+    return raw.trim();
   }
 
   // 1. Check Serial Status
@@ -98,9 +91,7 @@ class SupabaseService {
     final norm = normalizeSerial(rawSerial);
     try {
       final query = client.from(SupabaseConfig.tableInventoryStock).select();
-      final res = await (hasWarehouseScope
-              ? query.eq('warehouse_id', warehouseId).eq('serial_raw', norm)
-              : query.eq('serial_normalized', norm))
+      final res = await query.eq('serial_raw', norm)
           .limit(2);
       final slow = operation.elapsedMs >= 2000;
       AppLogger.record(LogEvent.stockLookup, LogCategory.network,
@@ -137,22 +128,12 @@ class SupabaseService {
     String? batchCode,
     String? remarks,
   }) async {
-    if (!scopedMode) {
-      return _legacyInward(
-        items: items,
-        supplierName: supplierName,
-        challanNo: challanNo,
-        vehicleNo: vehicleNo,
-        batchCode: batchCode,
-        remarks: remarks,
-      );
-    }
-    if (!hasWarehouseScope) {
-      throw const ScopedStockException('Stock receiving is unavailable for this account. Ask your administrator to configure scanner access.');
-    }
-    final supplier = await _findParty(supplierName, ['SUPPLIER']);
+    final supplier = supplierName == 'Direct Inward' ? null : await _findParty(supplierName, ['SUPPLIER']);
     final result = await _submit('commit_inward_batch', {
       'p_supplier_id': supplier,
+      'p_vehicle_no': vehicleNo,
+      'p_batch_code': batchCode,
+      'p_remarks': remarks,
       'p_challan_no': challanNo,
       'p_items': items
           .map((item) => {
@@ -175,11 +156,7 @@ class SupabaseService {
     String? vehicleNo,
     String? sessionId,
   }) async {
-    if (scopedMode) {
-      if (!hasWarehouseScope) {
-        throw const ScopedStockException('Stock dispatch is unavailable for this account. Ask your administrator to configure scanner access.');
-      }
-      final result = await _submit('commit_scoped_outward_dispatch', {
+    final result = await _submit('commit_scoped_outward_dispatch', {
         'p_party_name': partyName,
         'p_challan_no': challanNo,
         'p_vehicle_no': vehicleNo,
@@ -190,297 +167,17 @@ class SupabaseService {
         }).toList(),
       });
       return DispatchSessionModel.fromJson(result);
-    }
-    // 1. Try atomic database transaction RPC first if client is available
-    final client = _client;
-    if (client != null) {
-      try {
-        final lines = items.map((item) => {
-          'serial_raw': item['rawSerial'] ?? item['serialRaw'] ?? '',
-          'brand': item['brand'] ?? '',
-        }).toList();
-
-        final dynamic rpcRes = await AppLogger.measure(
-          LogEvent.dispatchRpc, LogCategory.network, () async => client.rpc(
-          'commit_outward_dispatch_atomic',
-          params: {
-            'p_party_name': partyName.trim(),
-            'p_challan_no': challanNo?.trim(),
-            'p_vehicle_no': vehicleNo?.trim(),
-            'p_session_id': sessionId,
-            'p_items': lines,
-          },
-        ));
-
-        if (rpcRes != null && rpcRes is Map) {
-          return DispatchSessionModel.fromJson(Map<String, dynamic>.from(rpcRes));
-        }
-      } catch (e) {
-        final errStr = e.toString();
-        // 1. If it's a domain/validation error from the RPC (e.g. already dispatched or not found), bubble it up immediately
-        if (errStr.contains('already') ||
-            errStr.contains('not found') ||
-            errStr.contains('Cannot dispatch') ||
-            errStr.contains('required')) {
-          rethrow;
-        }
-
-        // 2. Reconcile ambiguous response / network timeout: check if the transaction committed despite the error
-        if (sessionId != null && sessionId.isNotEmpty) {
-          try {
-            final existing = await AppLogger.measure(
-                LogEvent.dispatchReconciliation, LogCategory.network, () async => client
-                .from('dispatch_sessions')
-                .select()
-                .eq('id', sessionId)
-                .maybeSingle());
-            if (existing != null) {
-              AppLogger.record(LogEvent.dispatchReconciliation, LogCategory.database, LogOutcome.success, level: LogLevel.info);
-              return DispatchSessionModel.fromJson(Map<String, dynamic>.from(existing));
-            }
-          } catch (reconcileErr) {
-            AppLogger.record(LogEvent.dispatchReconciliation, LogCategory.database, LogOutcome.failed, level: LogLevel.warning, error: reconcileErr);
-          }
-        }
-
-        // 3. Only fall back to legacy if RPC function is missing (PostgreSQL code 42883 or function not defined)
-        final isFunctionMissing = errStr.contains('42883') ||
-            errStr.contains('does not exist') ||
-            errStr.contains('Could not find the function');
-        if (isFunctionMissing) {
-          AppLogger.record(LogEvent.dispatchRpc, LogCategory.database, LogOutcome.fallback, level: LogLevel.warning, error: e);
-        } else {
-          // Network failure, socket timeout, or unexpected server error - DO NOT fall back to non-atomic writes
-          AppLogger.record(LogEvent.dispatchRpc, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
-          rethrow;
-        }
-      }
-    }
-
-    return _legacyOutward(
-      items: items,
-      partyName: partyName,
-      challanNo: challanNo,
-      vehicleNo: vehicleNo,
-      customSessionId: sessionId,
-    );
-  }
-
-  Future<int> _legacyInward({
-    required List<Map<String, dynamic>> items,
-    required String supplierName,
-    String? challanNo,
-    String? vehicleNo,
-    String? batchCode,
-    String? remarks,
-  }) async {
-    final client = _client;
-    if (client == null) {
-      throw Exception('Database offline: Supabase not initialized');
-    }
-
-    final today = DateTime.now().toIso8601String().split('T').first;
-    final now = DateTime.now().toIso8601String();
-
-    final payload = items.map((i) {
-      final norm = normalizeSerial(i['rawSerial'] as String);
-      return {
-        'serial_normalized': norm,
-        'serial_raw': i['rawSerial'],
-        'item_type': i['itemType'],
-        'brand': i['brand'],
-        'wattage_or_capacity': i['wattageOrCapacity'],
-        'wattage_wp': i['wattageWp'] ?? 550,
-        'dcr_type': i['dcrType'],
-        'status': 'AVAILABLE',
-        'inward_date': today,
-        'inward_supplier': supplierName,
-        'inward_challan': challanNo,
-        'updated_at': now,
-      };
-    }).toList();
-
-    final norms = payload.map((i) => i['serial_normalized'] as String).toList();
-    try {
-      final existingCheck = await client
-          .from(SupabaseConfig.tableInventoryStock)
-          .select('serial_raw, status')
-          .inFilter('serial_normalized', norms);
-      if (existingCheck.isNotEmpty) {
-        final duplicates = (existingCheck as List)
-            .map((e) => '${e['serial_raw']}')
-            .join(', ');
-        throw ArgumentError('Serial(s) already exist in database: $duplicates');
-      }
-    } catch (e) {
-      if (e is ArgumentError) rethrow;
-    }
-
-    await client.from(SupabaseConfig.tableInventoryStock).insert(payload);
-
-    try {
-      await client.from(SupabaseConfig.tableInwardBatches).insert({
-        'supplier_name': supplierName.isEmpty ? 'Direct Inward' : supplierName,
-        'challan_no': challanNo,
-        'batch_date': today,
-        'total_items': payload.length,
-        'batch_code': batchCode,
-        'vehicle_no': vehicleNo,
-        'remarks': remarks,
-      });
-    } catch (_) {
-      try {
-        await client.from(SupabaseConfig.tableInwardBatches).insert({
-          'supplier_name': supplierName.isEmpty ? 'Direct Inward' : supplierName,
-          'challan_no': challanNo,
-          'batch_date': today,
-          'total_items': payload.length,
-        });
-      } catch (err) {
-        AppLogger.record(LogEvent.inwardLedger, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: err);
-      }
-    }
-
-    return payload.length;
-  }
-
-  // 3. Commit Outward Dispatch Batch
-  Future<DispatchSessionModel> _legacyOutward({
-    required String partyName,
-    required List<Map<String, dynamic>> items,
-    String? challanNo,
-    String? vehicleNo,
-    String? customSessionId,
-  }) async {
-    if (partyName.trim().isEmpty || items.isEmpty) {
-      throw ArgumentError(
-          'Select a customer and add stock before dispatching.');
-    }
-
-    final client = _client;
-    if (client == null) {
-      throw Exception('Database offline: Supabase not initialized');
-    }
-
-    final today = DateTime.now().toIso8601String().split('T').first;
-    final now = DateTime.now();
-    final sessionId = customSessionId ??
-        'DSP-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch.toString().substring(7)}';
-
-    int totalPanels = 0;
-    int totalInverters = 0;
-
-    final dispatchItemsPayload = <Map<String, dynamic>>[];
-    final stockUpdatePayload = <Map<String, dynamic>>[];
-    final serials = <String>{};
-
-    for (final item in items) {
-      final rawSerial = item['rawSerial'] ?? item['serialRaw'];
-      if (rawSerial is! String || item['status'] != 'AVAILABLE') {
-        throw ArgumentError('Dispatch requires verified available stock.');
-      }
-      final norm = normalizeSerial(rawSerial);
-      if (norm.isEmpty || !serials.add(norm)) {
-        throw ArgumentError('Dispatch contains a blank or duplicate serial.');
-      }
-      final itemType = item['itemType'] ?? 'PANEL';
-      final brand = item['brand'] ?? 'Sunvine Solar';
-      final capacity = item['wattageOrCapacity'] ?? '550W';
-      final dcrType = item['dcrType'] ?? 'DCR';
-      if ((itemType != 'PANEL' && itemType != 'INVERTER') ||
-          brand is! String ||
-          brand.trim().isEmpty ||
-          capacity is! String ||
-          capacity.trim().isEmpty ||
-          (dcrType != 'DCR' && dcrType != 'NON_DCR')) {
-        throw ArgumentError('Stock metadata is incomplete for serial $norm.');
-      }
-      final isPanel = itemType == 'PANEL';
-      if (isPanel) {
-        totalPanels++;
-      } else {
-        totalInverters++;
-      }
-
-      dispatchItemsPayload.add({
-        'session_id': sessionId,
-        'serial_normalized': norm,
-        'serial_raw': rawSerial,
-        'item_type': itemType,
-        'brand': brand,
-        'wattage_or_capacity': capacity,
-        'dcr_type': dcrType,
-        'scanned_at': now.toIso8601String(),
-      });
-
-      // CRITICAL FIX: Include serial_raw and metadata so upsert satisfies all NOT NULL constraints in inventory_stock (Postgres 23502)
-      stockUpdatePayload.add({
-        'serial_normalized': norm,
-        'serial_raw': rawSerial,
-        'item_type': itemType,
-        'brand': brand,
-        'wattage_or_capacity': capacity,
-        'dcr_type': dcrType,
-        'status': 'DISPATCHED',
-        'outward_date': today,
-        'outward_party': partyName,
-        'outward_challan': challanNo,
-        'outward_vehicle': vehicleNo,
-        'updated_at': now.toIso8601String(),
-      });
-    }
-
-    final session = DispatchSessionModel(
-      id: sessionId,
-      partyName: partyName,
-      dispatchDate: today,
-      challanNo: challanNo,
-      vehicleNo: vehicleNo,
-      totalPanels: totalPanels,
-      totalInverters: totalInverters,
-      createdAt: now,
-    );
-
-    try {
-      // Step 1: Update stock to DISPATCHED first!
-      // If any serial fails or constraint errors out, no session or items exist yet.
-      await client.from(SupabaseConfig.tableInventoryStock).upsert(
-            stockUpdatePayload,
-            onConflict: 'serial_normalized',
-          );
-
-      // Step 2: Save session
-      await client
-          .from(SupabaseConfig.tableDispatchSessions)
-          .insert(session.toJson());
-
-      // Step 3: Save line items
-      await client
-          .from(SupabaseConfig.tableDispatchItems)
-          .insert(dispatchItemsPayload);
-    } catch (e) {
-      AppLogger.record(LogEvent.outwardWrite, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
-      // Attempt rollback to keep database clean
-      try {
-        await client.from(SupabaseConfig.tableDispatchItems).delete().eq('session_id', sessionId);
-        await client.from(SupabaseConfig.tableDispatchSessions).delete().eq('id', sessionId);
-      } catch (_) {}
-      rethrow;
-    }
-
-    return session;
   }
 
   Future<String> _findParty(String name, List<String> types) async {
     final rows = await _authenticatedClient
         .from(SupabaseConfig.tableParties)
         .select('id')
-        .eq('organization_id', organizationId)
         .eq('name', name.trim())
         .inFilter('type', types)
         .limit(2);
     if (rows.length != 1)
-      throw StateError('Choose a unique party in this organization.');
+      throw StateError('Select a unique supplier.');
     return rows.single['id'] as String;
   }
 
@@ -490,9 +187,7 @@ class SupabaseService {
     String? disposition,
   }) async {
     final result = await _submit(
-      disposition == null
-          ? 'commit_inventory_return'
-          : 'inspect_inventory_return',
+      'record_stock_return',
       {
         'p_serial_raw': serial.trim(),
         'p_brand': brand.trim(),
@@ -518,16 +213,15 @@ class SupabaseService {
 
   Future<Map<String, dynamic>> _persistAndSubmit(
       String rpc, Map<String, dynamic> payload) async {
-    final client = _authenticatedClient;
-    final actor = client.auth.currentUser!.id;
-    final directory = await getApplicationSupportDirectory();
-    final file = File(_pendingPath(directory.path, actor));
+    _authenticatedClient;
+    final file = await _operatorFile('');
     final request =
-        jsonEncode({'rpc': rpc, 'warehouse': warehouseId, 'payload': payload});
+        jsonEncode({'rpc': rpc, 'payload': payload});
     final saved = await file.exists()
         ? jsonDecode(await file.readAsString()) as Map<String, dynamic>
         : null;
-    if (saved != null && saved['request'] != request) {
+    final previous = saved == null ? null : jsonDecode(saved['request'] as String) as Map<String, dynamic>;
+    if (previous != null && (previous['rpc'] != rpc || jsonEncode(previous['payload']) != jsonEncode(payload))) {
       throw StateError(
           'An earlier submission is pending. Retry that submission first.');
     }
@@ -545,7 +239,6 @@ class SupabaseService {
           LogEvent.databaseRpc, LogCategory.network,
           () async => _authenticatedClient.rpc(rpc, params: {
         ...payload,
-        if (rpc != 'commit_scoped_outward_dispatch') 'p_warehouse_id': warehouseId,
         'p_client_event_id': id,
       })) as Map<String, dynamic>;
       if (rpc == 'commit_inward_batch' || rpc == 'commit_outward_dispatch' || rpc == 'commit_scoped_outward_dispatch') {
@@ -559,21 +252,17 @@ class SupabaseService {
       AppLogger.record(LogEvent.databaseRpc, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: error);
       if ((rpc == 'commit_inward_batch' || rpc == 'commit_scoped_outward_dispatch') &&
           const {'PGRST202', '42883'}.contains(error.code)) {
-        throw const ScopedStockException('Scoped stock RPC is unavailable. Ask your administrator to verify the scoped stock migrations.');
+        throw const ScopedStockException('Stock submission service is unavailable. Verify the database migration.');
       }
       if (const {'22023', '23502', '23505', '23514'}.contains(error.code)) {
         await file.delete();
         hasPendingSubmission = false;
       }
-      if (scopedMode && const {'PGRST301', 'PGRST303'}.contains(error.code)) {
+      if (const {'PGRST301', 'PGRST303'}.contains(error.code)) {
         throw const ScopedStockException('Your session expired. Sign in again before retrying.');
       }
-      if (scopedMode && error.code == '42501') {
-        throw const ScopedStockException('You do not have permission for this warehouse. Ask your administrator to check your membership.');
-      }
-      if (scopedMode && error.code == '22023' &&
-          error.message == 'Dispatch contains serials from multiple warehouses.') {
-        throw ScopedStockException('${error.message}\n${error.details}\nSplit them into separate dispatches.');
+      if (error.code == '42501') {
+        throw const ScopedStockException('Sign in again to submit stock.');
       }
       rethrow;
     }
@@ -581,19 +270,18 @@ class SupabaseService {
 
   Future<bool> replayPendingSubmission() async {
     _authenticatedClient;
-    final directory = await getApplicationSupportDirectory();
-    final file = File(_pendingPath(directory.path, operatorId));
+    final file = await _operatorFile('');
     if (!await file.exists()) return false;
     final saved = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     final request =
         jsonDecode(saved['request'] as String) as Map<String, dynamic>;
     final rpc = request['rpc'] as String;
-    if (request['warehouse'] != warehouseId ||
-        !const {
+    if (!const {
           'commit_inward_batch',
           'commit_outward_dispatch',
           'commit_scoped_outward_dispatch',
           'commit_inventory_return',
+          'record_stock_return',
           'inspect_inventory_return'
         }.contains(rpc)) {
       throw StateError(
@@ -604,7 +292,7 @@ class SupabaseService {
   }
 
   String _pendingPath(String directory, String actor) =>
-      '$directory${Platform.pathSeparator}scanner-$actor-$warehouseId.json';
+      '$directory${Platform.pathSeparator}scanner-$actor-.json';
 
   String _newEventId() {
     final random = Random.secure();
@@ -627,9 +315,7 @@ class SupabaseService {
     }
 
     final query = client.from(SupabaseConfig.tableDispatchSessions).select();
-    final rows = await (hasWarehouseScope
-            ? query.eq('warehouse_id', warehouseId)
-            : query)
+    final rows = await query
         .eq('party_name', partyName.trim())
         .eq('dispatch_date', dateStr);
 
@@ -658,7 +344,6 @@ class SupabaseService {
     final rows = await _authenticatedClient
         .from(SupabaseConfig.tableDispatchSessions)
         .select()
-        .eq('warehouse_id', warehouseId)
         .order('created_at', ascending: false)
         .limit(50);
     return rows.map(DispatchSessionModel.fromJson).toList();
@@ -677,20 +362,7 @@ class SupabaseService {
       final items = <InventoryItemModel>[];
       String? lastId;
       while (true) {
-        final List<dynamic> page;
-        if (scopedMode) {
-          page = await _authenticatedClient.rpc(
-            'scanner_project_stock_page',
-            params: {'p_after': lastId},
-          ) as List;
-        } else {
-          final stock = client.from(SupabaseConfig.tableInventoryStock).select();
-          final query =
-              hasWarehouseScope ? stock.eq('warehouse_id', warehouseId) : stock;
-          page = await (lastId == null ? query : query.gt('id', lastId))
-              .order('id', ascending: true)
-              .limit(500);
-        }
+        final page = await _authenticatedClient.rpc('scanner_project_stock_page', params: {'p_after': lastId}) as List;
         if (isCurrent?.call() == false) return {'error': 'Refresh interrupted'};
         // A deployment's API row cap can be lower than the requested size.
         if (page.isEmpty) break;
@@ -778,20 +450,6 @@ class SupabaseService {
   Future<List<PartyModel>> getParties(String type) async {
     final client = _client;
     if (client == null) throw StateError('Stock database is unavailable.');
-
-    try {
-      if (hasWarehouseScope && organizationId.isNotEmpty) {
-        final res = await client
-            .from(SupabaseConfig.tableParties)
-            .select()
-            .eq('organization_id', organizationId)
-            .eq('type', type)
-            .order('name');
-        return (res as List).map((e) => PartyModel.fromJson(e as Map<String, dynamic>)).toList();
-      }
-    } catch (_) {
-      // Organization scope column may not exist on parties table in Supabase
-    }
 
     try {
       final res = await client

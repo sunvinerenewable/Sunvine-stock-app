@@ -32,11 +32,7 @@ class DashboardCubit extends Cubit<DashboardState> {
     this._supabaseService, {
     DashboardCacheService? cacheService,
   })  : _cacheService = cacheService ??
-            DashboardCacheService([
-              _supabaseService.organizationId,
-              _supabaseService.warehouseId,
-              _supabaseService.operatorId,
-            ].join('/')),
+            DashboardCacheService(_supabaseService.operatorId),
         super(DashboardInitial()) {
     _restoreCache = _readCache();
     _lifecycle = AppLifecycleListener(
