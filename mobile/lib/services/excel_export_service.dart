@@ -1,10 +1,29 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:excel/excel.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/dispatch_item_model.dart';
 
 class ExcelExportService {
+  static const _masterWorkbook = MethodChannel('sunvine/master-workbook');
+
+  static Future<Uint8List?> populateMaster(Map<String, dynamic> snapshot) =>
+      _masterWorkbook.invokeMethod<Uint8List>('populate', snapshot);
+
+  static Future<String?> saveMaster(Uint8List bytes) =>
+      _masterWorkbook.invokeMethod<String>('save', bytes);
+
+  static Future<void> shareMaster(List<int> bytes) async {
+    final cache = await getTemporaryDirectory();
+    final directory = await cache.createTemp('sunvine-master-');
+    final file = File('${directory.path}/Sunvine_Master_Stock.xlsm');
+    await file.writeAsBytes(bytes, flush: true);
+    await Share.shareXFiles([
+      XFile(file.path, mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12'),
+    ], subject: 'Sunvine Master Stock');
+  }
+
   static Future<File> generateDispatchExcel({
     required String dispatchId,
     required String partyName,
@@ -210,4 +229,17 @@ class ExcelExportService {
       subject: 'Sunvine Dispatch Challan',
     );
   }
+}
+
+String masterCoverage(Map<String, dynamic> snapshot) {
+  final from = snapshot['verified_from'];
+  final to = snapshot['verified_to'];
+  final period = from == null ? 'No verified inward period' : 'Verified inward period $from to $to';
+  final excludedFrom = snapshot['excluded_receipts_from'];
+  final excludedPeriod = excludedFrom == null ? '' : ' ($excludedFrom to ${snapshot['excluded_receipts_to']})';
+  final legacy = snapshot['unlinked_inward_serials'] ?? 0;
+  return '$period. Excluded unverified receipts: ${snapshot['excluded_receipts']}$excludedPeriod. '
+      'Serial count on unverified receipts: ${snapshot['excluded_receipt_serials'] ?? 0}. '
+      'Actual stock serials included without receipt links: $legacy. '
+      'Excluded mismatched dispatches: ${snapshot['excluded_dispatches']}.';
 }

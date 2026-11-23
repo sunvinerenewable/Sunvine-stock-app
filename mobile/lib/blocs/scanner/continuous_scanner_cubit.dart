@@ -813,7 +813,9 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
       AppLogger.record(LogEvent.inwardSave, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
       await _soundService.playSaveError();
       if (isClosed) return false;
-      final msg = e is ArgumentError
+      final msg = e is ScopedStockException
+          ? e.message
+          : e is ArgumentError
           ? e.message.toString()
           : (e is PostgrestException &&
                   e.code == '23505' &&
@@ -1007,7 +1009,9 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState> {
         AlertType.error,
         committed
             ? 'Dispatch saved. The Excel export could not be completed.'
-            : 'Dispatch could not be confirmed. Check stock and connection before retrying.',
+            : e is ScopedStockException
+                ? e.message
+                : 'Dispatch could not be confirmed. Check stock and connection before retrying.',
       );
     } finally {
       if (!isClosed) emit(state.copyWith(isSaving: false));

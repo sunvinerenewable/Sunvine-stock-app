@@ -9,6 +9,8 @@ import 'widgets/kpi_card.dart';
 import 'widgets/serial_inspector.dart';
 import 'widgets/brand_matrix_table.dart';
 import 'widgets/dashboard_skeleton_loader.dart';
+import 'widgets/master_excel_download.dart';
+import '../../services/supabase_service.dart';
 
 class StockDashboardView extends StatefulWidget {
   const StockDashboardView({super.key});
@@ -109,6 +111,7 @@ class _StockDashboardViewState extends State<StockDashboardView>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  MasterExcelDownload(scope: context.read<SupabaseService>()),
                   // Offline Cached Notice Banner
                   if (state.isOfflineCached && state.cachedAt != null)
                     Padding(

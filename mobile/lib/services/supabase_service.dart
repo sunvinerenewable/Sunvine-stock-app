@@ -12,22 +12,35 @@ import '../models/inventory_item_model.dart';
 import '../models/dispatch_session_model.dart';
 import '../models/dispatch_item_model.dart';
 
+class ScopedStockException implements Exception {
+  const ScopedStockException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class SupabaseService {
+  static const scopedMode = bool.fromEnvironment('SCOPED_MODE');
+  static const masterExcelEnabled = bool.fromEnvironment('ENABLE_MASTER_EXCEL');
   SupabaseService({
     required this.organizationId,
     required this.warehouseId,
+    this.warehouseName,
     required this.operatorId,
   });
 
   SupabaseService.withoutSignIn()
       : organizationId = '',
         warehouseId = '',
+        warehouseName = null,
         operatorId = 'local';
 
   bool get hasWarehouseScope => warehouseId.isNotEmpty;
 
   final String organizationId;
   final String warehouseId;
+  final String? warehouseName;
   final String operatorId;
   bool _submissionInFlight = false;
   bool hasPendingSubmission = false;
@@ -53,7 +66,7 @@ class SupabaseService {
   SupabaseClient get _authenticatedClient {
     final client = _client;
     if (client == null || client.auth.currentUser?.id != operatorId) {
-      throw StateError('Sign in before submitting inventory.');
+      throw const ScopedStockException('Sign in again before submitting inventory.');
     }
     return client;
   }
@@ -86,9 +99,8 @@ class SupabaseService {
     try {
       final query = client.from(SupabaseConfig.tableInventoryStock).select();
       final res = await (hasWarehouseScope
-              ? query.eq('warehouse_id', warehouseId)
-              : query)
-          .eq('serial_normalized', norm)
+              ? query.eq('warehouse_id', warehouseId).eq('serial_raw', norm)
+              : query.eq('serial_normalized', norm))
           .limit(2);
       final slow = operation.elapsedMs >= 2000;
       AppLogger.record(LogEvent.stockLookup, LogCategory.network,
@@ -125,7 +137,7 @@ class SupabaseService {
     String? batchCode,
     String? remarks,
   }) async {
-    if (!hasWarehouseScope) {
+    if (!scopedMode) {
       return _legacyInward(
         items: items,
         supplierName: supplierName,
@@ -134,6 +146,9 @@ class SupabaseService {
         batchCode: batchCode,
         remarks: remarks,
       );
+    }
+    if (!hasWarehouseScope) {
+      throw const ScopedStockException('Stock receiving is unavailable for this account. Ask your administrator to configure scanner access.');
     }
     final supplier = await _findParty(supplierName, ['SUPPLIER']);
     final result = await _submit('commit_inward_batch', {
@@ -160,6 +175,22 @@ class SupabaseService {
     String? vehicleNo,
     String? sessionId,
   }) async {
+    if (scopedMode) {
+      if (!hasWarehouseScope) {
+        throw const ScopedStockException('Stock dispatch is unavailable for this account. Ask your administrator to configure scanner access.');
+      }
+      final result = await _submit('commit_scoped_outward_dispatch', {
+        'p_party_name': partyName,
+        'p_challan_no': challanNo,
+        'p_vehicle_no': vehicleNo,
+        'p_session_id': sessionId,
+        'p_items': items.map((item) => {
+          'serial_raw': item['rawSerial'] ?? item['serialRaw'],
+          'brand': item['brand'],
+        }).toList(),
+      });
+      return DispatchSessionModel.fromJson(result);
+    }
     // 1. Try atomic database transaction RPC first if client is available
     final client = _client;
     if (client != null) {
@@ -226,35 +257,13 @@ class SupabaseService {
       }
     }
 
-    if (!hasWarehouseScope) {
-      return _legacyOutward(
-        items: items,
-        partyName: partyName,
-        challanNo: challanNo,
-        vehicleNo: vehicleNo,
-        customSessionId: sessionId,
-      );
-    }
-    final party = await _findParty(partyName, ['CUSTOMER', 'DEALER']);
-    final lines = <Map<String, dynamic>>[];
-    for (final item in items) {
-      var brand = item['brand'];
-      if (item['status'] == 'PROVISIONAL') {
-        final check = await checkSerialStatus(item['rawSerial'] as String);
-        if (check['status'] != 'AVAILABLE') {
-          throw StateError('Provisional stock could not be verified.');
-        }
-        brand = (check['item'] as InventoryItemModel).brand;
-      }
-      lines.add({'serial_raw': item['rawSerial'], 'brand': brand});
-    }
-    final result = await _submit('commit_outward_dispatch', {
-      'p_party_id': party,
-      'p_challan_no': challanNo,
-      'p_vehicle_no': vehicleNo,
-      'p_items': lines,
-    });
-    return DispatchSessionModel.fromJson(result);
+    return _legacyOutward(
+      items: items,
+      partyName: partyName,
+      challanNo: challanNo,
+      vehicleNo: vehicleNo,
+      customSessionId: sessionId,
+    );
   }
 
   Future<int> _legacyInward({
@@ -500,6 +509,8 @@ class SupabaseService {
     _submissionInFlight = true;
     try {
       return await _persistAndSubmit(rpc, payload);
+    } on AuthException {
+      throw const ScopedStockException('Your session expired. Sign in again before retrying.');
     } finally {
       _submissionInFlight = false;
     }
@@ -534,10 +545,10 @@ class SupabaseService {
           LogEvent.databaseRpc, LogCategory.network,
           () async => _authenticatedClient.rpc(rpc, params: {
         ...payload,
-        'p_warehouse_id': warehouseId,
+        if (rpc != 'commit_scoped_outward_dispatch') 'p_warehouse_id': warehouseId,
         'p_client_event_id': id,
       })) as Map<String, dynamic>;
-      if (rpc == 'commit_inward_batch' || rpc == 'commit_outward_dispatch') {
+      if (rpc == 'commit_inward_batch' || rpc == 'commit_outward_dispatch' || rpc == 'commit_scoped_outward_dispatch') {
         final draft = await _draftFile();
         if (await draft.exists()) await draft.delete();
       }
@@ -546,9 +557,23 @@ class SupabaseService {
       return result;
     } on PostgrestException catch (error) {
       AppLogger.record(LogEvent.databaseRpc, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: error);
+      if ((rpc == 'commit_inward_batch' || rpc == 'commit_scoped_outward_dispatch') &&
+          const {'PGRST202', '42883'}.contains(error.code)) {
+        throw const ScopedStockException('Scoped stock RPC is unavailable. Ask your administrator to verify the scoped stock migrations.');
+      }
       if (const {'22023', '23502', '23505', '23514'}.contains(error.code)) {
         await file.delete();
         hasPendingSubmission = false;
+      }
+      if (scopedMode && const {'PGRST301', 'PGRST303'}.contains(error.code)) {
+        throw const ScopedStockException('Your session expired. Sign in again before retrying.');
+      }
+      if (scopedMode && error.code == '42501') {
+        throw const ScopedStockException('You do not have permission for this warehouse. Ask your administrator to check your membership.');
+      }
+      if (scopedMode && error.code == '22023' &&
+          error.message == 'Dispatch contains serials from multiple warehouses.') {
+        throw ScopedStockException('${error.message}\n${error.details}\nSplit them into separate dispatches.');
       }
       rethrow;
     }
@@ -567,6 +592,7 @@ class SupabaseService {
         !const {
           'commit_inward_batch',
           'commit_outward_dispatch',
+          'commit_scoped_outward_dispatch',
           'commit_inventory_return',
           'inspect_inventory_return'
         }.contains(rpc)) {
@@ -651,16 +677,24 @@ class SupabaseService {
       final items = <InventoryItemModel>[];
       String? lastId;
       while (true) {
-        final stock = client.from(SupabaseConfig.tableInventoryStock).select();
-        final query =
-            hasWarehouseScope ? stock.eq('warehouse_id', warehouseId) : stock;
-        final page = await (lastId == null ? query : query.gt('id', lastId))
-            .order('id', ascending: true)
-            .limit(500);
+        final List<dynamic> page;
+        if (scopedMode) {
+          page = await _authenticatedClient.rpc(
+            'scanner_project_stock_page',
+            params: {'p_after': lastId},
+          ) as List;
+        } else {
+          final stock = client.from(SupabaseConfig.tableInventoryStock).select();
+          final query =
+              hasWarehouseScope ? stock.eq('warehouse_id', warehouseId) : stock;
+          page = await (lastId == null ? query : query.gt('id', lastId))
+              .order('id', ascending: true)
+              .limit(500);
+        }
         if (isCurrent?.call() == false) return {'error': 'Refresh interrupted'};
         // A deployment's API row cap can be lower than the requested size.
         if (page.isEmpty) break;
-        items.addAll(page.map(InventoryItemModel.fromJson));
+        items.addAll(page.cast<Map<String, dynamic>>().map(InventoryItemModel.fromJson));
         lastId = page.last['id'] as String;
       }
 

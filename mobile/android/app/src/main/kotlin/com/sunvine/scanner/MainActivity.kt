@@ -1,11 +1,14 @@
 package com.sunvine.scanner
 
 import android.content.Context
+import android.content.ContentValues
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.InputDevice
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -15,6 +18,54 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(
+            messenger,
+            "sunvine/master-workbook",
+            io.flutter.plugin.common.StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue()
+        ).setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "populate" -> {
+                        val snapshot = requireNotNull(call.arguments as? Map<*, *>)
+                        val template = assets.open("master_stock_template.xlsm").use { MasterWorkbook.copy(it) }
+                        result.success(MasterWorkbook.populate(
+                            template,
+                            snapshot["inward"] as List<*>,
+                            snapshot["outward"] as List<*>,
+                            snapshot["warehouse_name"] as? String
+                        ))
+                    }
+                    "save" -> {
+                        val bytes = requireNotNull(call.arguments as? ByteArray)
+                        result.success(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveWorkbook(bytes) else null)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: IllegalArgumentException) {
+                result.error("WORKBOOK_EXPORT", e.message ?: "The stock export could not be completed.", null)
+            } catch (_: Exception) {
+                result.error("WORKBOOK_EXPORT", "The workbook could not be generated or saved.", null)
+            }
+        }
+        MethodChannel(
+            messenger,
+            "sunvine/installation-key",
+            io.flutter.plugin.common.StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue()
+        ).setMethodCallHandler { call, result ->
+            try {
+                val key = InstallationKey()
+                when (call.method) {
+                    "enroll" -> result.success(key.enroll(requireNotNull(call.arguments as? ByteArray)))
+                    "sign" -> result.success(key.sign(requireNotNull(call.arguments as? ByteArray)))
+                    else -> result.notImplemented()
+                }
+            } catch (_: Exception) {
+                result.error("INSTALLATION_KEY", "Could not prepare this Android installation for verification.", null)
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sunvine/keyboard")
             .setMethodCallHandler { call, result ->
                 if (call.method != "hasScannerKeyboard") {
@@ -85,6 +136,28 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // Flutter takes over with the same centered mark on its first frame.
             splashScreen.setOnExitAnimationListener { it.remove() }
+        }
+    }
+
+    @android.annotation.TargetApi(Build.VERSION_CODES.Q)
+    private fun saveWorkbook(bytes: ByteArray): String {
+        val filename = "Sunvine_Master_Stock_${System.currentTimeMillis()}.xlsm"
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, filename)
+            put(MediaStore.Downloads.MIME_TYPE, "application/vnd.ms-excel.sheet.macroEnabled.12")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("Could not create download.")
+        try {
+            checkNotNull(contentResolver.openOutputStream(uri)).use { it.write(bytes) }
+            val published = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            check(contentResolver.update(uri, published, null, null) == 1)
+            return filename
+        } catch (error: Exception) {
+            contentResolver.delete(uri, null, null)
+            throw error
         }
     }
 }

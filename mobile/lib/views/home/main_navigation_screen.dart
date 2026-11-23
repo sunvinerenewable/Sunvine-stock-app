@@ -16,7 +16,9 @@ import '../widgets/physical_keyboard_fallback.dart';
 import '../widgets/app_dropdown.dart';
 
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({super.key});
+  const MainNavigationScreen({super.key, this.onSignOut});
+
+  final VoidCallback? onSignOut;
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
@@ -81,8 +83,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                       value: 'RETURN', label: 'Receive into quarantine'),
                   AppDropdownItem(
                       value: 'AVAILABLE', label: 'Inspection passed'),
-                  AppDropdownItem(
-                      value: 'DAMAGED', label: 'Mark damaged'),
+                  AppDropdownItem(value: 'DAMAGED', label: 'Mark damaged'),
                 ],
                 onChanged: (value) {
                   if (value != null) action = value;
@@ -200,6 +201,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   ));
                 },
               ),
+              if (widget.onSignOut != null)
+                ListTile(
+                  leading: const Icon(Icons.logout),
+                  title: const Text('Sign out'),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    widget.onSignOut!();
+                  },
+                ),
             ],
           ),
         ),

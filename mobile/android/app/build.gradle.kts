@@ -5,6 +5,17 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val benchmarkTarget = providers.gradleProperty("target").orNull
+    ?.replace('\\', '/')
+    ?.let { it == "tool/master_excel_spike.dart" || it.endsWith("/tool/master_excel_spike.dart") }
+    ?: false
+
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        if (benchmarkTarget && variant.buildType != "debug") variant.enable = false
+    }
+}
+
 android {
     namespace = "com.sunvine.scanner"
     compileSdk = flutter.compileSdkVersion
@@ -16,6 +27,8 @@ android {
 
     defaultConfig {
         applicationId = "com.sunvine.scanner"
+        manifestPlaceholders["scannerAppLabel"] =
+            if (benchmarkTarget) "Sunvine Excel Benchmark" else "Sunvine Scanner"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -25,7 +38,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".dev"
+            applicationIdSuffix = if (benchmarkTarget) ".benchmark" else ".dev"
         }
         release {
             signingConfig = signingConfigs.getByName("debug")

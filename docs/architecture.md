@@ -131,3 +131,88 @@ For a disposable rehearsal, run `node tests/poc/supabase_inventory_test.mjs`. Th
 Provision organizations, warehouses, authenticated users, memberships and scoped party records in the target environment before enrolling devices. Reconcile old rows using their actual organization, warehouse, brand and original serial. Check collisions before assigning stock and use the preserved raw serial as the exact lookup key. Quarantine rows with uncertain history for review. Export pending legacy-client events before changing their server endpoint or removing the app.
 
 Flutter stores the tray and prepared movement requests by operator and warehouse. A verified warehouse list can be reopened offline with an existing session. Outward scans retained without connectivity are provisional and require online stock verification before submission. Prepared requests keep their UUID across retries and replay when the same operator reopens the warehouse. The warehouse screen supports quarantine intake, inspection and re-export of the 50 most recent saved dispatches. Serial-only scans that match several brands require operator resolution before dispatch. Applying migration 003 to a live project disables the legacy direct-table write path on that project, so the authenticated client rollout and data reconciliation must be coordinated.
+## Scoped receipt and master export cutover
+
+The deployed legacy scanner uses the Supabase publishable/anon key without a
+user login in the default build. The optional signed-in build already has
+Supabase Auth and a warehouse picker. Use that build for scoped receipts. A
+trusted administrator must provision warehouse memberships and assign each
+supplier to its organization using verified administrative records.
+
+Review and rehearse the existing Supabase baseline (002, 003 inward
+enhancements, and 004 atomic outward). On a matching schema, apply
+`005_scoped_inward_receipts.sql`, `006_master_excel_snapshot.sql`, then
+`007_scoped_outward_dispatch.sql`. Apply these only after owner review.
+New receipts use the
+existing persisted retry UUID and record stock, header, and receipt lines
+in one transaction. Legacy rows receive no inferred warehouse or receipt
+membership. The legacy outward RPC still uses a single global normalized
+stock key. Keep that key during this cutover for compatibility. Deploying
+organization-and-brand stock identities requires a coordinated outward change.
+
+Build with `SCOPED_MODE=false` (the default) to retain legacy writes and
+hide Master Excel. With `SCOPED_MODE=true`, sign-in is required. Receipts
+and dispatches use RPCs with server-side membership checks. The scoped
+dispatch RPC resolves one warehouse from the caller's authorized
+memberships and stock records. Mixed-warehouse dispatches are rejected.
+The legacy dispatch entry point accepts unscoped stock only.
+
+Rollout order: back up the database and verify recovery access, run
+`preflight-005-006.sql`, apply 005–007, provision verified memberships
+and suppliers, verify both modes and exports in staging, then enable
+`SCOPED_MODE=true` and `ENABLE_MASTER_EXCEL=true` for the controlled rollout.
+The dashboard probes the scoped export RPC before displaying the action.
+Runtime counts cover the caller's selected warehouse and omit unassigned
+legacy rows. The owner SQL audit reports the unassigned legacy cohort.
+Reconcile warehouse attribution separately using verified records.
+
+Supported export filters are movement date, brand, exact raw serial, and
+warehouse through the signed-in warehouse picker. Customer, PO, invoice,
+and historical status filters are hidden. Inward invoice, outward order/file
+ID, and dealer/installer cells remain blank because confirmed storage fields
+are unavailable. The stock row's mutable status is unsuitable for historical
+filtering. Full export covers the selected authorized warehouse.
+
+For rollback, disable the export flag and halt new scoped receipts if the
+server contract must be withdrawn. Preserve pending files and retry UUIDs.
+Keep receipt records and RPC available to reconcile acknowledged and pending
+commits before changing clients. Downgrading to the legacy writer would lose
+receipt links. Rehearse rollback and scoped access in a disposable project
+before release.
+
+The APK export pilot uses a server-held Supabase operator scoped to a single
+warehouse. A verified Android installation signs one-time challenges bound to
+each snapshot request. See [APK-only rollout](apk-only-master-excel-fix-plan.md)
+for the trust configuration and the remaining scanner and legacy access cutover.
+
+## Shared stock on sign-in
+
+Migration 010 configures one internal stock pool and lets the database owner
+approve staff without assigning warehouses individually. Set the one
+`scanner_shared_stock_config.warehouse_id` to the verified shared stock pool
+and use `scanner_set_shared_staff_access(user_id, true)` to approve each
+auth account. Use `false` to revoke its shared access. Signed-in Flutter
+opens this pool directly via `scanner_shared_stock()`. Existing memberships
+on that pool remain valid. The internal warehouse key still scopes stock,
+drafts and request replay. Unassigned legacy stock stays outside the pool.
+
+Deploy 010 and configure the pool before rolling out the direct dashboard
+client. Keep the same pool ID when rolling back the client to the previous
+warehouse picker and reconcile pending requests before any scope change.
+
+## Project stock viewer
+
+Migration 012 replaces the initial project viewer approval list with
+account sign-in for a dedicated, single-company Supabase project.
+Every signed-in non-anonymous account can read all project stock, including
+stock with no warehouse, and export verified movement history via the
+Master Excel RPC. Manage who can sign in through Supabase Auth account
+provisioning. Disable public self-sign-up for a staff-only project.
+
+Existing warehouse-scoped scanner operators keep their write flow. Every
+signed-in account can open Dashboard, Scanner and Scanner Manual. A stock
+submission still requires the configured server-side scanner scope.
+Unlinked receipts remain excluded from the workbook. Deploy 012 after
+checking the receipt and dispatch schema, then deploy the client. To reverse
+access policy, restore the prior RPC definitions, explicitly restore any
+needed viewer grants and deploy a compatible client.

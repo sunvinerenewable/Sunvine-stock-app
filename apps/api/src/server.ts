@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, bootstrapLocalDb } from './db.js';
 import { authenticate, generateToken, requireRole } from './auth.js';
+import { createApkExportRouter } from './apk-export.js';
 import {
   normalizeSerial,
   type ScanEventResult,
@@ -15,6 +16,9 @@ const app = express();
 const PORT = process.env.PORT || 4000;
 
 app.use(cors());
+if (process.env.APK_EXPORT_ENABLED === 'true') {
+  app.use('/api/v1/apk-export', express.json({ limit: '100kb' }), createApkExportRouter());
+}
 app.use(express.json({ limit: '10mb' }));
 
 // Healthcheck

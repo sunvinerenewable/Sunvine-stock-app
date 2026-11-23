@@ -18,8 +18,6 @@ import 'views/home/main_navigation_screen.dart';
 import 'views/widgets/physical_keyboard_fallback.dart';
 import 'views/splash/splash_screen.dart';
 
-const _requireSignIn = bool.fromEnvironment('SCANNER_REQUIRE_SIGN_IN');
-
 void main() {
   final binding = WidgetsFlutterBinding.ensureInitialized();
   final startup = AppLogger.operation();
@@ -37,8 +35,9 @@ void main() {
         if (frameUs > maxFrameUs) maxFrameUs = frameUs;
       }
       if (interval.elapsedMilliseconds < 5000) return;
-      AppLogger.record(LogEvent.frames, LogCategory.performance,
-          LogOutcome.success, frames: frameCount, maxFrameMs: maxFrameUs ~/ 1000);
+      AppLogger.record(
+          LogEvent.frames, LogCategory.performance, LogOutcome.success,
+          frames: frameCount, maxFrameMs: maxFrameUs ~/ 1000);
       frameCount = maxFrameUs = 0;
       interval.reset();
     });
@@ -48,8 +47,9 @@ void main() {
     if (!firstFrameHeld) return;
     firstFrameHeld = false;
     if (!binding.sendFramesToEngine) binding.allowFirstFrame();
-    AppLogger.record(LogEvent.appReady, LogCategory.lifecycle,
-        LogOutcome.success, operation: startup, timed: true);
+    AppLogger.record(
+        LogEvent.appReady, LogCategory.lifecycle, LogOutcome.success,
+        operation: startup, timed: true);
   }
 
   FlutterError.onError = (details) {
@@ -57,7 +57,8 @@ void main() {
         level: LogLevel.error, error: details.exception);
   };
   PlatformDispatcher.instance.onError = (error, _) {
-    AppLogger.record(LogEvent.uncaughtError, LogCategory.lifecycle, LogOutcome.failed,
+    AppLogger.record(
+        LogEvent.uncaughtError, LogCategory.lifecycle, LogOutcome.failed,
         level: LogLevel.error, error: error);
     return true;
   };
@@ -89,7 +90,8 @@ class _AppBootstrapState extends State<_AppBootstrap> {
               theme: AppTheme.lightTheme,
               home: const Scaffold(
                 body: Center(
-                  child: Text('Could not start the scanner. Reopen the app to retry.'),
+                  child: Text(
+                      'Could not start the scanner. Reopen the app to retry.'),
                 ),
               ),
             );
@@ -147,20 +149,23 @@ Future<Widget> _initializeApp() async {
         url: url,
         publishableKey: anonKey,
       );
-      AppLogger.record(LogEvent.supabaseInit, LogCategory.network,
-          LogOutcome.success, operation: operation, timed: true);
+      AppLogger.record(
+          LogEvent.supabaseInit, LogCategory.network, LogOutcome.success,
+          operation: operation, timed: true);
     } catch (e) {
-      AppLogger.record(LogEvent.supabaseInit, LogCategory.network, LogOutcome.failed,
+      AppLogger.record(
+          LogEvent.supabaseInit, LogCategory.network, LogOutcome.failed,
           level: LogLevel.error, error: e, operation: operation, timed: true);
     }
   } else {
-    AppLogger.record(LogEvent.supabaseInit, LogCategory.network, LogOutcome.unavailable,
+    AppLogger.record(
+        LogEvent.supabaseInit, LogCategory.network, LogOutcome.unavailable,
         level: LogLevel.warning);
   }
 
   final client =
       url.isNotEmpty && anonKey.isNotEmpty ? _initializedClient() : null;
-  if (_requireSignIn) {
+  if (SupabaseService.scopedMode) {
     return SunvineScannerApp(client: client);
   } else {
     final service = SupabaseService.withoutSignIn();
@@ -173,8 +178,12 @@ Future<Widget> _initializeApp() async {
           saved == null ? LogOutcome.notFound : LogOutcome.success,
           operation: operation, timed: true);
     } catch (error) {
-      AppLogger.record(LogEvent.draftRestore, LogCategory.lifecycle, LogOutcome.failed,
-          level: LogLevel.error, error: error, operation: operation, timed: true);
+      AppLogger.record(
+          LogEvent.draftRestore, LogCategory.lifecycle, LogOutcome.failed,
+          level: LogLevel.error,
+          error: error,
+          operation: operation,
+          timed: true);
     }
     return RepositoryProvider.value(
       value: service,
@@ -229,7 +238,8 @@ class SunvineScannerApp extends StatelessWidget {
                 final user = database.auth.currentUser;
                 return user == null
                     ? _OperatorSignIn(client: database)
-                    : _WarehouseGate(key: ValueKey(user.id), client: database);
+                    : _SharedStockGate(
+                        key: ValueKey(user.id), client: database);
               },
             ),
     );
@@ -305,134 +315,148 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
       );
 }
 
-class _WarehouseGate extends StatefulWidget {
-  const _WarehouseGate({super.key, required this.client});
+class _SharedStockGate extends StatefulWidget {
+  const _SharedStockGate({super.key, required this.client});
   final SupabaseClient client;
 
   @override
-  State<_WarehouseGate> createState() => _WarehouseGateState();
+  State<_SharedStockGate> createState() => _SharedStockGateState();
 }
 
-class _WarehouseGateState extends State<_WarehouseGate> {
-  late Future<List<Map<String, dynamic>>> _warehouses = _loadWarehouses();
-  bool _opening = false;
+class _SharedStockGateState extends State<_SharedStockGate> {
+  late Future<Widget?> _dashboard = _openSharedStock();
 
-  Future<List<Map<String, dynamic>>> _loadWarehouses() async {
-    final operator = widget.client.auth.currentUser!;
+  Future<Widget?> _openSharedStock() async {
+    final operator = widget.client.auth.currentUser;
+    if (operator == null) return null;
+    try {
+      final scanner = await _openWarehouseStock(operator);
+      if (scanner != null) return scanner;
+    } catch (_) {
+      // Scanner setup or replay can be retried without blocking stock viewing.
+    }
+    if (widget.client.auth.currentUser?.id != operator.id) return null;
+    final service = SupabaseService(
+      organizationId: '',
+      warehouseId: '',
+      operatorId: operator.id,
+    );
+    final saved = await service.loadDraft();
+    final draft =
+        saved == null ? null : ContinuousScannerState.fromDraft(saved);
+    if (widget.client.auth.currentUser?.id != operator.id) return null;
+    return RepositoryProvider.value(
+      value: service,
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider(create: (_) => DashboardCubit(service)),
+          BlocProvider(
+              create: (_) => ContinuousScannerCubit(service, draft: draft)),
+          BlocProvider(create: (_) => PartyCubit(service)),
+        ],
+        child:
+            MainNavigationScreen(onSignOut: () => widget.client.auth.signOut()),
+      ),
+    );
+  }
+
+  Future<Widget?> _openWarehouseStock(User operator) async {
     final directory = await getApplicationSupportDirectory();
     final file = File(
-      '${directory.path}${Platform.pathSeparator}warehouses-${operator.id}.json',
+      '${directory.path}${Platform.pathSeparator}shared-stock-${operator.id}.json',
     );
-    List<Map<String, dynamic>> rows;
+
+    Map<String, dynamic>? warehouse;
     try {
-      rows = await widget.client
-          .from('scanner_warehouses')
-          .select('id,organization_id,name')
-          .order('name');
+      final result = await widget.client.rpc('scanner_shared_stock');
+      final rows = (result as List).cast<Map<String, dynamic>>();
+      warehouse = rows.isEmpty ? null : rows.single;
+      try {
+        final temp = await File('${file.path}.tmp')
+            .writeAsString(jsonEncode(warehouse), flush: true);
+        await temp.rename(file.path);
+      } on FileSystemException {
+        // An online session does not depend on local storage.
+      }
     } on PostgrestException {
       rethrow;
     } on AuthException {
       rethrow;
     } catch (_) {
       if (!await file.exists()) rethrow;
-      return (jsonDecode(await file.readAsString()) as List)
-          .cast<Map<String, dynamic>>();
+      warehouse =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>?;
     }
-    try {
-      final temp = await File('${file.path}.tmp')
-          .writeAsString(jsonEncode(rows), flush: true);
-      await temp.rename(file.path);
-    } on FileSystemException {
-      // Warehouse browsing can still work online if local storage is full.
-    }
-    return rows;
-  }
+    if (warehouse == null || widget.client.auth.currentUser?.id != operator.id)
+      return null;
 
-  Future<void> _open(Map<String, dynamic> warehouse) async {
-    final operator = widget.client.auth.currentUser;
-    if (_opening || operator == null) return;
-    setState(() => _opening = true);
     final service = SupabaseService(
       organizationId: warehouse['organization_id'] as String,
       warehouseId: warehouse['id'] as String,
+      warehouseName: warehouse['name'] as String?,
       operatorId: operator.id,
     );
-    ContinuousScannerState? draft;
-    try {
-      if (await service.replayPendingSubmission() && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Pending inventory submission confirmed.')),
-        );
-      }
-      final saved = await service.loadDraft();
-      if (saved != null) draft = ContinuousScannerState.fromDraft(saved);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text(
-                  'Could not confirm the pending submission. Check your connection and reopen this warehouse.')),
-        );
-      }
-      return;
-    } finally {
-      if (mounted) setState(() => _opening = false);
-    }
-    if (!mounted || widget.client.auth.currentUser?.id != operator.id) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => RepositoryProvider.value(
-        value: service,
-        child: MultiBlocProvider(
-          providers: [
-            BlocProvider(create: (_) => DashboardCubit(service)),
-            BlocProvider(
-                create: (_) => ContinuousScannerCubit(service, draft: draft)),
-            BlocProvider(create: (_) => PartyCubit(service)),
-          ],
-          child: const MainNavigationScreen(),
-        ),
+    await service.replayPendingSubmission();
+    final saved = await service.loadDraft();
+    final draft =
+        saved == null ? null : ContinuousScannerState.fromDraft(saved);
+    if (widget.client.auth.currentUser?.id != operator.id) return null;
+    return RepositoryProvider.value(
+      value: service,
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider(create: (_) => DashboardCubit(service)),
+          BlocProvider(
+              create: (_) => ContinuousScannerCubit(service, draft: draft)),
+          BlocProvider(create: (_) => PartyCubit(service)),
+        ],
+        child:
+            MainNavigationScreen(onSignOut: () => widget.client.auth.signOut()),
       ),
-    ));
+    );
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Select warehouse'), actions: [
-          IconButton(
-              tooltip: 'Sign out',
-              icon: const Icon(Icons.logout),
-              onPressed: _opening ? null : () => widget.client.auth.signOut()),
-        ]),
-        body: SafeArea(
-            top: false,
-            child: FutureBuilder<List<Map<String, dynamic>>>(
-              future: _warehouses,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snapshot.hasError) {
-                  return Center(
-                      child: TextButton(
-                    onPressed: () =>
-                        setState(() => _warehouses = _loadWarehouses()),
-                    child: const Text('Warehouse list unavailable. Retry'),
-                  ));
-                }
-                final rows = snapshot.data!;
-                if (rows.isEmpty)
-                  return const Center(
-                      child: Text('No warehouses assigned to this account.'));
-                return ListView(children: [
-                  for (final row in rows)
-                    ListTile(
-                      title: Text(row['name'] as String),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: _opening ? null : () => _open(row),
+  Widget build(BuildContext context) => FutureBuilder<Widget?>(
+        future: _dashboard,
+        builder: (context, snapshot) {
+          final ready = snapshot.connectionState == ConnectionState.done;
+          if (ready && snapshot.hasData) return snapshot.data!;
+          final error = snapshot.error;
+          return Scaffold(
+            appBar: AppBar(title: const Text('Sunvine Scanner'), actions: [
+              IconButton(
+                tooltip: 'Sign out',
+                icon: const Icon(Icons.logout),
+                onPressed: () => widget.client.auth.signOut(),
+              ),
+            ]),
+            body: Center(
+              child: !ready
+                  ? const CircularProgressIndicator()
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            error is ScopedStockException
+                                ? error.message
+                                : snapshot.hasError
+                                    ? 'Shared stock could not be opened. Check your connection and ask your administrator to verify setup.'
+                                    : 'Sign in again to view stock.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              setState(() => _dashboard = _openSharedStock()),
+                          child: const Text('Retry'),
+                        ),
+                      ],
                     ),
-                ]);
-              },
-            )),
+            ),
+          );
+        },
       );
 }
