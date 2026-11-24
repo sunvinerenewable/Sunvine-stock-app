@@ -1,0 +1,13 @@
+{
+  "name": "sunvine-scanner-bridge",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "app:dev": "node tool/android-app.mjs dev",
+    "app:prod": "node tool/android-app.mjs prod",
+    "app:sign": "node tool/android-app.mjs sign",
+    "app:install": "node tool/android-app.mjs install",
+    "app:logs": "node tool/android-app.mjs logs"
+  }
+}
