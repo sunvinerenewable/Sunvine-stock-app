@@ -21,11 +21,11 @@ class AppTheme {
         error: warningRed,
       ),
       scaffoldBackgroundColor: surfaceLight,
-      appBarTheme: AppBarTheme(
+      appBarTheme: const AppBarTheme(
         backgroundColor: Colors.white,
         elevation: 0,
         centerTitle: false,
-        titleTextStyle: const TextStyle(
+        titleTextStyle: TextStyle(
           fontSize: 18,
           fontWeight: FontWeight.w800,
           color: textDark,

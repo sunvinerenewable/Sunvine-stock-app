@@ -136,8 +136,8 @@ class _AppBootstrapState extends State<_AppBootstrap> {
 
 Future<Widget> _initializeApp() async {
   // Initialize Supabase Client
-  final url = SupabaseConfig.url;
-  final anonKey = SupabaseConfig.anonKey;
+  const url = SupabaseConfig.url;
+  const anonKey = SupabaseConfig.anonKey;
 
   if (url.isNotEmpty && anonKey.isNotEmpty) {
     final operation = AppLogger.operation();
@@ -237,9 +237,10 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
         password: _password.text,
       );
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() =>
             _error = 'Sign-in failed. Check your credentials and connection.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

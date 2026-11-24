@@ -146,9 +146,9 @@ Widget buildCameraLauncher(
           ),
         ),
         const SizedBox(height: 8),
-        Row(
+        const Row(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: const [
+          children: [
             Icon(LucideIcons.scanLine, size: 13, color: AppTheme.textMuted),
             SizedBox(width: 5),
             Flexible(

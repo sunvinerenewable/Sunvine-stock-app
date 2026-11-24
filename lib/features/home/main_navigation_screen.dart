@@ -117,15 +117,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             disposition: movement.action == 'RETURN' ? null : movement.action,
           );
       message = 'Stock status updated to $status.';
-      if (mounted)
+      if (mounted) {
         context.read<DashboardCubit>().loadStockSummary(afterWrite: true);
+      }
     } catch (_) {
       message =
           'Movement not confirmed. Check access, stock status and connection.';
     }
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   Future<void> _openDispatchHistory() async {
@@ -168,8 +170,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         vehicleNo: session.vehicleNo,
         items: items,
       );
-      if (mounted)
+      if (mounted) {
         await ExcelExportService.shareExcelFile(file, 'Sunvine Dispatch');
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -55,8 +55,8 @@ class _SerialInspectorState extends State<SerialInspector> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: const [
+          const Row(
+            children: [
               Icon(LucideIcons.search, size: 14, color: AppTheme.textMuted),
               SizedBox(width: 6),
               Flexible(

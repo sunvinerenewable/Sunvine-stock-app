@@ -144,13 +144,14 @@ class _ExportDialogState extends State<_ExportDialog> {
         ..remove('inward')
         ..remove('outward');
       if (!_equality.equals(summary, reviewed) || full['over_limit'] == true) {
-        if (mounted)
+        if (mounted) {
           setState(() {
             _preview = summary;
             _reviewed = null;
             _message =
                 'Stock history changed. Review the updated details and retry.';
           });
+        }
         return;
       }
       final inwardCount = _serialCount(full['inward'] as List);
@@ -178,9 +179,10 @@ class _ExportDialogState extends State<_ExportDialog> {
             error.message ?? 'Could not fill the selected workbook.');
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _message =
             'Export failed. Check your connection and filters, then retry.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

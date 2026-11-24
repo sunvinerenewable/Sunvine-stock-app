@@ -156,15 +156,15 @@ class OutwardMergeDialog extends StatelessWidget {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: AppTheme.primaryGreen, width: 1.5),
                 ),
-                child: Row(
+                child: const Row(
                   children: [
-                    const Icon(LucideIcons.layers,
+                    Icon(LucideIcons.layers,
                         size: 20, color: AppTheme.primaryGreen),
-                    const SizedBox(width: 10),
+                    SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
+                        children: [
                           Text(
                             'Merge into Today\'s Master Sheet (Recommended)',
                             style: TextStyle(

@@ -14,8 +14,8 @@ import 'package:sunvine_scanner/features/scanner/modals/outward_merge_dialog.dar
 import 'continuous_scanner_test.dart' show MockSupabaseService;
 
 class _LayoutDashboardCubit extends DashboardCubit {
-  _LayoutDashboardCubit(SupabaseService service)
-      : super(service, cacheService: _EmptyCache());
+  _LayoutDashboardCubit(super.supabaseService)
+      : super(cacheService: _EmptyCache());
 
   @override
   Future<void> loadStockSummary({bool afterWrite = false}) async {

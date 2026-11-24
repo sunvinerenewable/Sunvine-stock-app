@@ -24,7 +24,7 @@ void main() {
     for (var column = 1; column <= 100; column++) {
       sheet
           .cell(CellIndex.indexByColumnRow(columnIndex: column, rowIndex: 1))
-          .value = DateCellValue(year: 2026, month: 1, day: 1);
+          .value = const DateCellValue(year: 2026, month: 1, day: 1);
       for (var row = 9; row < 109; row++) {
         final cell = sheet.cell(CellIndex.indexByColumnRow(
           columnIndex: column,

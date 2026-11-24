@@ -219,7 +219,7 @@ class _ScanPainter extends CustomPainter {
       width: 130,
       height: 3,
     );
-    final color = AppTheme.primaryGreen;
+    const color = AppTheme.primaryGreen;
     final shader = LinearGradient(
       colors: [
         color.withValues(alpha: 0),

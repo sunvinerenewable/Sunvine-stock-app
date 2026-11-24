@@ -160,7 +160,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               onDismiss: () => Navigator.of(dialogContext).pop(),
             ),
           );
-          if (cubit.isClosed) return;
+          if (!context.mounted || cubit.isClosed) return;
           if (merge == null) {
             cubit.dismissMergeDialog();
           } else {
@@ -168,6 +168,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
           }
           return;
         }
+
+        if (!context.mounted) return;
 
         if (state.showInwardSummaryModal) {
           final cubit = context.read<ContinuousScannerCubit>();
@@ -208,6 +210,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
             ),
           );
         }
+
+        if (!context.mounted) return;
 
         if (state.showOutwardSummaryModal) {
           final cubit = context.read<ContinuousScannerCubit>();
