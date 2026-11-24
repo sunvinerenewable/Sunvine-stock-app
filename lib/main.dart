@@ -50,6 +50,7 @@ void main() {
   }
 
   FlutterError.onError = (details) {
+    debugPrint('FLUTTER_FRAMEWORK_ERROR: ${details.exceptionAsString()}');
     AppLogger.record(LogEvent.frameworkError, LogCategory.ui, LogOutcome.failed,
         level: LogLevel.error, error: details.exception);
   };
@@ -162,7 +163,22 @@ Future<Widget> _initializeApp() async {
 
   final client =
       url.isNotEmpty && anonKey.isNotEmpty ? _initializedClient() : null;
-  return SunvineScannerApp(client: client);
+
+  Widget? preloadedDashboard;
+  if (client != null && client.auth.currentUser != null) {
+    try {
+      preloadedDashboard = await _buildDashboard(client).timeout(
+        const Duration(seconds: 4),
+      );
+    } catch (_) {
+      // Fall back to runtime dashboard resolution on error/timeout.
+    }
+  }
+
+  return SunvineScannerApp(
+    client: client,
+    initialDashboard: preloadedDashboard,
+  );
 }
 
 SupabaseClient? _initializedClient() {
@@ -173,10 +189,50 @@ SupabaseClient? _initializedClient() {
   }
 }
 
+Future<Widget?> _buildDashboard(SupabaseClient client) async {
+  final operator = client.auth.currentUser;
+  if (operator == null) return null;
+  final profile = await client
+      .from('scanner_users')
+      .select('role,active')
+      .eq('id', operator.id)
+      .maybeSingle();
+  if (profile == null || profile['active'] != true) {
+    throw const ScopedStockException(
+        'Your scanner account is inactive or unavailable. Contact your administrator.');
+  }
+  final service = SupabaseService(operatorId: operator.id);
+  await service.replayPendingSubmission();
+  final saved = await service.loadDraft();
+  final draft =
+      saved == null ? null : ContinuousScannerState.fromDraft(saved);
+  if (client.auth.currentUser?.id != operator.id) return null;
+  return RepositoryProvider.value(
+    value: service,
+    child: MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => DashboardCubit(service)),
+        BlocProvider(
+            create: (_) => ContinuousScannerCubit(service, draft: draft)),
+        BlocProvider(create: (_) => PartyCubit(service)),
+      ],
+      child: MainNavigationScreen(
+          adminClient:
+              profile['role'] == 'super_admin' ? client : null,
+          onSignOut: () => client.auth.signOut()),
+    ),
+  );
+}
+
 class SunvineScannerApp extends StatelessWidget {
-  const SunvineScannerApp({super.key, required this.client});
+  const SunvineScannerApp({
+    super.key,
+    required this.client,
+    this.initialDashboard,
+  });
 
   final SupabaseClient? client;
+  final Widget? initialDashboard;
 
   @override
   Widget build(BuildContext context) {
@@ -198,7 +254,10 @@ class SunvineScannerApp extends StatelessWidget {
                 return user == null
                     ? _OperatorSignIn(client: database)
                     : _SignedInDashboard(
-                        key: ValueKey(user.id), client: database);
+                        key: ValueKey(user.id),
+                        client: database,
+                        initialDashboard: initialDashboard,
+                      );
               },
             ),
     );
@@ -276,39 +335,22 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
 }
 
 class _SignedInDashboard extends StatefulWidget {
-  const _SignedInDashboard({super.key, required this.client});
+  const _SignedInDashboard({
+    super.key,
+    required this.client,
+    this.initialDashboard,
+  });
   final SupabaseClient client;
+  final Widget? initialDashboard;
 
   @override
   State<_SignedInDashboard> createState() => _SignedInDashboardState();
 }
 
 class _SignedInDashboardState extends State<_SignedInDashboard> {
-  late Future<Widget?> _dashboard = _openSharedStock();
-
-  Future<Widget?> _openSharedStock() async {
-    final operator = widget.client.auth.currentUser;
-    if (operator == null) return null;
-    final service = SupabaseService(operatorId: operator.id);
-    await service.replayPendingSubmission();
-    final saved = await service.loadDraft();
-    final draft =
-        saved == null ? null : ContinuousScannerState.fromDraft(saved);
-    if (widget.client.auth.currentUser?.id != operator.id) return null;
-    return RepositoryProvider.value(
-      value: service,
-      child: MultiBlocProvider(
-        providers: [
-          BlocProvider(create: (_) => DashboardCubit(service)),
-          BlocProvider(
-              create: (_) => ContinuousScannerCubit(service, draft: draft)),
-          BlocProvider(create: (_) => PartyCubit(service)),
-        ],
-        child:
-            MainNavigationScreen(onSignOut: () => widget.client.auth.signOut()),
-      ),
-    );
-  }
+  late Future<Widget?> _dashboard = widget.initialDashboard != null
+      ? Future.value(widget.initialDashboard)
+      : _buildDashboard(widget.client);
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Widget?>(
@@ -316,6 +358,13 @@ class _SignedInDashboardState extends State<_SignedInDashboard> {
         builder: (context, snapshot) {
           final ready = snapshot.connectionState == ConnectionState.done;
           if (ready && snapshot.hasData) return snapshot.data!;
+          if (!ready) {
+            return const Scaffold(
+              body: Center(
+                child: CircularProgressIndicator(),
+              ),
+            );
+          }
           final error = snapshot.error;
           return Scaffold(
             appBar: AppBar(title: const Text('Sunvine Scanner'), actions: [
@@ -326,29 +375,28 @@ class _SignedInDashboardState extends State<_SignedInDashboard> {
               ),
             ]),
             body: Center(
-              child: !ready
-                  ? const CircularProgressIndicator()
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            error is ScopedStockException
-                                ? error.message
-                                : snapshot.hasError
-                                    ? 'Stock could not be opened. Check your connection and retry.'
-                                    : 'Sign in again to view stock.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () =>
-                              setState(() => _dashboard = _openSharedStock()),
-                          child: const Text('Retry'),
-                        ),
-                      ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      error is ScopedStockException
+                          ? error.message
+                          : snapshot.hasError
+                              ? 'Stock could not be opened. Check your connection and retry.'
+                              : 'Sign in again to view stock.',
+                      textAlign: TextAlign.center,
                     ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _dashboard = _buildDashboard(widget.client);
+                    }),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
             ),
           );
         },

@@ -199,9 +199,13 @@ function sign() {
 
   const home = process.env.USERPROFILE || process.env.HOME;
   const sdk = androidSdk();
-  if (!sdk || !home) throw new Error('Set ANDROID_HOME and your home directory.');
+  if (!sdk) throw new Error('Set ANDROID_HOME or install Android SDK.');
 
-  const keystore = join(home, 'sunvine-release.jks');
+  const repoKeystore = join(projectRoot, 'sunvine-release.jks');
+  const userKeystore = home ? join(home, 'sunvine-release.jks') : null;
+  const keystore = existsSync(repoKeystore)
+    ? repoKeystore
+    : (userKeystore && existsSync(userKeystore) ? userKeystore : repoKeystore);
   const tools = join(resolve(sdk), 'build-tools', '36.0.0');
   const signer = join(tools, windows ? 'apksigner.bat' : 'apksigner');
   const zipalign = join(tools, windows ? 'zipalign.exe' : 'zipalign');

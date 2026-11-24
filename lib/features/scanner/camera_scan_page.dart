@@ -264,7 +264,8 @@ class _CameraScanPageState extends State<CameraScanPage>
       },
       builder: (context, state) {
         final isInward = state.scanMode == ScanMode.inward;
-        final latestItem = state.stagingItems.firstOrNull;
+        final scanned = state.stagingItems.firstOrNull;
+        final latestItem = isInward && scanned != null ? state.inwardItem(scanned) : scanned;
 
         return Scaffold(
           backgroundColor: Colors.black,

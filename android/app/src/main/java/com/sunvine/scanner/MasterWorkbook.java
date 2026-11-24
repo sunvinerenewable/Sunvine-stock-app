@@ -96,7 +96,24 @@ final class MasterWorkbook {
         List<Element> sheetRows = new ArrayList<>();
         NodeList original = data.getElementsByTagNameNS(XML, "row");
         for (int i = 0; i < original.getLength(); i++) sheetRows.add((Element)original.item(i));
-        Element lastTemplate = sheetRows.get(96);
+        if (inward) {
+            Element remarks = sheetRows.get(10);
+            Element vehicle = (Element)remarks.cloneNode(true);
+            data.insertBefore(vehicle, sheetRows.get(11));
+            sheetRows.add(11, vehicle);
+            for (int i = 11; i < sheetRows.size(); i++) {
+                Element row = sheetRows.get(i);
+                row.setAttribute("r", Integer.toString(i + 1));
+                NodeList cells = row.getElementsByTagNameNS(XML, "c");
+                for (int j = 0; j < cells.getLength(); j++)
+                    ((Element)cells.item(j)).setAttribute("r", columnName(j) + (i + 1));
+            }
+            label(sheet, sheetRows.get(3), "Invoice / Challan No.");
+            label(sheet, vehicle, "Vehicle No.");
+        }
+        int totalRow = inward ? 13 : 12;
+        int templateRows = sheetRows.size();
+        Element lastTemplate = sheetRows.get(templateRows - 1);
         List<Element> columnStyles = new ArrayList<>();
         for (Element row : sheetRows) {
             NodeList cells = row.getElementsByTagNameNS(XML,"c");
@@ -111,7 +128,7 @@ final class MasterWorkbook {
             String col = columnName(i+1);
             Map<?,?> movement = i<movements.size() ? (Map<?,?>)movements.get(i) : null;
             List<?> serials = movement==null ? java.util.Collections.emptyList() : (List<?>)movement.get("serials");
-            if (serials.size()>1048564) throw new IOException("Too many serials in a batch.");
+            if (serials.size()>1048576-totalRow) throw new IOException("Too many serials in a batch.");
             List<Object> headers = new ArrayList<>();
             if (movement!=null) {
                 headers.add(formatDate((String)movement.get("date")));
@@ -119,40 +136,47 @@ final class MasterWorkbook {
                 headers.add(movement.get(inward ? "pallet_id" : "brand"));
                 headers.add(movement.get(inward ? "warehouse_name" : "capacity"));
                 headers.add(movement.get("remarks"));
+                if (inward) {
+                    Object type = headers.get(3);
+                    Object classification = headers.get(6);
+                    if ("INVERTER".equals(type)) headers.set(6, "INVERTER");
+                    else if ("NON_DCR".equals(classification)) headers.set(6, "NON-DCR");
+                    headers.add(movement.get("vehicle_no"));
+                }
             }
-            for (int r=2; r<=Math.max(12,12+serials.size()); r++) {
+            for (int r=2; r<=totalRow+serials.size(); r++) {
                 if (r>sheetRows.size()) {
                     Element next=(Element)lastTemplate.cloneNode(false);
                     next.setAttribute("r",Integer.toString(r));
                     Element label=(Element)lastTemplate.getElementsByTagNameNS(XML,"c").item(0).cloneNode(false);
                     label.setAttribute("r","A"+r);
-                    inline(sheet,label,"Serial No. "+(r-12));
+                    inline(sheet,label,"Serial No. "+(r-totalRow));
                     next.appendChild(label);
                     data.appendChild(next);
                     sheetRows.add(next);
                 }
                 Element row=sheetRows.get(r-1);
                 Element cell=null;
-                if (r<=97 && i<14) {
+                if (r<=templateRows && i<14) {
                     NodeList existing=row.getElementsByTagNameNS(XML,"c");
                     cell=(Element)existing.item(i+1);
                 }
                 if (cell==null) {
-                    cell=(Element)columnStyles.get(Math.min(r,97)-1).cloneNode(false);
+                    cell=(Element)columnStyles.get(Math.min(r,templateRows)-1).cloneNode(false);
                     cell.setAttribute("r",col+r);
                     row.appendChild(cell);
                 }
                 while (cell.hasChildNodes()) cell.removeChild(cell.getFirstChild());
                 cell.removeAttribute("t");
-                if (r==12) {
+                if (r==totalRow) {
                     Element formula=sheet.createElementNS(XML,"f");
-                    formula.setTextContent("COUNTA("+col+"13:"+col+Math.max(97,12+serials.size())+")");
+                    formula.setTextContent("COUNTA("+col+(totalRow+1)+":"+col+Math.max(templateRows,totalRow+serials.size())+")");
                     cell.appendChild(formula);
                     Element total=sheet.createElementNS(XML,"v");
                     total.setTextContent(Integer.toString(serials.size()));
                     cell.appendChild(total);
                 } else if (movement!=null) {
-                    Object value=r<12 ? headers.get(r-2) : serials.get(r-13);
+                    Object value=r<totalRow ? headers.get(r-2) : serials.get(r-totalRow-1);
                     if (r==2) {
                         cell.setAttribute("s","40");
                         Element date=sheet.createElementNS(XML,"v");
@@ -163,6 +187,12 @@ final class MasterWorkbook {
             }
         }
         first(sheet,"dimension").setAttribute("ref","A1:"+lastColumn+sheetRows.size());
+    }
+
+    private static void label(Document sheet, Element row, String value) {
+        Element cell = (Element)row.getElementsByTagNameNS(XML,"c").item(0);
+        while (cell.hasChildNodes()) cell.removeChild(cell.getFirstChild());
+        inline(sheet, cell, value);
     }
 
     private static String columnName(int index) {

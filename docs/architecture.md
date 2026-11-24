@@ -193,3 +193,7 @@ needed viewer grants and deploy a compatible client.
 ## Signed-in stock operations (014)
 
 The Flutter scanner opens one company-wide dashboard after Supabase password authentication. PostgreSQL enforces authenticated reads and atomic submissions. Historical warehouse metadata is retained for old exports. New receipts and dispatches do not require a warehouse. See [rollout and rollback](rollout-runbook.md).
+
+## Scanner account lifecycle (016)
+
+Supabase Auth verifies passwords and issues sessions. The scanner_users table associates each Auth UUID with its role and access status. User Management calls the manage-scanner-user Edge Function. The function verifies the caller and reads their current role before invoking the Auth admin API. An Auth trigger updates the profile in the same database transaction as provisioning, an email change or a ban. The protected administrator retains the original UUID. Deactivation blocks stock access even for an existing token. The stock RPCs and operator-keyed pending submission files retain their existing contracts.

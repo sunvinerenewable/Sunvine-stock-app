@@ -1,8 +1,6 @@
-import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
 import 'package:sunvine_scanner/data/services/excel_export_service.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
 
@@ -15,227 +13,57 @@ class MasterExcelDownload extends StatefulWidget {
 }
 
 class _MasterExcelDownloadState extends State<MasterExcelDownload> {
-  late var _availability = _snapshot(true, {});
-  bool _open = false;
-
-  Future<Map<String, dynamic>> _snapshot(
-      bool preview, Map<String, String> filters) async {
-    final client = Supabase.instance.client;
-    if (client.auth.currentUser?.id != widget.scope.operatorId) {
-      throw StateError('Sign in to export stock.');
-    }
-    final json = await client.rpc('master_excel_snapshot', params: {
-      'p_preview': preview,
-      ...filters,
-    });
-    return Map<String, dynamic>.from(json as Map);
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>?>(
-        future: _availability,
-        builder: (context, snapshot) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.download),
-              label: const Text('Download Master Excel'),
-              onPressed: _open ||
-                      snapshot.connectionState == ConnectionState.waiting
-                  ? null
-                  : () async {
-                      setState(() => _open = true);
-                      try {
-                        if (!snapshot.hasData) {
-                          await showDialog<void>(
-                            context: context,
-                            builder: (context) => AlertDialog(
-                              title: const Text('Master Excel unavailable'),
-                              content: const Text(
-                                  'The server could not verify export access. Check your session and connection, then retry.'),
-                              actions: [
-                                  TextButton(
-                                    onPressed: () {
-                                      Navigator.pop(context);
-                                      setState(() =>
-                                          _availability = _snapshot(true, {}));
-                                    },
-                                    child: const Text('Retry'),
-                                  ),
-                                TextButton(
-                                    onPressed: () => Navigator.pop(context),
-                                    child: const Text('Close')),
-                              ],
-                            ),
-                          );
-                          return;
-                        }
-                        await showDialog<void>(
-                          context: context,
-                          barrierDismissible: false,
-                          builder: (_) => _ExportDialog(
-                              snapshot: _snapshot, initial: snapshot.data!),
-                        );
-                      } finally {
-                        if (mounted) setState(() => _open = false);
-                      }
-                    },
-            ),
-          );
-        },
-      );
-}
-
-class _ExportDialog extends StatefulWidget {
-  const _ExportDialog({required this.snapshot, required this.initial});
-  final Future<Map<String, dynamic>> Function(bool, Map<String, String>)
-      snapshot;
-  final Map<String, dynamic> initial;
-
-  @override
-  State<_ExportDialog> createState() => _ExportDialogState();
-}
-
-class _ExportDialogState extends State<_ExportDialog> {
-  static const _fields = {
-    'p_from': 'From date (YYYY-MM-DD)',
-    'p_to': 'To date (YYYY-MM-DD)',
-    'p_brand': 'Brand',
-    'p_serial': 'Serial (exact)',
-  };
-  static const _equality = MapEquality();
-  final _filters = <String, String>{};
-  late Map<String, dynamic> _preview = widget.initial;
-  Map<String, String>? _reviewed = const {};
   bool _busy = false;
-  String? _message;
 
-  Future<void> _export(bool filtered) async {
-    final filters =
-        filtered ? Map<String, String>.from(_filters) : <String, String>{};
-    setState(() {
-      _busy = true;
-      _message = null;
-    });
+  Future<void> _download() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    String message;
     try {
-      final preview = await widget.snapshot(true, filters);
-      if (!mounted) return;
-      final changed = !_equality.equals(_reviewed, filters) ||
-          !_equality.equals(_preview, preview);
-      setState(() {
-        _preview = preview;
-        _reviewed = filters;
-      });
-      if (preview['over_limit'] == true) {
-        setState(() => _message =
-            'The export exceeds Excel worksheet limits. Select a narrower date range.');
-        return;
+      final client = Supabase.instance.client;
+      if (client.auth.currentUser?.id != widget.scope.operatorId) {
+        throw const FormatException('Sign in again to export stock.');
       }
-      if (changed) {
-        setState(() => _message =
-            'Review the updated details, then tap the same export action again.');
-        return;
+      final result = await client
+          .rpc('master_excel_snapshot', params: {'p_preview': false});
+      final snapshot = Map<String, dynamic>.from(result as Map);
+      if (snapshot['over_limit'] == true) {
+        throw const FormatException(
+            'Stock history exceeds the Excel worksheet limit.');
       }
-      final full = await widget.snapshot(false, filters);
-      final summary = Map<String, dynamic>.from(full)
-        ..remove('inward')
-        ..remove('outward');
-      final reviewed = Map<String, dynamic>.from(preview)
-        ..remove('inward')
-        ..remove('outward');
-      if (!_equality.equals(summary, reviewed) || full['over_limit'] == true) {
-        if (mounted) {
-          setState(() {
-            _preview = summary;
-            _reviewed = null;
-            _message =
-                'Stock history changed. Review the updated details and retry.';
-          });
-        }
-        return;
+      if ((snapshot['inward'] as List).isEmpty &&
+          (snapshot['outward'] as List).isEmpty) {
+        throw const FormatException('No stock movements to export.');
       }
-      final inwardCount = _serialCount(full['inward'] as List);
-      final outwardCount = _serialCount(full['outward'] as List);
-      if (inwardCount == 0 && outwardCount == 0) {
-        if (mounted) {
-          setState(() => _message = 'No verified movements match this export.');
-        }
-        return;
+      final bytes = await ExcelExportService.populateMaster(snapshot);
+      if (bytes == null) {
+        throw const FormatException('Could not generate the workbook.');
       }
-      final bytes = await ExcelExportService.populateMaster(full);
-      if (!mounted) return;
-      if (bytes == null) return;
       final filename = await ExcelExportService.saveMaster(bytes);
-      if (!mounted) return;
-      if (filename == null) await ExcelExportService.shareMaster(bytes);
-      if (mounted) {
-        setState(() => _message = filename == null
-            ? 'Workbook ready to share. INWARD: $inwardCount. OUTWARD: $outwardCount.'
-            : 'Saved to Downloads/$filename\nINWARD: $inwardCount. OUTWARD: $outwardCount.');
+      if (filename == null) {
+        throw const FormatException('Workbook was not saved.');
       }
-    } on PlatformException catch (error) {
-      if (mounted) {
-        setState(() => _message =
-            error.message ?? 'Could not fill the selected workbook.');
-      }
+      message = 'Saved to Downloads/$filename';
+    } on FormatException catch (e) {
+      message = e.message;
+    } on PlatformException catch (e) {
+      message = e.message ?? 'Could not save the workbook.';
     } catch (_) {
-      if (mounted) {
-        setState(() => _message =
-            'Export failed. Check your connection and filters, then retry.');
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      message = 'Export failed. Check your connection and try again.';
     }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
-
-  int _serialCount(List movements) => movements.fold<int>(
-        0,
-        (total, movement) => total + (movement['serials'] as List).length,
-      );
 
   @override
-  Widget build(BuildContext context) {
-    final sizeKiB = ((_preview['estimated_bytes'] as num) / 1024).ceil();
-    return PopScope(
-      canPop: !_busy,
-      child: AlertDialog(
-        title: const Text('Download Master Excel'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(masterCoverage(_preview)),
-              Text('Estimated size $sizeKiB KiB'),
-              for (final field in _fields.entries)
-                TextField(
-                  enabled: !_busy,
-                  decoration: InputDecoration(labelText: field.value),
-                  onChanged: (value) {
-                    if (value.trim().isEmpty) {
-                      _filters.remove(field.key);
-                    } else {
-                      _filters[field.key] = value.trim();
-                    }
-                  },
-                ),
-              if (_busy) const LinearProgressIndicator(),
-              if (_message case final text?) Text(text),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: _busy ? null : () => Navigator.pop(context),
-              child: const Text('Close')),
-          TextButton(
-              onPressed: _busy ? null : () => _export(true),
-              child: const Text('Export Filtered')),
-          FilledButton(
-              onPressed: _busy ? null : () => _export(false),
-              child: const Text('Export Full Master')),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: OutlinedButton.icon(
+            onPressed: _busy ? null : _download,
+            icon: const Icon(Icons.download),
+            label:
+                Text(_busy ? 'Preparing workbook…' : 'Download Master Excel')),
+      );
 }

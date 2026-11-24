@@ -14,16 +14,6 @@ class ExcelExportService {
   static Future<String?> saveMaster(Uint8List bytes) =>
       _masterWorkbook.invokeMethod<String>('save', bytes);
 
-  static Future<void> shareMaster(List<int> bytes) async {
-    final cache = await getTemporaryDirectory();
-    final directory = await cache.createTemp('sunvine-master-');
-    final file = File('${directory.path}/Sunvine_Master_Stock.xlsx');
-    await file.writeAsBytes(bytes, flush: true);
-    await Share.shareXFiles([
-      XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
-    ], subject: 'Sunvine Master Stock');
-  }
-
   static Future<File> generateDispatchExcel({
     required String dispatchId,
     required String partyName,
@@ -200,7 +190,7 @@ class ExcelExportService {
         TextCellValue(item['itemType']?.toString() ?? 'PANEL'),
         TextCellValue(item['brand']?.toString() ?? ''),
         TextCellValue(item['wattageOrCapacity']?.toString() ?? ''),
-        TextCellValue(item['dcrType']?.toString() ?? 'NON_DCR'),
+        TextCellValue(item['itemType'] == 'INVERTER' ? 'INVERTER' : (item['dcrType']?.toString().replaceAll('_', '-') ?? '')),
         TextCellValue(item['scannedAt']?.toString() ?? ''),
       ]);
     }

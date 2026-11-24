@@ -173,12 +173,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
 
         if (state.showInwardSummaryModal) {
           final cubit = context.read<ContinuousScannerCubit>();
-          final panels = state.stagingItems
-              .where((i) => (i['itemType'] ?? 'PANEL') == 'PANEL')
-              .length;
-          final inverters = state.stagingItems
-              .where((i) => (i['itemType'] ?? 'PANEL') == 'INVERTER')
-              .length;
+          final panels = state.productType == 'PANEL' ? state.stagingItems.length : 0;
+          final inverters = state.stagingItems.length - panels;
 
           await showDialog<void>(
             context: context,
@@ -189,6 +185,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               brand: state.brand,
               productType: state.productType,
               dcrType: state.dcrType,
+              wattageOrCapacity: state.wattageOrCap,
               challanNo: state.challanNo,
               vehicleNo: state.vehicleNo,
               totalCount: state.stagingItems.length,

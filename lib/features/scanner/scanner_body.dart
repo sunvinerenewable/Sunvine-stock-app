@@ -517,7 +517,7 @@ Widget buildScannerBody({
 
         // Staging Tray List
         StagingTrayList(
-          items: state.stagingItems,
+          items: state.scanMode == ScanMode.inward ? state.inwardItems : state.stagingItems,
           onRemoveItem: cubit.removeItem,
           onClearAll: cubit.clearStaging,
         ),

@@ -65,6 +65,25 @@ void main() {
     await cubit.close();
   });
 
+  test('final inward selection applies to every serial and survives a draft', () async {
+    await cubit.processBarcode('0001');
+    cubit.setBrand('Chosen brand');
+    cubit.setWattageOrCap('575W');
+    cubit.setInwardSubBatch(InwardSubBatch.nonDcrPallet);
+    expect(cubit.state.brand, 'Chosen brand');
+    expect(cubit.state.inwardItems.single['dcrType'], 'NON_DCR');
+    expect(cubit.state.inwardItems.single['wattageWp'], 575);
+    cubit.setInwardSubBatch(InwardSubBatch.inverter);
+    expect(cubit.state.hasInwardSpecification, isFalse);
+    expect(cubit.state.stagingItems.single['rawSerial'], '0001');
+    cubit.setBrand('Inverter brand');
+    cubit.setWattageOrCap('3.5kW');
+    final restored = ContinuousScannerState.fromDraft(cubit.state.toDraft());
+    expect(restored.inwardItems.single, containsPair('itemType', 'INVERTER'));
+    expect(restored.inwardItems.single, containsPair('wattageWp', 3500));
+    expect(restored.inwardItems.single, containsPair('brand', 'Inverter brand'));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  });
   group('Decoupled Camera Intake & Bounded Queue Tests', () {
     test('Intake stages item immediately with VERIFYING state without waiting for network', () async {
       mockSupabase.lookupDelayMs = 500; // Simulate slow network lookup

@@ -1,3 +1,5 @@
+import 'package:supabase_flutter/supabase_flutter.dart' show SupabaseClient;
+import 'package:sunvine_scanner/features/home/user_management_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -16,8 +18,9 @@ import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 import 'package:sunvine_scanner/shared/widgets/app_dropdown.dart';
 
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({super.key, this.onSignOut});
+  const MainNavigationScreen({super.key, this.onSignOut, this.adminClient});
 
+  final SupabaseClient? adminClient;
   final VoidCallback? onSignOut;
 
   @override
@@ -193,6 +196,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         child: SafeArea(
           child: ListView(
             children: [
+              if (widget.adminClient != null)
+                ListTile(
+                    leading: const Icon(Icons.manage_accounts),
+                    title: const Text('User Management'),
+                    onTap: () {
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      nav.push(MaterialPageRoute<void>(
+                          builder: (_) => UserManagementScreen(
+                              client: widget.adminClient!)));
+                    }),
               ListTile(
                 leading: const Icon(Icons.menu_book_outlined),
                 title: const Text('Scanner Manual'),
@@ -235,16 +249,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           ],
         ),
         actions: [
-            IconButton(
-              tooltip: 'Return or inspection',
-              icon: const Icon(Icons.assignment_return_outlined),
-              onPressed: _activeTab == 0 ? _openReturn : null,
-            ),
-            IconButton(
-              tooltip: 'Dispatch history and export',
-              icon: const Icon(Icons.history),
-              onPressed: _exporting ? null : _openDispatchHistory,
-            ),
+          IconButton(
+            tooltip: 'Return or inspection',
+            icon: const Icon(Icons.assignment_return_outlined),
+            onPressed: _activeTab == 0 ? _openReturn : null,
+          ),
+          IconButton(
+            tooltip: 'Dispatch history and export',
+            icon: const Icon(Icons.history),
+            onPressed: _exporting ? null : _openDispatchHistory,
+          ),
           IconButton(
             tooltip: 'Refresh Stock',
             icon: const Icon(LucideIcons.refreshCw, size: 18),

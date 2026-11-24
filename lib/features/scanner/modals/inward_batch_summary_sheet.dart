@@ -9,6 +9,7 @@ class InwardBatchSummarySheet extends StatefulWidget {
   final String brand;
   final String productType;
   final String dcrType;
+  final String wattageOrCapacity;
   final String challanNo;
   final String vehicleNo;
   final int totalCount;
@@ -26,6 +27,7 @@ class InwardBatchSummarySheet extends StatefulWidget {
     required this.brand,
     required this.productType,
     required this.dcrType,
+    required this.wattageOrCapacity,
     required this.challanNo,
     required this.vehicleNo,
     required this.totalCount,
@@ -139,6 +141,7 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                   ),
                   const SizedBox(height: 6),
                   _summaryRow('Brand', widget.brand),
+                  _summaryRow('Wattage / capacity', widget.wattageOrCapacity),
                   if (widget.productType == 'PANEL') ...[
                     const SizedBox(height: 6),
                     _summaryRow('Classification', widget.dcrType),

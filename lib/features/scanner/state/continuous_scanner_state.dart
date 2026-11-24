@@ -41,6 +41,31 @@ class ContinuousScannerState extends Equatable {
   final bool showOutwardSummaryModal;
   final String outwardDispatchCode;
 
+  int? get inwardWatts {
+    final match = RegExp(r'^([0-9]+(?:\.[0-9]+)?)\s*(kw|wp|w)?$', caseSensitive: false)
+        .firstMatch(wattageOrCap.trim());
+    if (match == null) return null;
+    final unit = match.group(2)?.toLowerCase();
+    final kw = unit == 'kw' || (unit == null && productType == 'INVERTER');
+    final value = double.parse(match.group(1)!) * (kw ? 1000 : 1);
+    return value >= 1 && value <= 2147483647 ? value.round() : null;
+  }
+
+  bool get hasInwardSpecification => brand.trim().isNotEmpty && inwardWatts != null;
+
+  List<Map<String, dynamic>> get inwardItems => [
+    for (final item in stagingItems) inwardItem(item),
+  ];
+
+  Map<String, dynamic> inwardItem(Map<String, dynamic> item) => {
+      ...item,
+      'itemType': productType,
+      'brand': brand,
+      'wattageOrCapacity': wattageOrCap,
+      'wattageWp': inwardWatts,
+      'dcrType': inwardSubBatch == InwardSubBatch.dcrPallet ? 'DCR' : 'NON_DCR',
+    };
+
   bool get hasProvisionalItems =>
       stagingItems.any((i) => i['status'] == 'PROVISIONAL');
   bool get hasVerifyingItems =>
@@ -89,14 +114,14 @@ class ContinuousScannerState extends Equatable {
       inwardSubBatch: subBatch,
       productType: draft['productType'] as String? ?? (isInv ? 'INVERTER' : 'PANEL'),
       dcrType: draft['dcrType'] as String? ?? (isDcr ? 'DCR' : 'NON_DCR'),
-      brand: draft['brand'] as String? ?? 'Sunvine Solar',
-      wattageOrCap: draft['capacity'] as String? ?? '550W',
+      brand: draft['brand'] as String? ?? (isInv ? '' : 'Sunvine Solar'),
+      wattageOrCap: draft['capacity'] as String? ?? (isInv ? '' : '550W'),
       supplierName: draft['supplier'] as String? ?? '',
       customerName: draft['customer'] as String? ?? '',
       challanNo: draft['challan'] as String? ?? '',
       vehicleNo: draft['vehicle'] as String? ?? '',
       remarks: draft['remarks'] as String? ?? '',
-      palletCapacity: draft['palletCapacity'] as int? ?? 36,
+      palletCapacity: draft['palletCapacity'] as int? ?? (isInv ? 50 : 36),
       stagingItems: (draft['items'] as List?)?.cast<Map<String, dynamic>>() ?? const [],
     );
   }
@@ -129,7 +154,7 @@ class ContinuousScannerState extends Equatable {
         'vehicle': vehicleNo,
         'remarks': remarks,
         'palletCapacity': palletCapacity,
-        'items': stagingItems,
+        'items': scanMode == ScanMode.inward ? inwardItems : stagingItems,
       };
 
   ContinuousScannerState copyWith({

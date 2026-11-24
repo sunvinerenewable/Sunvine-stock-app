@@ -292,7 +292,7 @@ Widget buildInwardConfig({
                 final names = brandList.map((b) => b.name).toSet();
                 if (state.brand.isNotEmpty) names.add(state.brand);
                 final currentBrand =
-                    names.contains(state.brand) ? state.brand : names.first;
+                    state.brand.isEmpty ? null : state.brand;
 
                 return AppDropdown<String>(
                   key: ValueKey('${state.productType}_$currentBrand'),
@@ -342,9 +342,7 @@ Widget buildInwardConfig({
               ...wattageItems,
               if (state.wattageOrCap.isNotEmpty) state.wattageOrCap,
             }.toList();
-            final currentWattage = items.contains(state.wattageOrCap)
-                ? state.wattageOrCap
-                : items.first;
+            final currentWattage = state.wattageOrCap.isEmpty ? null : state.wattageOrCap;
 
             final wattField = AppDropdown<String>(
               key: ValueKey('${state.productType}_$currentWattage'),

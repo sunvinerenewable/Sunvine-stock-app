@@ -1,0 +1,111 @@
+// Supabase Edge Runtime supplies this host API. All request handling uses web APIs.
+declare const Deno: {
+  env: { get(name: string): string | undefined };
+  serve(handler: (request: Request) => Promise<Response>): void;
+};
+
+type Action = "create" | "email" | "password" | "deactivate" | "reactivate";
+type Profile = { role: string; active: boolean };
+const actions: readonly string[] = ["create", "email", "password", "deactivate", "reactivate"];
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function reply(status: number, message: string): Response {
+  return Response.json({ message }, { status });
+}
+
+Deno.serve(async (request: Request): Promise<Response> => {
+  if (request.method !== "POST") return reply(405, "Use POST.");
+  const authorization = request.headers.get("Authorization");
+  if (!authorization || !/^Bearer \S+$/i.test(authorization)) return reply(401, "Sign in again.");
+
+  try {
+    const url = Deno.env.get("SUPABASE_URL");
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !key) throw new Error("Missing server configuration");
+    const headers = { apikey: key, Authorization: "Bearer " + key, "Content-Type": "application/json" };
+
+    const caller = await fetch(url + "/auth/v1/user", { headers: { apikey: key, Authorization: authorization } });
+    if (caller.status === 401 || caller.status === 403) return reply(401, "Sign in again.");
+    if (!caller.ok) throw new Error("Identity unavailable");
+    const { id: callerId } = await caller.json();
+    async function profile(id: string): Promise<Profile | undefined> {
+      if (!uuid.test(id)) return undefined;
+      const query = new URLSearchParams({ id: "eq." + id, select: "role,active" });
+      const result = await fetch(url + "/rest/v1/scanner_users?" + query, { headers });
+      if (!result.ok) throw new Error("Profile unavailable");
+      return (await result.json())[0];
+    }
+    const admin = await profile(callerId);
+    if (admin?.role !== "super_admin" || !admin.active) return reply(403, "Administrator access required.");
+
+    const body = await request.json().catch(() => null);
+    if (!body || !actions.includes(body.action)) return reply(400, "Unknown action.");
+    const action: Action = body.action;
+    const email = typeof body.email === "string" ? body.email.trim() : "";
+    if ((action === "create" || action === "email") && !email) return reply(400, "Enter an email.");
+    if ((action === "create" || action === "password") && (typeof body.password !== "string" || !body.password)) {
+      return reply(400, "Enter a password.");
+    }
+
+    let path = "/auth/v1/admin/users";
+    let attributes: Record<string, unknown>;
+    if (action === "create") {
+      attributes = { email, password: body.password, email_confirm: true, app_metadata: { scanner_managed: true } };
+    } else {
+      if (typeof body.id !== "string" || !uuid.test(body.id)) return reply(400, "Select an account.");
+      const target = await profile(body.id);
+      if (!target) return reply(404, "Account not found.");
+      if (target.role === "super_admin" && !(action === "password" && body.id === callerId)) {
+        return reply(403, "The administrator account is protected.");
+      }
+      path += "/" + body.id;
+      switch (action) {
+        case "email": attributes = { email, email_confirm: true }; break;
+        case "password": attributes = { password: body.password }; break;
+        case "deactivate": attributes = { ban_duration: "876000h" }; break;
+        case "reactivate": attributes = { ban_duration: "none" }; break;
+      }
+    }
+    const saved = await fetch(url + path, { method: action === "create" ? "POST" : "PUT",
+      headers, body: JSON.stringify(attributes) });
+    if (saved.ok) {
+      if (action === "create") {
+        const newUser = await saved.json().catch(() => null);
+        if (newUser?.id) {
+          await fetch(url + "/rest/v1/scanner_users", {
+            method: "POST",
+            headers: { ...headers, "Prefer": "resolution=merge-duplicates" },
+            body: JSON.stringify({
+              id: newUser.id,
+              email: newUser.email ?? email,
+              role: "operator",
+              active: true,
+            }),
+          });
+        }
+      } else if (action === "email") {
+        await fetch(url + "/rest/v1/scanner_users?id=eq." + body.id, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ email }),
+        });
+      } else if (action === "deactivate" || action === "reactivate") {
+        await fetch(url + "/rest/v1/scanner_users?id=eq." + body.id, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ active: action === "reactivate" }),
+        });
+      }
+      return reply(200, "Account saved.");
+    }
+    if (saved.status >= 500) throw new Error("Auth unavailable");
+    const failure = await saved.json().catch(() => ({}));
+    if (["email_exists", "user_already_exists"].includes(failure.error_code ?? failure.code)) {
+      return reply(409, "Email already exists. Refresh the list and reactivate the original account if inactive.");
+    }
+    return reply(400, "Check the email and password requirements, then retry.");
+  } catch {
+    return reply(503, "Could not confirm the change. Refresh accounts before retrying.");
+  }
+});
+export {};

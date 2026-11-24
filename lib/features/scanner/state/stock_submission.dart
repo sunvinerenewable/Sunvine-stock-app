@@ -43,7 +43,12 @@ class StockSubmission {
   }
 
   void openInwardSummaryModal() {
-    if (!_host.canSave || _host.state.scanMode != ScanMode.inward) return;
+    if (_host.state.scanMode != ScanMode.inward) return;
+    if (!_host.state.hasInwardSpecification) {
+      _host.alert(AlertType.warning, 'Select brand and capacity/wattage before saving.');
+      return;
+    }
+    if (!_host.canSave) return;
     final code = generateBatchCode(_host.state.supplierName);
     _host.emit(_host.state.copyWith(
       showInwardSummaryModal: true,
@@ -61,7 +66,7 @@ class StockSubmission {
     bool exportExcel = true,
     String? remarks,
   }) async {
-    if (_host.state.stagingItems.isEmpty ||
+    if (!_host.canSave || !_host.state.hasInwardSpecification ||
         _host.state.scanMode != ScanMode.inward) {
       return false;
     }
@@ -78,6 +83,7 @@ class StockSubmission {
     final vehicle = _host.state.vehicleNo.trim().isEmpty
         ? null
         : _host.state.vehicleNo.trim();
+    final savedItems = _host.state.inwardItems;
     final finalRemarks = (remarks ?? _host.state.remarks).trim();
 
     try {
@@ -88,7 +94,7 @@ class StockSubmission {
           LogEvent.inwardSave,
           LogCategory.database,
           () => _host.supabaseService.commitInwardBatch(
-                items: _host.state.stagingItems,
+                items: savedItems,
                 supplierName: supplier,
                 challanNo: challan,
                 vehicleNo: vehicle,
@@ -96,8 +102,6 @@ class StockSubmission {
                 remarks: finalRemarks.isNotEmpty ? finalRemarks : null,
               ));
 
-      final savedItems =
-          List<Map<String, dynamic>>.from(_host.state.stagingItems);
       _host.lastScannedTime.clear();
       unawaited(_host.soundService.playBatchSaved());
 

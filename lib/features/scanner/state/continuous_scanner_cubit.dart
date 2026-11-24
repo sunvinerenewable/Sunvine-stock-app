@@ -85,7 +85,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
       !state.isReading &&
       !state.hasVerifyingItems &&
       state.stagingItems.isNotEmpty &&
-      (state.scanMode == ScanMode.inward || !state.hasProvisionalItems);
+      (state.scanMode == ScanMode.inward ? state.hasInwardSpecification : !state.hasProvisionalItems);
 
   void clearAlert() {
     _alertDismissTimer?.cancel();
@@ -147,31 +147,15 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
 
   void setInwardSubBatch(InwardSubBatch sub) {
     if (!_canEditTray || sub == state.inwardSubBatch) return;
-    String brand = 'Sunvine Solar';
-    String watt = '550W';
-    int cap = 36;
-    String pType = 'PANEL';
-    String dcr = 'DCR';
-
-    if (sub == InwardSubBatch.nonDcrPallet) {
-      brand = 'Waaree';
-      watt = '540W';
-      cap = 36;
-      dcr = 'NON_DCR';
-    } else if (sub == InwardSubBatch.inverter) {
-      brand = 'Sunvine Power';
-      watt = '5kW';
-      cap = 50;
-      pType = 'INVERTER';
-    }
-
+    final inverter = sub == InwardSubBatch.inverter;
+    final changedProduct = inverter != (state.productType == 'INVERTER');
     emit(state.copyWith(
       inwardSubBatch: sub,
-      productType: pType,
-      dcrType: dcr,
-      brand: brand,
-      wattageOrCap: watt,
-      palletCapacity: cap,
+      productType: inverter ? 'INVERTER' : 'PANEL',
+      dcrType: sub == InwardSubBatch.dcrPallet ? 'DCR' : 'NON_DCR',
+      brand: changedProduct ? '' : state.brand,
+      wattageOrCap: changedProduct ? '' : state.wattageOrCap,
+      palletCapacity: inverter ? 50 : 36,
     ));
   }
 

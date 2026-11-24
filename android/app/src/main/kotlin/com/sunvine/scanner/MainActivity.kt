@@ -1,5 +1,12 @@
 package com.sunvine.scanner
 
+import android.Manifest
+import android.content.ClipData
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
 import android.content.Context
 import android.content.ContentValues
 import android.net.ConnectivityManager
@@ -39,7 +46,13 @@ class MainActivity : FlutterActivity() {
                     }
                     "save" -> {
                         val bytes = requireNotNull(call.arguments as? ByteArray)
-                        result.success(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveWorkbook(bytes) else null)
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                            runOnUiThread {
+                                pendingDownload = bytes to result
+                                requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 9241)
+                            }
+                        } else publishAndShare(bytes, result)
                     }
                     else -> result.notImplemented()
                 }
@@ -122,9 +135,60 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private val workbookMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    private var pendingDownload: Pair<ByteArray, MethodChannel.Result>? = null
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 9241) return
+        val pending = pendingDownload ?: return
+        pendingDownload = null
+        if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
+            pending.second.error("DOWNLOAD_PERMISSION", "Allow storage access to save to Downloads.", null)
+        } else Thread { publishAndShare(pending.first, pending.second) }.start()
+    }
+
+    private fun publishAndShare(bytes: ByteArray, result: MethodChannel.Result) {
+        try {
+            val filename = "Sunvine_Master_Stock_${System.currentTimeMillis()}.xlsx"
+            val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveWorkbook(bytes, filename) else {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                check(dir.isDirectory || dir.mkdirs())
+                val file = File(dir, filename)
+                try {
+                    file.outputStream().use { it.write(bytes) }
+                    FileProvider.getUriForFile(this, "${packageName}.masterfiles", file)
+                } catch (e: Exception) {
+                    file.delete()
+                    throw e
+                }
+            }
+            runOnUiThread {
+                try {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = workbookMime
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newRawUri(filename, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, workbookMime)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val chooser = Intent.createChooser(send, "Share or open workbook")
+                    if (open.resolveActivity(packageManager) != null)
+                        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(open))
+                    startActivity(chooser)
+                    result.success(filename)
+                } catch (_: Exception) {
+                    result.error("SHARE_FAILED", "Saved to Downloads/$filename. Open it from Downloads.", null)
+                }
+            }
+        } catch (_: Exception) {
+            result.error("SAVE_FAILED", "Could not save workbook to Downloads.", null)
+        }
+    }
+
     @android.annotation.TargetApi(Build.VERSION_CODES.Q)
-    private fun saveWorkbook(bytes: ByteArray): String {
-        val filename = "Sunvine_Master_Stock_${System.currentTimeMillis()}.xlsx"
+    private fun saveWorkbook(bytes: ByteArray, filename: String): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, filename)
             put(MediaStore.Downloads.MIME_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -137,7 +201,7 @@ class MainActivity : FlutterActivity() {
             checkNotNull(contentResolver.openOutputStream(uri)).use { it.write(bytes) }
             val published = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
             check(contentResolver.update(uri, published, null, null) == 1)
-            return filename
+            return uri
         } catch (error: Exception) {
             contentResolver.delete(uri, null, null)
             throw error
