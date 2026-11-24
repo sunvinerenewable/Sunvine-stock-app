@@ -1,3 +1,8 @@
+# Historical Google Drive Proof of Concept (Retired)
+
+> [!NOTE]
+> This proof of concept was retired during the Flutter-only repository refactor. The canonical source and historical implementation are archived at tag `pre-flutter-only`.
+
 # Sunvine Renewable Energy — Google Drive & ExcelJS Feasibility Report
 **Component:** Canonical XLSX Workbook, ExcelJS Engine, & Google Drive Synchronization
 **Date:** 2026-11-13 | **Status:** Feasibility Verified

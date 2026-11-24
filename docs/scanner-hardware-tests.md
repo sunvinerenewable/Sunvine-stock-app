@@ -45,4 +45,4 @@ Ran automated test harness under Node.js:
 
 ## 3. Test Artifacts
 - Automated test script: `tests/poc/scanner_test.mjs`
-- Flutter scanner checks: `mobile/test/continuous_scanner_gun_focus_test.dart`, `mobile/test/camera_scan_page_test.dart` and `mobile/test/physical_keyboard_fallback_test.dart`. Verify the gun and manual keyboard on the installed Android build.
+- Flutter scanner checks: `test/continuous_scanner_gun_focus_test.dart`, `test/camera_scan_page_test.dart` and `test/physical_keyboard_fallback_test.dart`. Verify the gun and manual keyboard on the installed Android build.

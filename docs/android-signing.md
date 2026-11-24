@@ -13,7 +13,7 @@ Create the password manager entry and store an encrypted copy of the keystore ou
 ## Verify a restored keystore
 
 ```powershell
-keytool -list -keystore "mobile\sunvine-release.jks" -storetype PKCS12 -alias sunvine
+keytool -list -keystore "$env:USERPROFILE\sunvine-release.jks" -storetype PKCS12 -alias sunvine
 ```
 
 Enter the password when prompted. Check that the entry is a `PrivateKeyEntry` and its fingerprint matches the one above. Use this same key for future APK updates.
@@ -24,7 +24,7 @@ Run from the repository root after a successful release build.
 
 ```powershell
 $signer = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0\apksigner.bat"
-$apkDir = "mobile\build\app\outputs\flutter-apk"
+$apkDir = "build\app\outputs\flutter-apk"
 & $signer sign --ks "$env:USERPROFILE\sunvine-release.jks" --ks-key-alias sunvine --out "$apkDir\Sunvine-Scanner.apk" "$apkDir\app-release.apk"
 if ($LASTEXITCODE -ne 0) { throw "APK signing failed" }
 & $signer verify --verbose --print-certs "$apkDir\Sunvine-Scanner.apk"
