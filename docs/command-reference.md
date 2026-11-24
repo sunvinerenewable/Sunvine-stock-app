@@ -2,9 +2,9 @@
 
 Run these blocks in normal Windows PowerShell. Paths assume the checkout is at `D:\Repo\sunvine-scanner-bridge`.
 
-## npm shortcuts
+## Development and build shortcuts
 
-Run from the repository root. The scripts select the `mobile` working directory automatically. Flutter output streams live to the terminal, and the dev run supports hot reload and hot restart.
+Run from the repository root. Flutter output streams live to the terminal, and the dev run supports hot reload and hot restart.
 
 | Command | Action |
 | --- | --- |
@@ -38,14 +38,14 @@ node tool/android-app.mjs logs
 
 Build and signing output appear live in their respective commands. Press Ctrl+C to stop viewing the app logs.
 
-From any other folder, pass the repository path to npm:
+From any other folder, run the tool script directly:
 
 ```powershell
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:dev
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:prod
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:sign
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:install
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:logs
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' dev
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' prod
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' sign
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' install
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' logs
 ```
 
 Use the intended Supabase project in `.env` before starting the development app or building a release. For a release, run `app:prod` successfully before `app:sign`. Signing prompts for the existing keystore password. The manual commands below cover phone testing, native ELF checks, and publishing.
@@ -69,7 +69,7 @@ Debug builds enable detailed events by default. Profile and release builds emit 
 Set `.env` using `.env.example`. Use the development Supabase URL and its public client key for local testing. Flutter embeds values passed through `--dart-define-from-file` into the app.
 
 ```powershell
-Set-Location 'D:\Repo\sunvine-scanner-bridge\mobile'
+Set-Location 'D:\Repo\sunvine-scanner-bridge'
 flutter pub get
 flutter devices
 flutter run --dart-define-from-file=.env
@@ -77,30 +77,23 @@ flutter run --dart-define-from-file=.env
 
 With multiple devices, add `-d <device-id>` to `flutter run`. While it runs, press `r` for hot reload, `R` for hot restart, or `q` to quit. Native Android and Gradle changes require a fresh run or build.
 
-## Local Express API
+## Historical Express API (Retired)
 
-The Flutter app connects directly to Supabase. Run this server when developing the separate Express API. Use a fresh PowerShell window and an embedded development database.
+The Flutter app connects directly to Supabase authenticated RPC endpoints. The Express API (`apps/api`) and shared package (`packages/shared`) were retired during the Flutter-only refactor and archived at git tag `pre-flutter-only`. In the historical version, the server was run via:
 
 ```powershell
-Set-Location 'D:\Repo\sunvine-scanner-bridge'
+# Historical command (git checkout pre-flutter-only)
 npm ci
 npm run build --workspace=@sunvine/shared
-$env:DATABASE_URL = ''
-$env:NODE_ENV = 'development'
-$env:SUNVINE_LOCAL_DB = '1'
-$env:SUNVINE_LOCAL_MIGRATE = '1'
-$env:SUNVINE_LOCAL_SEED = '0'
 npm run dev:api
 ```
-
-Check the API from another PowerShell window with `Invoke-RestMethod http://localhost:4000/health`.
 
 ## Build, sign, and verify the production APK
 
 Check `pubspec.yaml` before building. Increase the number after `+` for each Android release. For example, `1.0.1+2` means version name `1.0.1` and Android version code `2`. Use the intended production Supabase URL and public client key in `.env`.
 
 ```powershell
-Set-Location 'D:\Repo\sunvine-scanner-bridge\mobile'
+Set-Location 'D:\Repo\sunvine-scanner-bridge'
 flutter build apk --release --dart-define-from-file=.env
 if ($LASTEXITCODE -ne 0) { throw "Release build failed" }
 
@@ -159,7 +152,7 @@ Share the release link with users who have repo access. Keep the keystore and pa
 ## Quick checks
 
 ```powershell
-Set-Location 'D:\Repo\sunvine-scanner-bridge\mobile'
+Set-Location 'D:\Repo\sunvine-scanner-bridge'
 flutter analyze
 
 Set-Location 'D:\Repo\sunvine-scanner-bridge'

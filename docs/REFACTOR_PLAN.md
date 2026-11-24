@@ -328,7 +328,7 @@ Normalized project imports, counting production-reachable importers. Several che
 | docs/android-signing.md:16,27 | Use "$env:USERPROFILE\sunvine-release.jks" to inspect the signer key; use build\app\outputs\flutter-apk. |
 | docs/command-reference.md:5–100,103–104,162 | Replace npm app wrappers with plain Node equivalents including all examples, describe root cwd, remove trailing mobile from Set-Location, use .env/.env.example and root pubspec/build. Remove lines/examples for retired Node backend, PoC and workspace QA. Preserve working device, signing, ELF and APK verification instructions. |
 | docs/architecture.md:53–55,75 onward,182–186; docs/tech-stack.md:7–16; docs/scanner-hardware-tests.md:21,47–48 | Remove active instructions for deleted code, pilot and stale path links. Describe current Flutter, signed-in Supabase, device journal, master channel and preserved DB. Keep legacy migration/installed-client constraints. |
-| docs/google-drive-poc.md:34,71–72; LOGGING_PLAN.md:11,17,35–40 | Mark retired Drive experiment historical, replace dead local links/commands with baseline tag references, update existing Flutter paths and tool invocation. Distinguish proposed logging files from existing ones. |
+| docs/archive/google-drive-poc.md:34,71–72; LOGGING_PLAN.md:11,17,35–40 | Mark retired Drive experiment historical, replace dead local links/commands with baseline tag references, update existing Flutter paths and tool invocation. Distinguish proposed logging files from existing ones. |
 | .github/workflows/scanner.yml:1–21 | Replace whole workflow with YAML below. One Flutter job, no npm, both branches on push and PR. |
 
 ```yaml
