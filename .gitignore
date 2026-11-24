@@ -50,3 +50,5 @@ Thumbs.db
 /android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
 *.png
 .widget_preview/
+/REFACTOR_PLAN.md
+
