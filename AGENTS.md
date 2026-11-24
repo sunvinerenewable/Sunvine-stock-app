@@ -11,7 +11,8 @@ Start with the documentation index in [README.md](README.md). Read every project
 ## Canonical repository layout
 
 - `lib/`: Root Flutter source tree. Owned features in `lib/features/<name>/`, models and data in `lib/data/`, cross-cutting helpers in `lib/core/`, top-level bootstrap in `lib/app/` and `lib/main.dart`.
-- `lib/shared/`: Shared widgets only when evidenced across two or more distinct features. Keep single-feature widgets local to their feature folder.
+- Import files in `lib/` using `package:sunvine_scanner/...`. Relative imports are allowed between test files only.
+- `lib/shared/widgets/`: Shared widgets only when evidenced across two or more distinct features. Keep single-feature widgets local to their feature folder.
 - `tool/`: Plain-Node scripts (`android-app.mjs`, `android-log-view.mjs`). Invoked directly via `node tool/...` without npm dependencies or package.json.
 - `android/`: Root Android native host project with Gradle wrapper. Keystores and private properties remain outside the checkout.
 - Keep privileged database credentials and server secrets out of Flutter code, assets, defines, logs, and fixtures.

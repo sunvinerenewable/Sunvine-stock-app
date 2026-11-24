@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sunvine_scanner/services/supabase_service.dart';
+import 'package:sunvine_scanner/data/services/supabase_service.dart';
 
 void main() {
   test('signed-out inventory submissions require authentication', () async {

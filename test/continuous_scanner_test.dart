@@ -1,9 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sunvine_scanner/blocs/scanner/continuous_scanner_cubit.dart';
-import 'package:sunvine_scanner/blocs/scanner/continuous_scanner_state.dart';
-import 'package:sunvine_scanner/models/inventory_item_model.dart';
-import 'package:sunvine_scanner/services/supabase_service.dart';
+import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
+import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
+import 'package:sunvine_scanner/data/models/inventory_item_model.dart';
+import 'package:sunvine_scanner/data/services/supabase_service.dart';
 
 // Mock SupabaseService for unit testing
 class MockSupabaseService extends SupabaseService {

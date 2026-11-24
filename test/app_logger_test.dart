@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../lib/services/app_logger.dart';
+import 'package:sunvine_scanner/core/logging/app_logger.dart';
 
 void main() {
   test('safe errors keep parent correlation with verbose disabled', () async {

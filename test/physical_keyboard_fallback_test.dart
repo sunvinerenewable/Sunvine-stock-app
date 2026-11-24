@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:sunvine_scanner/views/widgets/physical_keyboard_fallback.dart';
+import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 
 void main() {
   const decoration = InputDecoration(

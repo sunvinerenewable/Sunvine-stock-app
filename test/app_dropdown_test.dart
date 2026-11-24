@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:sunvine_scanner/views/widgets/app_dropdown.dart';
+import 'package:sunvine_scanner/shared/widgets/app_dropdown.dart';
 
 void main() {
   testWidgets('AppDropdown displays label, selected value, and opens anchored menu on tap',

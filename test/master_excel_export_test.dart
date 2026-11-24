@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sunvine_scanner/services/excel_export_service.dart';
+import 'package:sunvine_scanner/data/services/excel_export_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

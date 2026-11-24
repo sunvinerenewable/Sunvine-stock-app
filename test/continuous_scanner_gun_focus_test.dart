@@ -3,10 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:provider/provider.dart';
-import 'package:sunvine_scanner/blocs/party/party_cubit.dart';
-import 'package:sunvine_scanner/blocs/scanner/continuous_scanner_cubit.dart';
-import 'package:sunvine_scanner/services/supabase_service.dart';
-import 'package:sunvine_scanner/views/scanner/continuous_scanner_view.dart';
+import 'package:sunvine_scanner/features/party/state/party_cubit.dart';
+import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
+import 'package:sunvine_scanner/data/services/supabase_service.dart';
+import 'package:sunvine_scanner/features/scanner/continuous_scanner_view.dart';
 
 class MockSupabaseService extends SupabaseService {
   MockSupabaseService()

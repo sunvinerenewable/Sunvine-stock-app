@@ -3,17 +3,17 @@ import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'config/supabase_config.dart';
-import 'config/theme.dart';
-import 'services/app_logger.dart';
-import 'services/supabase_service.dart';
-import 'blocs/dashboard/dashboard_cubit.dart';
-import 'blocs/scanner/continuous_scanner_cubit.dart';
-import 'blocs/scanner/continuous_scanner_state.dart';
-import 'blocs/party/party_cubit.dart';
-import 'views/home/main_navigation_screen.dart';
-import 'views/widgets/physical_keyboard_fallback.dart';
-import 'views/splash/splash_screen.dart';
+import 'package:sunvine_scanner/core/config/supabase_config.dart';
+import 'package:sunvine_scanner/app/theme.dart';
+import 'package:sunvine_scanner/core/logging/app_logger.dart';
+import 'package:sunvine_scanner/data/services/supabase_service.dart';
+import 'package:sunvine_scanner/features/dashboard/state/dashboard_cubit.dart';
+import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
+import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
+import 'package:sunvine_scanner/features/party/state/party_cubit.dart';
+import 'package:sunvine_scanner/features/home/main_navigation_screen.dart';
+import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
+import 'package:sunvine_scanner/features/splash/splash_screen.dart';
 
 void main() {
   final binding = WidgetsFlutterBinding.ensureInitialized();
