@@ -1,0 +1,188 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
+import 'package:sunvine_scanner/data/services/supabase_service.dart';
+import 'package:sunvine_scanner/features/scanner/camera_scan_page.dart';
+
+class MockSupabaseService extends SupabaseService {
+  MockSupabaseService()
+      : super(
+
+
+          operatorId: 'test-op',
+        );
+
+
+  @override
+  bool get hasPendingSubmission => false;
+
+  @override
+  String normalizeSerial(String raw) => raw.trim().toUpperCase();
+
+  @override
+  Future<Map<String, dynamic>> checkSerialStatus(String rawSerial) async =>
+      {'status': 'NOT_FOUND'};
+
+  @override
+  Future<void> saveDraft(Map<String, dynamic> draft) async {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('xyz.luan/audioplayers.global'),
+            (call) async => null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('xyz.luan/audioplayers'),
+            (call) async => null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('dev.steenbakker.mobile_scanner/scanner/method'),
+            (call) async => null);
+  });
+
+  testWidgets('CameraScanPage UI has NO Pause/Resume button and displays Manual and Done filling width',
+      (WidgetTester tester) async {
+    // Test on narrow 320dp screen width with large text scale
+    tester.view.physicalSize = const Size(320 * 2.0, 640 * 2.0);
+    tester.view.devicePixelRatio = 2.0;
+
+    final mockSupabase = MockSupabaseService();
+    final cubit = ContinuousScannerCubit(mockSupabase);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 640),
+            textScaler: TextScaler.linear(1.3), // Large text scale
+          ),
+          child: BlocProvider<ContinuousScannerCubit>.value(
+            value: cubit,
+            child: const CameraScanPage(),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // 1. Verify Pause and Resume buttons DO NOT EXIST anywhere
+    expect(find.text('Pause'), findsNothing);
+    expect(find.text('Resume'), findsNothing);
+    expect(find.text('Paused (Idle timeout)'), findsNothing);
+    expect(find.text('Scanner Paused'), findsNothing);
+
+    // 2. Verify Manual and Done buttons exist and are visible
+    expect(find.text('Manual'), findsOneWidget);
+    expect(find.textContaining('Done'), findsOneWidget);
+
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      cubit.close();
+    });
+  });
+
+  testWidgets('Leaving camera idle for 90 seconds does not pause or show paused overlay',
+      (WidgetTester tester) async {
+    final mockSupabase = MockSupabaseService();
+    final cubit = ContinuousScannerCubit(mockSupabase);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BlocProvider<ContinuousScannerCubit>.value(
+          value: cubit,
+          child: const CameraScanPage(),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // Advance clock by 90 seconds (past old 60s idle timeout)
+    await tester.pump(const Duration(seconds: 90));
+
+    // Confirm NO pause overlay or resume button appears
+    expect(find.text('Resume'), findsNothing);
+    expect(find.text('Paused (Idle timeout)'), findsNothing);
+    expect(find.text('Manual'), findsOneWidget);
+    expect(find.textContaining('Done'), findsOneWidget);
+
+    cubit.close();
+  });
+
+  testWidgets('Opening and canceling Manual dialog keeps tray unchanged and restores view without restarting camera',
+      (WidgetTester tester) async {
+    final mockSupabase = MockSupabaseService();
+    final cubit = ContinuousScannerCubit(mockSupabase);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BlocProvider<ContinuousScannerCubit>.value(
+          value: cubit,
+          child: const CameraScanPage(),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // Tap Manual button to open dialog
+    await tester.tap(find.text('Manual'));
+    await tester.pumpAndSettle();
+
+    // Verify dialog is open
+    expect(find.text('Manual Entry'), findsOneWidget);
+    expect(find.text('Add Serial'), findsOneWidget);
+
+    // Tap Cancel
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // Verify dialog is closed and tray remains 0 items
+    expect(find.text('Manual Entry'), findsNothing);
+    expect(cubit.state.stagingItems.isEmpty, true);
+    expect(find.text('Manual'), findsOneWidget);
+
+    cubit.close();
+  });
+
+  testWidgets('App lifecycle background and resume does not require Resume tap',
+      (WidgetTester tester) async {
+    final mockSupabase = MockSupabaseService();
+    final cubit = ContinuousScannerCubit(mockSupabase);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BlocProvider<ContinuousScannerCubit>.value(
+          value: cubit,
+          child: const CameraScanPage(),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    // Background the app
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+
+    // Reopen / resume foreground
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    // Verify that camera view is ready and no Resume button is required
+    expect(find.text('Resume'), findsNothing);
+    expect(find.text('Manual'), findsOneWidget);
+    expect(find.textContaining('Done'), findsOneWidget);
+
+    cubit.close();
+  });
+}

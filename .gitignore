@@ -14,8 +14,8 @@ build/
 .env.*.local
 *.pem
 *.key
-
 *.keystore
+*.jks
 key.properties
 credentials.json
 token.json
@@ -37,15 +37,18 @@ local_data/
 Thumbs.db
 .vscode/
 .idea/
+
 # Flutter & Android build artifacts
 .dart_tool/
-mobile/.dart_tool/
 .gradle/
 *.gradle/
-mobile/.gradle/
-mobile/android/.gradle/
-mobile/build/
-mobile/android/app/build/
-mobile/*.png
+/android/.gradle/
+/android/app/build/
+/android/local.properties
+.flutter-plugins-dependencies
+.kotlin/
+/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+*.png
 .widget_preview/
-mobile/.widget_preview/
+/REFACTOR_PLAN.md
+

@@ -8,13 +8,13 @@
 
 | Finding | Evidence and likely source | Proposed diagnostic |
 | --- | --- | --- |
-| Application errors disappear or appear twice | `mobile/lib/services/app_logger.dart` replaces Flutter's global `debugPrint` with substring filtering. Camera queue errors and separate stack lines can be dropped. Error messages go to both `debugPrint` and `developer.log`. Actual duplication depends on the viewer. | Use one application sink, structured severity and a dedicated marker. Keep Flutter's default printing available. |
+| Application errors disappear or appear twice | `lib/services/app_logger.dart` replaces Flutter's global `debugPrint` with substring filtering. Camera queue errors and separate stack lines can be dropped. Error messages go to both `debugPrint` and `developer.log`. Actual duplication depends on the viewer. | Use one application sink, structured severity and a dedicated marker. Keep Flutter's default printing available. |
 | Errors can expose operational data | `supabase_service.dart` interpolates raw serials, dispatch IDs and PostgREST message/details. Cubit verification logs include normalized serials. Startup and framework hooks forward arbitrary exception strings. UI alerts can include serials. | Replace free-text emissions with allowlisted event fields and typed, sanitized error descriptors. |
 | First scan delay cannot be localized | `camera_scan_page.dart` queues controller operations. Preview readiness, first eligible decode, local staging, queue wait and Supabase lookup are different milestones. The cubit already stages items as `VERIFYING` and checks them asynchronously. | Time milestones separately. Define exactly what the plugin lets us measure. |
 | Repeated feedback cannot be attributed | The camera has a 1,500 ms intake gap and tracks held labels. The cubit also handles business duplicates and calls audio/haptics for local staging or later verification errors. `sound_feedback_service.dart` invokes the native player and vibrator. | Distinguish camera suppressions, capture acknowledgements and asynchronous verification rejections. Log the feedback request and result with the originating scan ID. |
 | Supabase failures are ambiguous in the console | `checkSerialStatus` collapses exceptions to `LOOKUP_ERROR`. Other paths include direct table calls, scoped RPCs, legacy compatibility branches and dispatch acknowledgement reconciliation. | Log request duration and typed outcome at the awaited call boundary. Preserve the existing result, fallback, timeout and retry behavior. |
 | Startup and lifecycle lack milestones | `main.dart` initializes Supabase, restores drafts and releases the first frame. The camera observes app lifecycle and queues start/stop. Existing hooks mainly log failures and do not relate a failure to a startup or camera operation. | Trace startup/draft restore and camera lifecycle. Audit Flutter framework and uncaught async handlers as separate sources. Preserve handler behavior during the logging rollout. |
-| Android output obscures application events | `scripts/android-app.mjs` uses PID-scoped logcat for the release package. Native graphics, camera and audio libraries can share the same PID, so PID filtering retains their output. | Add an opt-in readable application log stream with a debug/release target and a raw native view for comparison. |
+| Android output obscures application events | `tool/android-app.mjs` uses PID-scoped logcat for the release package. Native graphics, camera and audio libraries can share the same PID, so PID filtering retains their output. | Add an opt-in readable application log stream with a debug/release target and a raw native view for comparison. |
 
 ### Interpreting the reported logs and common failures
 
@@ -32,12 +32,12 @@
 
 | Path | Role |
 | --- | --- |
-| `mobile/lib/services/app_logger.dart` | Central level/category filtering, event creation, safe field schema, and one injectable output sink. Reuse the existing logging entry point. |
-| `mobile/lib/services/logging/log_event.dart` | Immutable event record, severity/category enums, known outcomes and human/JSONL formatting. |
-| `mobile/lib/services/logging/log_operation.dart` | Opaque operation and parent IDs, monotonic elapsed time and completion helpers. |
-| `mobile/lib/services/logging/log_error.dart` | Typed error mapping and allowlisted public codes. Generic fallback for unmapped exceptions. |
-| `scripts/android-app.mjs` and, if needed, `scripts/android-log-view.mjs` | Attach to the chosen app target, stream tagged records, and format terminal colors or JSONL. Keep raw logcat as an explicit option. |
-| `mobile/test/` and focused Node tests | Deterministic logger tests and regression coverage for correlation, suppression and terminal parsing. Extend existing scanner tests. |
+| `lib/services/app_logger.dart` | Central level/category filtering, event creation, safe field schema, and one injectable output sink. Reuse the existing logging entry point. |
+| `lib/services/logging/log_event.dart` | Immutable event record, severity/category enums, known outcomes and human/JSONL formatting. |
+| `lib/services/logging/log_operation.dart` | Opaque operation and parent IDs, monotonic elapsed time and completion helpers. |
+| `lib/services/logging/log_error.dart` | Typed error mapping and allowlisted public codes. Generic fallback for unmapped exceptions. |
+| `tool/android-app.mjs` and, if needed, `tool/android-log-view.mjs` | Attach to the chosen app target, stream tagged records, and format terminal colors or JSONL. Keep raw logcat as an explicit option. |
+| `test/` and focused Node tests | Deterministic logger tests and regression coverage for correlation, suppression and terminal parsing. Extend existing scanner tests. |
 
 ## Event contract and output
 

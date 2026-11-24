@@ -2,18 +2,18 @@
 
 Run these blocks in normal Windows PowerShell. Paths assume the checkout is at `D:\Repo\sunvine-scanner-bridge`.
 
-## npm shortcuts
+## Development and build shortcuts
 
-Run from the repository root. The scripts select the `mobile` working directory automatically. Flutter output streams live to the terminal, and the dev run supports hot reload and hot restart.
+Run from the repository root. Flutter output streams live to the terminal, and the dev run supports hot reload and hot restart.
 
 | Command | Action |
 | --- | --- |
-| `npm run app:dev` | In an interactive terminal, launch the only authorized Android device or choose among several with Up/Down and Enter. Samsung `RZGYA0LA25E` is highlighted when connected and is the default in non-interactive runs. The debug build installs alongside the release app with the `com.sunvine.scanner.dev` package ID. |
-| `npm run app:dev -- -d <device-id>` | Launch on the selected device. Get its ID with `flutter devices`. |
-| `npm run app:prod` | Build the production-mode APK at `mobile/build/app/outputs/flutter-apk/app-release.apk`. |
-| `npm run app:sign` | Sign the last release build with the original Sunvine key, verify the signature, and check ZIP alignment. |
-| `npm run app:install` | Install the signed APK for the current version on the connected Android device, retaining existing app data. |
-| `npm run app:logs` | Stream logs from the running production app. Open it on the device first. Use Ctrl+C to stop and rerun after an app restart. |
+| `node tool/android-app.mjs dev` | In an interactive terminal, launch the only authorized Android device or choose among several with Up/Down and Enter. Samsung `RZGYA0LA25E` is highlighted when connected and is the default in non-interactive runs. The debug build installs alongside the release app with the `com.sunvine.scanner.dev` package ID. |
+| `node tool/android-app.mjs dev -- -d <device-id>` | Launch on the selected device. Get its ID with `flutter devices`. |
+| `node tool/android-app.mjs prod` | Build the production-mode APK at `build/app/outputs/flutter-apk/app-release.apk`. |
+| `node tool/android-app.mjs sign` | Sign the last release build with the original Sunvine key, verify the signature, and check ZIP alignment. |
+| `node tool/android-app.mjs install` | Install the signed APK for the current version on the connected Android device, retaining existing app data. |
+| `node tool/android-app.mjs logs` | Stream logs from the running production app. Open it on the device first. Use Ctrl+C to stop and rerun after an app restart. |
 
 Add `-- -d <device-id>` to the install or logs command if multiple devices are connected.
 
@@ -22,54 +22,54 @@ Add `-- -d <device-id>` to the install or logs command if multiple devices are c
 Run these from the repository root. Each command must succeed before you continue.
 
 ```powershell
-npm run app:prod
+node tool/android-app.mjs prod
 if ($LASTEXITCODE -ne 0) { throw "Release build failed" }
-npm run app:sign
+node tool/android-app.mjs sign
 if ($LASTEXITCODE -ne 0) { throw "Signing or verification failed" }
-npm run app:install
+node tool/android-app.mjs install
 if ($LASTEXITCODE -ne 0) { throw "APK installation failed" }
 ```
 
 Open the production app on the phone, then start the live log stream:
 
 ```powershell
-npm run app:logs
+node tool/android-app.mjs logs
 ```
 
 Build and signing output appear live in their respective commands. Press Ctrl+C to stop viewing the app logs.
 
-From any other folder, pass the repository path to npm:
+From any other folder, run the tool script directly:
 
 ```powershell
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:dev
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:prod
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:sign
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:install
-npm --prefix 'D:\Repo\sunvine-scanner-bridge' run app:logs
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' dev
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' prod
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' sign
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' install
+node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' logs
 ```
 
-Use the intended Supabase project in `mobile/.env` before starting the development app or building a release. For a release, run `app:prod` successfully before `app:sign`. Signing prompts for the existing keystore password. The manual commands below cover phone testing, native ELF checks, and publishing.
+Use the intended Supabase project in `.env` before starting the development app or building a release. For a release, run `node tool/android-app.mjs prod` successfully before `node tool/android-app.mjs sign`. Signing prompts for the existing keystore password. The manual commands below cover phone testing, native ELF checks, and publishing.
 
 ## Development logs
 
-Interactive `npm run app:dev` uses the Pretty view. Redirected output uses Compact by default. The Flutter launch and hot-reload messages are still available in the human-readable views.
+Interactive `node tool/android-app.mjs dev` uses the Pretty view. Redirected output uses Compact by default. The Flutter launch and hot-reload messages are still available in the human-readable views.
 
 ```powershell
-npm run app:dev -- --log=compact -d RZGYA0LA25E
-npm run app:logs -- --debug --log=json -d RZGYA0LA25E
-npm run app:logs -- --debug --log=raw -d RZGYA0LA25E
+node tool/android-app.mjs dev -- --log=compact -d RZGYA0LA25E
+node tool/android-app.mjs logs -- --debug --log=json -d RZGYA0LA25E
+node tool/android-app.mjs logs -- --debug --log=raw -d RZGYA0LA25E
 ```
 
-`app:logs` attaches to a running process. It targets the release app unless `--debug` is supplied. Reattach after a process restart. Raw mode shows the Android process log, including native vendor messages. Set `NO_COLOR` to disable ANSI or `SUNVINE_ASCII=1` to use ASCII icons. JSONL and redirected output are ANSI-free.
+`node tool/android-app.mjs logs` attaches to a running process. It targets the release app unless `--debug` is supplied. Reattach after a process restart. Raw mode shows the Android process log, including native vendor messages. Set `NO_COLOR` to disable ANSI or `SUNVINE_ASCII=1` to use ASCII icons. JSONL and redirected output are ANSI-free.
 
 Debug builds enable detailed events by default. Profile and release builds emit warnings and errors unless built with `--dart-define=SUNVINE_VERBOSE_LOGS=true`. A successful Supabase stock lookup taking at least 2,000 ms emits a slow warning with measured client request timing.
 
 ## Flutter development
 
-Set `mobile\.env` using `mobile\.env.example`. Use the development Supabase URL and its public client key for local testing. Flutter embeds values passed through `--dart-define-from-file` into the app.
+Set `.env` using `.env.example`. Use the development Supabase URL and its public client key for local testing. Flutter embeds values passed through `--dart-define-from-file` into the app.
 
 ```powershell
-Set-Location 'D:\Repo\sunvine-scanner-bridge\mobile'
+Set-Location 'D:\Repo\sunvine-scanner-bridge'
 flutter pub get
 flutter devices
 flutter run --dart-define-from-file=.env
@@ -77,30 +77,23 @@ flutter run --dart-define-from-file=.env
 
 With multiple devices, add `-d <device-id>` to `flutter run`. While it runs, press `r` for hot reload, `R` for hot restart, or `q` to quit. Native Android and Gradle changes require a fresh run or build.
 
-## Local Express API
+## Historical Express API (Retired)
 
-The Flutter app connects directly to Supabase. Run this server when developing the separate Express API. Use a fresh PowerShell window and an embedded development database.
+The Flutter app connects directly to Supabase authenticated RPC endpoints. The Express API (`apps/api`) and shared package (`packages/shared`) were retired during the Flutter-only refactor and archived at git tag `pre-flutter-only`. In the historical version, the server was run via:
 
 ```powershell
-Set-Location 'D:\Repo\sunvine-scanner-bridge'
+# Historical command (git checkout pre-flutter-only)
 npm ci
 npm run build --workspace=@sunvine/shared
-$env:DATABASE_URL = ''
-$env:NODE_ENV = 'development'
-$env:SUNVINE_LOCAL_DB = '1'
-$env:SUNVINE_LOCAL_MIGRATE = '1'
-$env:SUNVINE_LOCAL_SEED = '0'
 npm run dev:api
 ```
 
-Check the API from another PowerShell window with `Invoke-RestMethod http://localhost:4000/health`.
-
 ## Build, sign, and verify the production APK
 
-Check `mobile/pubspec.yaml` before building. Increase the number after `+` for each Android release. For example, `1.0.1+2` means version name `1.0.1` and Android version code `2`. Use the intended production Supabase URL and public client key in `mobile\.env`.
+Check `pubspec.yaml` before building. Increase the number after `+` for each Android release. For example, `1.0.1+2` means version name `1.0.1` and Android version code `2`. Use the intended production Supabase URL and public client key in `.env`.
 
 ```powershell
-Set-Location 'D:\Repo\sunvine-scanner-bridge\mobile'
+Set-Location 'D:\Repo\sunvine-scanner-bridge'
 flutter build apk --release --dart-define-from-file=.env
 if ($LASTEXITCODE -ne 0) { throw "Release build failed" }
 
@@ -159,7 +152,7 @@ Share the release link with users who have repo access. Keep the keystore and pa
 ## Quick checks
 
 ```powershell
-Set-Location 'D:\Repo\sunvine-scanner-bridge\mobile'
+Set-Location 'D:\Repo\sunvine-scanner-bridge'
 flutter analyze
 
 Set-Location 'D:\Repo\sunvine-scanner-bridge'
