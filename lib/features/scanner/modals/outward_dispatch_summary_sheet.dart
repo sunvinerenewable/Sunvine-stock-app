@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/data/models/dispatch_session_model.dart';
-import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
+import 'package:sunvine_scanner/features/scanner/modals/dispatch_summary_fields.dart';
 
 class OutwardDispatchSummarySheet extends StatefulWidget {
   final String dispatchCode;
@@ -93,7 +93,7 @@ class _OutwardDispatchSummarySheetState
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: const Icon(LucideIcons.truck,
-                      color: AppTheme.darkGreen, size: 24),
+                       color: AppTheme.darkGreen, size: 24),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -131,30 +131,7 @@ class _OutwardDispatchSummarySheetState
             const SizedBox(height: 16),
 
             // Customer Name Field (Editable in review)
-            TextField(
-              controller: _customerController,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(
-                suffixIcon: const ScannerKeyboardButton(),
-                suffixIconConstraints: const BoxConstraints(),
-                labelText: 'Customer / Party Name *',
-                hintText: 'Enter customer name',
-                labelStyle:
-                    const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                filled: true,
-                fillColor: AppTheme.surfaceLight,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
-                ),
-              ),
-            ),
+            _buildCustomerField(),
             const SizedBox(height: 12),
 
             // Summary Stats Box
@@ -229,37 +206,7 @@ class _OutwardDispatchSummarySheetState
                           TextStyle(fontSize: 10, color: Colors.amber.shade800),
                     ),
                     const SizedBox(height: 8),
-                    InkWell(
-                      onTap: () => setState(
-                          () => _mergeWithPrevious = !_mergeWithPrevious),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: Checkbox(
-                              value: _mergeWithPrevious,
-                              onChanged: (val) => setState(
-                                  () => _mergeWithPrevious = val ?? false),
-                              activeColor: AppTheme.primaryGreen,
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(4)),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'Merge into one combined Excel Challan',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.textDark,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    _buildMergeOption(),
                   ],
                 ),
               ),
@@ -267,67 +214,11 @@ class _OutwardDispatchSummarySheetState
             ],
 
             // Optional Remarks
-            TextField(
-              controller: _remarksController,
-              decoration: InputDecoration(
-                suffixIcon: const ScannerKeyboardButton(),
-                suffixIconConstraints: const BoxConstraints(),
-                labelText: 'Remarks / Notes (Optional)',
-                hintText: 'e.g. Paid in cash, gate pass issued',
-                labelStyle:
-                    const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                filled: true,
-                fillColor: AppTheme.surfaceLight,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
-                ),
-              ),
-              maxLines: 2,
-            ),
+            _buildRemarksField(),
             const SizedBox(height: 12),
 
             // Excel Generation Toggle
-            InkWell(
-              onTap: () => setState(() => _exportExcel = !_exportExcel),
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      height: 24,
-                      width: 24,
-                      child: Checkbox(
-                        value: _exportExcel,
-                        onChanged: (val) =>
-                            setState(() => _exportExcel = val ?? true),
-                        activeColor: AppTheme.primaryGreen,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(4)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Generate & Share Dispatch Excel (.xlsx)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textDark,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            _buildExportOption(),
             const SizedBox(height: 18),
 
             // Actions
@@ -411,29 +302,16 @@ class _OutwardDispatchSummarySheetState
     );
   }
 
-  Widget _summaryRow(String label, String value, {bool isHighlight = false}) {
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      spacing: 8,
-      runSpacing: 4,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: isHighlight ? 13 : 11,
-            fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w500,
-            color: isHighlight ? AppTheme.textDark : AppTheme.textMuted,
-          ),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: isHighlight ? 14 : 11,
-            fontWeight: FontWeight.w700,
-            color: isHighlight ? AppTheme.primaryGreen : AppTheme.textDark,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildCustomerField() => buildCustomerField(_customerController);
+  Widget _buildRemarksField() => buildRemarksField(_remarksController);
+  Widget _buildMergeOption() => buildMergeOption(
+        mergeWithPrevious: _mergeWithPrevious,
+        onChanged: (val) => setState(() => _mergeWithPrevious = val ?? false),
+      );
+  Widget _buildExportOption() => buildExportOption(
+        exportExcel: _exportExcel,
+        onChanged: (val) => setState(() => _exportExcel = val ?? true),
+      );
+  Widget _summaryRow(String label, String value, {bool isHighlight = false}) =>
+      buildSummaryRow(label, value, isHighlight: isHighlight);
 }
