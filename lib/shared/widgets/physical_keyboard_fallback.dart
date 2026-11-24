@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sunvine_scanner/shared/widgets/fallback_keyboard_panel.dart';
 
 Widget buildPhysicalKeyboardFallback(BuildContext context, Widget? child) {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
@@ -297,60 +298,13 @@ class _PhysicalKeyboardFallbackState extends State<PhysicalKeyboardFallback>
               ),
             ),
             if (canShowKeyboard && _open)
-              TextFieldTapRegion(
-                groupId: editor.widget.groupId,
-                child: ExcludeFocus(
-                  child: Material(
-                    color: const Color(0xff202a26),
-                    child: SafeArea(
-                      top: false,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final row in rows)
-                            _row(
-                                rowHeight,
-                                [
-                                  if (letters && row == rows.last)
-                                    _key(
-                                      'Shift',
-                                      () => setState(() => _upper = !_upper),
-                                      icon: Icons.arrow_upward,
-                                      accent: _upper,
-                                    ),
-                                  for (final char in row.characters)
-                                    _characterKey(
-                                      _upper ? char.toUpperCase() : char,
-                                      hint: letters && row == rows.first
-                                          ? '1234567890'[row.indexOf(char)]
-                                          : null,
-                                    ),
-                                  if (letters && row == rows.last) _deleteKey(),
-                                ],
-                                inset: letters && row != rows.last
-                                    ? (10 - row.length) *
-                                        constraints.maxWidth /
-                                        20
-                                    : 0),
-                          _row(rowHeight, [
-                            if (!numeric) ...[
-                              _key(_symbols ? 'ABC' : '#+=',
-                                  () => setState(() => _symbols = !_symbols),
-                                  accent: _symbols),
-                              _key('Space', () => _edit(' '),
-                                  icon: Icons.space_bar, flex: 3),
-                            ],
-                            if (!letters) _deleteKey(),
-                            _key('Done', () => _submit(editor),
-                                icon: Icons.check, accent: true),
-                            _key('Hide', _dismiss,
-                                icon: Icons.keyboard_hide_outlined),
-                          ]),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+              _buildKeyboardPanel(
+                editor: editor,
+                rows: rows,
+                rowHeight: rowHeight,
+                maxWidth: constraints.maxWidth,
+                numeric: numeric,
+                letters: letters,
               ),
           ],
         );
@@ -358,84 +312,30 @@ class _PhysicalKeyboardFallbackState extends State<PhysicalKeyboardFallback>
     );
   }
 
-  Widget _row(double height, List<Widget> keys, {double inset = 0}) => SizedBox(
-        height: height,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: inset + 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: keys,
-          ),
-        ),
+  Widget _buildKeyboardPanel({
+    required EditableTextState editor,
+    required List<String> rows,
+    required double rowHeight,
+    required double maxWidth,
+    required bool numeric,
+    required bool letters,
+  }) =>
+      FallbackKeyboardPanel(
+        editor: editor,
+        rows: rows,
+        rowHeight: rowHeight,
+        maxWidth: maxWidth,
+        numeric: numeric,
+        letters: letters,
+        symbols: _symbols,
+        upper: _upper,
+        onToggleShift: () => setState(() => _upper = !_upper),
+        onToggleSymbols: () => setState(() => _symbols = !_symbols),
+        onEdit: _edit,
+        onDelete: _delete,
+        onStartDeleting: _startDeleting,
+        onStopDeleting: _stopDeleting,
+        onSubmit: () => _submit(editor),
+        onDismiss: _dismiss,
       );
-
-  Widget _characterKey(String char, {String? hint}) =>
-      _key(char, () => _edit(char), hint: hint);
-
-  Widget _deleteKey() =>
-      _key('Delete', _delete, icon: Icons.backspace_outlined, repeat: true);
-
-  Widget _key(String label, VoidCallback onTap,
-      {int flex = 1,
-      IconData? icon,
-      bool accent = false,
-      String? hint,
-      bool repeat = false}) {
-    const radius = BorderRadius.all(Radius.circular(6));
-    final foreground =
-        accent ? const Color(0xff10291d) : const Color(0xfff1f5f2);
-    return Expanded(
-      flex: flex,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-        child: Semantics(
-          key: ValueKey('fallback-key:$label'),
-          button: true,
-          label: label,
-          hint: hint == null ? null : 'Long press for $hint',
-          child: Listener(
-            onPointerUp: repeat ? (_) => _stopDeleting() : null,
-            onPointerCancel: repeat ? (_) => _stopDeleting() : null,
-            child: Material(
-              color: accent ? const Color(0xff9bdfb1) : const Color(0xff303d36),
-              borderRadius: radius,
-              child: InkWell(
-                canRequestFocus: false,
-                borderRadius: radius,
-                onTap: onTap,
-                onLongPress: repeat
-                    ? _startDeleting
-                    : (hint == null ? null : () => _edit(hint)),
-                child: ExcludeSemantics(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (hint != null)
-                        Positioned(
-                          top: 1,
-                          right: 4,
-                          child: Text(hint,
-                              style: const TextStyle(
-                                  fontSize: 8, color: Color(0xffb5c8bd))),
-                        ),
-                      Center(
-                        child: icon == null
-                            ? Text(label,
-                                maxLines: 1,
-                                style: TextStyle(
-                                  color: foreground,
-                                  fontSize: label.length == 1 ? 16 : 12,
-                                ))
-                            : Icon(icon, color: foreground, size: 18),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
