@@ -47,63 +47,98 @@ Deno.serve(async (request: Request): Promise<Response> => {
       return reply(400, "Enter a password.");
     }
 
-    let path = "/auth/v1/admin/users";
-    let attributes: Record<string, unknown>;
     if (action === "create") {
-      attributes = { email, password: body.password, email_confirm: true, app_metadata: { scanner_managed: true } };
-    } else {
-      if (typeof body.id !== "string" || !uuid.test(body.id)) return reply(400, "Select an account.");
-      const target = await profile(body.id);
-      if (!target) return reply(404, "Account not found.");
-      if (target.role === "super_admin" && !(action === "password" && body.id === callerId)) {
-        return reply(403, "The administrator account is protected.");
-      }
-      path += "/" + body.id;
-      switch (action) {
-        case "email": attributes = { email, email_confirm: true }; break;
-        case "password": attributes = { password: body.password }; break;
-        case "deactivate": attributes = { ban_duration: "876000h" }; break;
-        case "reactivate": attributes = { ban_duration: "none" }; break;
-      }
-    }
-    const saved = await fetch(url + path, { method: action === "create" ? "POST" : "PUT",
-      headers, body: JSON.stringify(attributes) });
-    if (saved.ok) {
-      if (action === "create") {
-        const newUser = await saved.json().catch(() => null);
-        if (newUser?.id) {
-          await fetch(url + "/rest/v1/scanner_users", {
-            method: "POST",
-            headers: { ...headers, "Prefer": "resolution=merge-duplicates" },
-            body: JSON.stringify({
-              id: newUser.id,
-              email: newUser.email ?? email,
-              role: "operator",
-              active: true,
-            }),
-          });
+      const createRes = await fetch(url + "/auth/v1/admin/users", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          email,
+          password: body.password,
+          email_confirm: true,
+          app_metadata: { scanner_managed: true },
+        }),
+      });
+
+      if (!createRes.ok) {
+        if (createRes.status >= 500) throw new Error("Auth unavailable");
+        const failure = await createRes.json().catch(() => ({}));
+        if (["email_exists", "user_already_exists"].includes(failure.error_code ?? failure.code)) {
+          return reply(409, "Email already exists. Refresh the list and reactivate the original account if inactive.");
         }
-      } else if (action === "email") {
-        await fetch(url + "/rest/v1/scanner_users?id=eq." + body.id, {
-          method: "PATCH",
-          headers,
-          body: JSON.stringify({ email }),
-        });
-      } else if (action === "deactivate" || action === "reactivate") {
-        await fetch(url + "/rest/v1/scanner_users?id=eq." + body.id, {
-          method: "PATCH",
-          headers,
-          body: JSON.stringify({ active: action === "reactivate" }),
-        });
+        return reply(400, "Check the email and password requirements, then retry.");
       }
+
+      const newUser = await createRes.json();
+      if (!newUser?.id) throw new Error("User ID unavailable");
+
+      const dbRes = await fetch(url + "/rest/v1/scanner_users", {
+        method: "POST",
+        headers: { ...headers, "Prefer": "resolution=merge-duplicates" },
+        body: JSON.stringify({
+          id: newUser.id,
+          email: newUser.email ?? email,
+          role: "operator",
+          active: true,
+        }),
+      });
+
+      if (!dbRes.ok) {
+        throw new Error("Could not register user profile");
+      }
+
       return reply(200, "Account saved.");
     }
-    if (saved.status >= 500) throw new Error("Auth unavailable");
-    const failure = await saved.json().catch(() => ({}));
-    if (["email_exists", "user_already_exists"].includes(failure.error_code ?? failure.code)) {
-      return reply(409, "Email already exists. Refresh the list and reactivate the original account if inactive.");
+
+    if (typeof body.id !== "string" || !uuid.test(body.id)) return reply(400, "Select an account.");
+    const target = await profile(body.id);
+    if (!target) return reply(404, "Account not found.");
+    if (target.role === "super_admin" && !(action === "password" && body.id === callerId)) {
+      return reply(403, "The administrator account is protected.");
     }
-    return reply(400, "Check the email and password requirements, then retry.");
+
+    if (action === "password") {
+      const pwdRes = await fetch(url + "/auth/v1/admin/users/" + body.id, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ password: body.password }),
+      });
+      if (!pwdRes.ok) return reply(400, "Password update failed. Verify password requirements.");
+      return reply(200, "Password updated.");
+    }
+
+    if (action === "email") {
+      const emailRes = await fetch(url + "/auth/v1/admin/users/" + body.id, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ email, email_confirm: true }),
+      });
+      if (!emailRes.ok) {
+        const failure = await emailRes.json().catch(() => ({}));
+        if (["email_exists", "user_already_exists"].includes(failure.error_code ?? failure.code)) {
+          return reply(409, "Email already exists.");
+        }
+        return reply(400, "Email update failed.");
+      }
+      await fetch(url + "/rest/v1/scanner_users?id=eq." + body.id, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ email }),
+      });
+      return reply(200, "Email updated.");
+    }
+
+    if (action === "deactivate" || action === "reactivate") {
+      const active = action === "reactivate";
+      const patchRes = await fetch(url + "/rest/v1/scanner_users?id=eq." + body.id, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ active }),
+      });
+      if (!patchRes.ok) throw new Error("Status update failed");
+      return reply(200, active ? "Operator reactivated." : "Operator deactivated.");
+    }
+
+    return reply(400, "Unknown action.");
   } catch {
     return reply(503, "Could not confirm the change. Refresh accounts before retrying.");
   }

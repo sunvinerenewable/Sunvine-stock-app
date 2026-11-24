@@ -198,8 +198,9 @@ Future<Widget?> _buildDashboard(SupabaseClient client) async {
       .eq('id', operator.id)
       .maybeSingle();
   if (profile == null || profile['active'] != true) {
+    await client.auth.signOut();
     throw const ScopedStockException(
-        'Your scanner account is inactive or unavailable. Contact your administrator.');
+        'Your scanner account is deactivated. Contact your administrator.');
   }
   final service = SupabaseService(operatorId: operator.id);
   await service.replayPendingSubmission();
@@ -291,10 +292,26 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
       _error = null;
     });
     try {
-      await widget.client.auth.signInWithPassword(
+      final res = await widget.client.auth.signInWithPassword(
         email: _email.text.trim(),
         password: _password.text,
       );
+      final userId = res.user?.id;
+      if (userId != null) {
+        final profile = await widget.client
+            .from('scanner_users')
+            .select('active')
+            .eq('id', userId)
+            .maybeSingle();
+        if (profile == null || profile['active'] != true) {
+          await widget.client.auth.signOut();
+          if (mounted) {
+            setState(() => _error =
+                'Your scanner account is deactivated. Contact your administrator.');
+          }
+          return;
+        }
+      }
     } catch (_) {
       if (mounted) {
         setState(() =>
@@ -325,7 +342,17 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
                       suffixIcon: ScannerKeyboardButton(),
                       suffixIconConstraints: BoxConstraints(),
                       labelText: 'Password')),
-              if (_error != null) Text(_error!),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Colors.red.shade700,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 16),
               FilledButton(
                   onPressed: _busy ? null : _signIn,

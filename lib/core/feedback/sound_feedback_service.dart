@@ -7,9 +7,24 @@ import 'package:sunvine_scanner/core/logging/app_logger.dart';
 class SoundFeedbackService {
   static final SoundFeedbackService _instance = SoundFeedbackService._internal();
   factory SoundFeedbackService() => _instance;
-  SoundFeedbackService._internal();
+  SoundFeedbackService._internal() {
+    _initAudioContext();
+  }
 
   final AudioPlayer _audioPlayer = AudioPlayer();
+
+  void _initAudioContext() {
+    try {
+      AudioPlayer.global.setAudioContext(
+        AudioContextConfig(
+          focus: AudioContextConfigFocus.mixWithOthers,
+          respectSilence: false,
+        ).build(),
+      );
+    } catch (_) {
+      // In headless unit test environments, native audio channels are unavailable.
+    }
+  }
 
   Future<void> playSuccessBeep() async {
     try {
