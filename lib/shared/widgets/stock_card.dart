@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 
 class StockCard extends StatelessWidget {
