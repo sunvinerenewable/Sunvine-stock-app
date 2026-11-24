@@ -48,7 +48,7 @@ node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' install
 node 'D:\Repo\sunvine-scanner-bridge\tool\android-app.mjs' logs
 ```
 
-Use the intended Supabase project in `.env` before starting the development app or building a release. For a release, run `app:prod` successfully before `app:sign`. Signing prompts for the existing keystore password. The manual commands below cover phone testing, native ELF checks, and publishing.
+Use the intended Supabase project in `.env` before starting the development app or building a release. For a release, run `node tool/android-app.mjs prod` successfully before `node tool/android-app.mjs sign`. Signing prompts for the existing keystore password. The manual commands below cover phone testing, native ELF checks, and publishing.
 
 ## Development logs
 
@@ -60,7 +60,7 @@ node tool/android-app.mjs logs -- --debug --log=json -d RZGYA0LA25E
 node tool/android-app.mjs logs -- --debug --log=raw -d RZGYA0LA25E
 ```
 
-`app:logs` attaches to a running process. It targets the release app unless `--debug` is supplied. Reattach after a process restart. Raw mode shows the Android process log, including native vendor messages. Set `NO_COLOR` to disable ANSI or `SUNVINE_ASCII=1` to use ASCII icons. JSONL and redirected output are ANSI-free.
+`node tool/android-app.mjs logs` attaches to a running process. It targets the release app unless `--debug` is supplied. Reattach after a process restart. Raw mode shows the Android process log, including native vendor messages. Set `NO_COLOR` to disable ANSI or `SUNVINE_ASCII=1` to use ASCII icons. JSONL and redirected output are ANSI-free.
 
 Debug builds enable detailed events by default. Profile and release builds emit warnings and errors unless built with `--dart-define=SUNVINE_VERBOSE_LOGS=true`. A successful Supabase stock lookup taking at least 2,000 ms emits a slow warning with measured client request timing.
 
