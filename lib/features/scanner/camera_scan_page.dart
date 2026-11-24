@@ -1,19 +1,20 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/core/logging/app_logger.dart';
+import 'package:sunvine_scanner/features/scanner/camera_panels.dart';
+import 'package:sunvine_scanner/features/scanner/camera_session.dart';
+import 'package:sunvine_scanner/features/scanner/scan_guide.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 
-/// Full-screen camera scanner page (Concept B).
-/// Immersive viewfinder with zero-shift overlay for the latest scanned item,
-/// corner-mark scan guide, instant feedback, and one-handed controls.
+typedef _ScanGuidePainterWidget = ScanGuidePainterWidget;
+
 class CameraScanPage extends StatefulWidget {
   const CameraScanPage({super.key});
 
@@ -24,33 +25,36 @@ class CameraScanPage extends StatefulWidget {
 class _CameraScanPageState extends State<CameraScanPage>
     with WidgetsBindingObserver {
   late final MobileScannerController _camera = MobileScannerController(
-    autoStart: false,
     detectionSpeed: DetectionSpeed.normal,
-    detectionTimeoutMs: 100,
+    facing: CameraFacing.back,
+    torchEnabled: false,
+    autoStart: false,
   );
 
-  static Future<void> _cameraWork = Future.value();
   final _cameraOperation = AppLogger.operation();
   final _diagnostics = AppLogger.verbose;
-  LogOperation? _firstCandidate;
-  int _suppressionWindow = 0;
-  int _suppressedHeld = 0;
-  int _suppressedBusy = 0;
-  int _suppressedCooldown = 0;
   bool _dialogOpen = false;
-  static const _scanGapMs = 1500;
-  static const _labelAbsentMs = 750;
-  final Stopwatch _scanClock = Stopwatch()..start();
-  final Map<String, int> _lastSeenSubmittedLabels = {};
-  int _nextScanAt = 0;
-  bool _submittingScan = false;
-
   Color? _flashBorderColor;
-  Timer? _flashTimer;
+
+  late final CameraSession _session;
 
   @override
   void initState() {
     super.initState();
+    _session = CameraSession(
+      camera: _camera,
+      cameraOperation: _cameraOperation,
+      diagnostics: _diagnostics,
+      isMounted: () => mounted,
+      isDialogOpen: () => _dialogOpen,
+      onFlashChanged: (c) {
+        if (mounted) setState(() => _flashBorderColor = c);
+      },
+      onSubmitBarcode: (candidate) async {
+        final cubit = context.read<ContinuousScannerCubit>();
+        await cubit.processBarcode(candidate);
+      },
+    );
     AppLogger.record(LogEvent.cameraRoute, LogCategory.camera,
         LogOutcome.started, operation: _cameraOperation);
     WidgetsBinding.instance.addObserver(this);
@@ -59,49 +63,22 @@ class _CameraScanPageState extends State<CameraScanPage>
     });
   }
 
-  void _queue(Future<void> Function() work) {
-    _cameraWork = _cameraWork.then((_) => work()).catchError((Object err) {
-      AppLogger.record(LogEvent.cameraError, LogCategory.camera,
-          LogOutcome.failed, level: LogLevel.error,
-          operation: _cameraOperation, error: err);
-    });
-  }
+  void _queue(Future<void> Function() work) => _session.queue(work);
 
-  void _syncCamera() => _queue(() async {
-        if (!mounted) return;
-        final lifecycle = WidgetsBinding.instance.lifecycleState;
-        final isResumed =
-            lifecycle == null || lifecycle == AppLifecycleState.resumed;
-        if (isResumed) {
-          if (!_camera.value.isRunning) {
-            final start = AppLogger.operation(parent: _cameraOperation);
-            await _camera.start();
-            final error = _camera.value.error;
-            AppLogger.record(LogEvent.cameraStart, LogCategory.camera,
-                _camera.value.isRunning ? LogOutcome.success : LogOutcome.failed,
-                level: _camera.value.isRunning ? LogLevel.info : LogLevel.error,
-                operation: start, timed: true, error: error);
-            if (_camera.value.isRunning) {
-              AppLogger.record(LogEvent.cameraRoute, LogCategory.performance,
-                  LogOutcome.success, operation: _cameraOperation, timed: true);
-            }
-            _firstCandidate = _diagnostics && _camera.value.isRunning
-                ? AppLogger.operation(parent: _cameraOperation)
-                : null;
-          }
-        } else {
-          if (_camera.value.isRunning) {
-            await _camera.stop();
-            AppLogger.record(LogEvent.cameraStop, LogCategory.camera,
-                LogOutcome.success, operation: _cameraOperation);
-          }
-        }
-      });
+  void _syncCamera() => _session.syncCamera();
+
+  void _triggerFlash(Color color) => _session.triggerFlash(color);
+
+  Future<void> _onDetect(BarcodeCapture capture) => _session.onDetect(capture);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    AppLogger.record(LogEvent.cameraLifecycle, LogCategory.lifecycle,
-        state == AppLifecycleState.resumed ? LogOutcome.started : LogOutcome.ignored,
+    AppLogger.record(
+        LogEvent.cameraLifecycle,
+        LogCategory.lifecycle,
+        state == AppLifecycleState.resumed
+            ? LogOutcome.started
+            : LogOutcome.ignored,
         operation: _cameraOperation);
     // Release camera on background, automatically recover on foreground
     if (state == AppLifecycleState.resumed) {
@@ -109,102 +86,17 @@ class _CameraScanPageState extends State<CameraScanPage>
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
-      _queue(() async {
-        if (_camera.value.isRunning) {
-          await _camera.stop();
-          AppLogger.record(LogEvent.cameraStop, LogCategory.camera,
-              LogOutcome.success, operation: _cameraOperation);
-        }
-      });
+      _session.stopCamera();
     }
   }
 
   @override
   void dispose() {
-    _flushSuppression();
     WidgetsBinding.instance.removeObserver(this);
-    _flashTimer?.cancel();
-    _queue(() => _camera.dispose());
+    _session.dispose();
     AppLogger.record(LogEvent.cameraDispose, LogCategory.camera,
         LogOutcome.queued, operation: _cameraOperation);
     super.dispose();
-  }
-
-  void _flushSuppression() {
-    if (_suppressedHeld + _suppressedBusy + _suppressedCooldown == 0) return;
-    AppLogger.record(LogEvent.scanSuppression, LogCategory.scanner,
-        LogOutcome.ignored, operation: _cameraOperation,
-        cooldown: _suppressedCooldown, busy: _suppressedBusy,
-        held: _suppressedHeld);
-    _suppressedHeld = _suppressedBusy = _suppressedCooldown = 0;
-  }
-
-  void _triggerFlash(Color color) {
-    _flashTimer?.cancel();
-    setState(() => _flashBorderColor = color);
-    _flashTimer = Timer(const Duration(milliseconds: 350), () {
-      if (mounted) setState(() => _flashBorderColor = null);
-    });
-  }
-
-  Future<void> _onDetect(BarcodeCapture capture) async {
-    if (_dialogOpen) return;
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (!mounted || (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
-      return;
-    }
-    final now = _scanClock.elapsedMilliseconds;
-    _lastSeenSubmittedLabels.removeWhere(
-      (_, lastSeen) => now - lastSeen >= _labelAbsentMs,
-    );
-    String? candidate;
-    var heldLabel = false;
-
-    for (final barcode in capture.barcodes) {
-      final raw = barcode.rawValue;
-      if (raw == null || raw.trim().isEmpty) continue;
-      final clean = raw.trim();
-
-      if (_lastSeenSubmittedLabels.containsKey(clean)) {
-        _lastSeenSubmittedLabels[clean] = now;
-        heldLabel = true;
-      } else {
-        candidate ??= clean;
-      }
-    }
-
-    if (_diagnostics) {
-      if (now - _suppressionWindow >= 2000) {
-        _flushSuppression();
-        _suppressionWindow = now;
-      }
-      if (candidate == null) {
-        if (heldLabel) _suppressedHeld++;
-      } else if (_submittingScan) {
-        _suppressedBusy++;
-      } else if (now < _nextScanAt) {
-        _suppressedCooldown++;
-      }
-    }
-    if (candidate == null || _submittingScan || now < _nextScanAt) return;
-    final firstCandidate = _firstCandidate;
-    if (firstCandidate != null) {
-      AppLogger.record(LogEvent.cameraFirstCandidate, LogCategory.performance,
-          LogOutcome.success, operation: firstCandidate, timed: true);
-      _firstCandidate = null;
-    }
-    final scan = AppLogger.operation(parent: _cameraOperation);
-    AppLogger.record(LogEvent.scanCandidate, LogCategory.scanner,
-        LogOutcome.started, operation: scan);
-    _lastSeenSubmittedLabels[candidate] = now;
-    _submittingScan = true;
-    try {
-      final cubit = context.read<ContinuousScannerCubit>();
-      await scan.run(() => cubit.processBarcode(candidate!));
-    } finally {
-      _nextScanAt = _scanClock.elapsedMilliseconds + _scanGapMs;
-      _submittingScan = false;
-    }
   }
 
   Future<void> _editSerial(Map<String, dynamic> item) async {
@@ -442,572 +334,27 @@ class _CameraScanPageState extends State<CameraScanPage>
 
   // ─── Top Overlay Bar ──────────────────────────────────────────────────────
   Widget _buildTopBar(
-      BuildContext context, ContinuousScannerState state, bool isInward) {
-    return Container(
-      padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top + 6,
-        left: 12,
-        right: 12,
-        bottom: 12,
-      ),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.black.withValues(alpha: 0.75),
-            Colors.black.withValues(alpha: 0.35),
-            Colors.transparent,
-          ],
-        ),
-      ),
-      child: Row(
-        children: [
-          // Exit button
-          IconButton(
-            style: IconButton.styleFrom(
-              backgroundColor: Colors.black.withValues(alpha: 0.5),
-              foregroundColor: Colors.white,
-              minimumSize: const Size(40, 40),
-            ),
-            icon: const Icon(LucideIcons.x, size: 20),
-            onPressed: () => Navigator.pop(context),
-          ),
-          const SizedBox(width: 6),
-          // Mode pill & count (Flex-friendly for narrow screens)
-          Expanded(
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              runSpacing: 2,
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color:
-                        isInward ? Colors.blue.shade700 : AppTheme.primaryGreen,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    isInward ? '↙ INWARD' : '↗ OUTWARD',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${state.stagingItems.length} scanned',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.9),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
-          // Torch button
-          ValueListenableBuilder<MobileScannerState>(
-            valueListenable: _camera,
-            builder: (_, camera, __) {
-              final torchOn = camera.torchState == TorchState.on;
-              return IconButton(
-                style: IconButton.styleFrom(
-                  backgroundColor: torchOn
-                      ? Colors.amber
-                      : Colors.black.withValues(alpha: 0.5),
-                  foregroundColor: torchOn ? Colors.black : Colors.white,
-                  minimumSize: const Size(38, 38),
-                ),
-                icon: const Icon(LucideIcons.flashlight, size: 17),
-                onPressed: camera.torchState == TorchState.unavailable
-                    ? null
-                    : () => _queue(_camera.toggleTorch),
-              );
-            },
-          ),
-          const SizedBox(width: 4),
-          // Flip camera
-          IconButton(
-            style: IconButton.styleFrom(
-              backgroundColor: Colors.black.withValues(alpha: 0.5),
-              foregroundColor: Colors.white,
-              minimumSize: const Size(38, 38),
-            ),
-            icon: const Icon(LucideIcons.refreshCw, size: 17),
-            onPressed: () => _queue(_camera.switchCamera),
-          ),
-        ],
-      ),
-    );
-  }
+          BuildContext context, ContinuousScannerState state, bool isInward) =>
+      buildCameraTopBar(
+        context: context,
+        state: state,
+        isInward: isInward,
+        camera: _camera,
+        onQueue: _queue,
+      );
 
   // ─── Bottom Frosted Panel ─────────────────────────────────────────────────
   Widget _buildBottomPanel(BuildContext context, ContinuousScannerState state,
-      Map<String, dynamic>? latestItem) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF0F172A).withValues(alpha: 0.92),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border(
-          top: BorderSide(
-            color: Colors.white.withValues(alpha: 0.15),
-            width: 1.2,
-          ),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.4),
-            blurRadius: 20,
-            offset: const Offset(0, -6),
-          ),
-        ],
-      ),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        14,
-        16,
-        MediaQuery.of(context).padding.bottom + 10,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Latest Item Card or Guidance
-          if (latestItem != null) ...[
-            _buildLatestScannedCard(context, state, latestItem),
-          ] else ...[
-            _buildEmptyGuidance(state),
-          ],
-
-          // Alert banner if present (Duplicate, not in stock, etc.)
-          if (state.lastAlert != null) ...[
-            const SizedBox(height: 10),
-            _buildAlertStrip(state.lastAlert!),
-          ],
-
-          const SizedBox(height: 12),
-
-          // Action Strip (Manual Entry, Done)
-          Row(
-            children: [
-              // Manual keyboard input
-              Expanded(
-                flex: 2,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.3),
-                    ),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    minimumSize: const Size(0, 48),
-                  ),
-                  onPressed: _openManualEntry,
-                  icon: const Icon(LucideIcons.keyboard, size: 18),
-                  label: const Text(
-                    'Manual',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              // Done review (Primary action)
-              Expanded(
-                flex: 3,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryGreen,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                    minimumSize: const Size(0, 48),
-                  ),
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(LucideIcons.check, size: 18),
-                  label: Text(
-                    'Done (${state.stagingItems.length})',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLatestScannedCard(BuildContext context,
-      ContinuousScannerState state, Map<String, dynamic> item) {
-    final serial = item['serialNormalized'] as String? ?? '';
-    final brand = item['brand'] as String? ?? '';
-    final watt = item['wattageOrCapacity'] as String? ?? '';
-    final dcr = item['dcrType'] as String? ?? '';
-    final isProvisional = item['status'] == 'PROVISIONAL';
-    final isVerifying = item['status'] == 'VERIFYING';
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.12),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Status indicator avatar
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: isVerifying
-                  ? Colors.blue.withValues(alpha: 0.2)
-                  : isProvisional
-                      ? Colors.amber.withValues(alpha: 0.2)
-                      : AppTheme.primaryGreen.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: isVerifying
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.lightBlueAccent,
-                    ),
-                  )
-                : Icon(
-                    isProvisional ? LucideIcons.alertTriangle : LucideIcons.check,
-                    color: isProvisional ? Colors.amber : AppTheme.accentLime,
-                    size: 16,
-                  ),
-          ),
-          const SizedBox(width: 10),
-          // Serial text + Subtitle
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  serial,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  isVerifying
-                      ? 'Verifying with inventory...'
-                      : isProvisional
-                          ? 'Provisional (offline scan)'
-                          : '$brand · $watt ($dcr)',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.7),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Edit Button (Min 44px target)
-          IconButton(
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            padding: EdgeInsets.zero,
-            icon: const Icon(LucideIcons.pencil, size: 17),
-            color: Colors.white70,
-            tooltip: 'Edit serial',
-            onPressed: () => _editSerial(item),
-          ),
-          // Delete Button (Min 44px target)
-          IconButton(
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            padding: EdgeInsets.zero,
-            icon: const Icon(LucideIcons.trash2, size: 17),
-            color: AppTheme.warningRed,
-            tooltip: 'Delete scan',
-            onPressed: () => _confirmDelete(item),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyGuidance(ContinuousScannerState state) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(LucideIcons.scanLine,
-              color: Colors.white.withValues(alpha: 0.6), size: 18),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              'Point camera at barcode inside the guide',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.75),
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAlertStrip(ScanAlert alert) {
-    Color bg = const Color(0xFF14532D);
-    Color fg = Colors.white;
-    IconData icon = LucideIcons.checkCircle;
-
-    if (alert.type == AlertType.warning) {
-      bg = Colors.amber.shade900;
-      icon = LucideIcons.alertTriangle;
-    } else if (alert.type == AlertType.error) {
-      bg = const Color(0xFF991B1B);
-      icon = LucideIcons.alertCircle;
-    }
-
-    String cleanText = alert.message;
-    if (cleanText.startsWith('✓ ') ||
-        cleanText.startsWith('⚠️ ') ||
-        cleanText.startsWith('🎉 ')) {
-      cleanText = cleanText.substring(2).trim();
-    }
-
-    final parenIdx = cleanText.indexOf('(');
-    String mainText = cleanText;
-    String? subText;
-    if (parenIdx > 0 && cleanText.endsWith(')')) {
-      mainText = cleanText.substring(0, parenIdx).trim();
-      subText = cleanText.substring(parenIdx + 1, cleanText.length - 1).trim();
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: bg.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: Icon(icon, color: fg, size: 15),
-          ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  mainText,
-                  style: TextStyle(
-                    color: fg,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    height: 1.25,
-                  ),
-                ),
-                if (subText != null) ...[
-                  const SizedBox(height: 1),
-                  Text(
-                    subText,
-                    style: TextStyle(
-                      color: fg.withValues(alpha: 0.8),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCameraError(MobileScannerException error) {
-    return Center(
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 24),
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.85),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white24),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(LucideIcons.cameraOff, color: Colors.amber, size: 36),
-            const SizedBox(height: 12),
-            Text(
-              error.errorCode == MobileScannerErrorCode.permissionDenied
-                  ? 'Camera permission required'
-                  : 'Camera paused (${error.errorCode.name})',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 14),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryGreen,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: _syncCamera,
-              icon: const Icon(LucideIcons.refreshCw, size: 16),
-              label: const Text('Restart Camera'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Scan Guide Custom Painter with Dim Mask + Corner Brackets
-// ─────────────────────────────────────────────────────────────────────────────
-class _ScanGuidePainterWidget extends StatelessWidget {
-  final Rect guideRect;
-  final Color? flashColor;
-  final bool isActive;
-
-  const _ScanGuidePainterWidget({
-    required this.guideRect,
-    required this.flashColor,
-    required this.isActive,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: _GuideOverlayPainter(
-        guideRect: guideRect,
-        flashColor: flashColor,
-        isActive: isActive,
-      ),
-    );
-  }
-}
-
-class _GuideOverlayPainter extends CustomPainter {
-  final Rect guideRect;
-  final Color? flashColor;
-  final bool isActive;
-
-  _GuideOverlayPainter({
-    required this.guideRect,
-    required this.flashColor,
-    required this.isActive,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // 1. Semi-transparent dark mask outside guide rect
-    final screenPath = Path()..addRect(Rect.fromLTWH(0, 0, size.width, size.height));
-    final holePath = Path()
-      ..addRRect(RRect.fromRectAndRadius(guideRect, const Radius.circular(16)));
-    final maskPath = Path.combine(PathOperation.difference, screenPath, holePath);
-
-    final dimPaint = Paint()..color = Colors.black.withValues(alpha: 0.52);
-    canvas.drawPath(maskPath, dimPaint);
-
-    // 2. Corner Brackets (L-shaped)
-    final cornerColor = flashColor ??
-        (isActive
-            ? AppTheme.primaryGreen
-            : Colors.white.withValues(alpha: 0.45));
-
-    final cornerPaint = Paint()
-      ..color = cornerColor
-      ..strokeWidth = 3.5
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-
-    final left = guideRect.left;
-    final top = guideRect.top;
-    final right = guideRect.right;
-    final bottom = guideRect.bottom;
-    const arm = 26.0;
-
-    // Top-left
-    canvas.drawLine(Offset(left, top + arm), Offset(left, top), cornerPaint);
-    canvas.drawLine(Offset(left, top), Offset(left + arm, top), cornerPaint);
-
-    // Top-right
-    canvas.drawLine(Offset(right - arm, top), Offset(right, top), cornerPaint);
-    canvas.drawLine(Offset(right, top), Offset(right, top + arm), cornerPaint);
-
-    // Bottom-left
-    canvas.drawLine(
-        Offset(left, bottom - arm), Offset(left, bottom), cornerPaint);
-    canvas.drawLine(
-        Offset(left, bottom), Offset(left + arm, bottom), cornerPaint);
-
-    // Bottom-right
-    canvas.drawLine(
-        Offset(right - arm, bottom), Offset(right, bottom), cornerPaint);
-    canvas.drawLine(
-        Offset(right, bottom), Offset(right, bottom - arm), cornerPaint);
-
-    // 3. Flash glow inside guide on scan
-    if (flashColor != null) {
-      final glowPaint = Paint()
-        ..color = flashColor!.withValues(alpha: 0.18)
-        ..style = PaintingStyle.fill;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(guideRect, const Radius.circular(16)),
-        glowPaint,
+          Map<String, dynamic>? latestItem) =>
+      buildCameraBottomPanel(
+        context: context,
+        state: state,
+        latestItem: latestItem,
+        onOpenManualEntry: _openManualEntry,
+        onEditSerial: _editSerial,
+        onConfirmDelete: _confirmDelete,
       );
-    }
-  }
 
-  @override
-  bool shouldRepaint(_GuideOverlayPainter old) =>
-      old.guideRect != guideRect ||
-      old.flashColor != flashColor ||
-      old.isActive != isActive;
+  Widget _buildCameraError(MobileScannerException error) =>
+      buildCameraError(error: error, onRestartCamera: _syncCamera);
 }
