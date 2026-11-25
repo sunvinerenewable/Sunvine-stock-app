@@ -36,9 +36,6 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   @override
   void didUpdateWidget(ContinuousScannerView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) {
-      _refocusManualInput();
-    }
   }
 
   @override
@@ -49,10 +46,6 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _refocusManualInput();
-    });
   }
 
   void _loadCustomers() {
@@ -90,9 +83,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   }
 
   void _openCamera(BuildContext context) {
-    openCamera(context, onDone: () {
-      if (mounted) _refocusManualInput();
-    });
+    openCamera(context);
   }
 
   void _showAddBrandDialog(

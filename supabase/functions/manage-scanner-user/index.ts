@@ -4,9 +4,9 @@ declare const Deno: {
   serve(handler: (request: Request) => Promise<Response>): void;
 };
 
-type Action = "create" | "email" | "password" | "deactivate" | "reactivate";
-type Profile = { role: string; active: boolean };
-const actions: readonly string[] = ["create", "email", "password", "deactivate", "reactivate"];
+type Action = "create" | "email" | "password" | "deactivate" | "reactivate" | "toggle_stock_permission";
+type Profile = { role: string; active: boolean; can_view_stock?: boolean };
+const actions: readonly string[] = ["create", "email", "password", "deactivate", "reactivate", "toggle_stock_permission"];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function reply(status: number, message: string): Response {
@@ -128,6 +128,17 @@ Deno.serve(async (request: Request): Promise<Response> => {
         body: JSON.stringify({ email }),
       });
       return reply(200, "Email updated.");
+    }
+
+    if (action === "toggle_stock_permission") {
+      const canViewStock = Boolean(body.can_view_stock);
+      const patchRes = await fetch(url + "/rest/v1/scanner_users?id=eq." + body.id, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ can_view_stock: canViewStock }),
+      });
+      if (!patchRes.ok) throw new Error("Permission update failed");
+      return reply(200, canViewStock ? "Stock Explorer access granted." : "Stock Explorer access revoked.");
     }
 
     if (action === "deactivate" || action === "reactivate") {

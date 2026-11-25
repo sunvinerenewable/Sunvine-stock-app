@@ -42,34 +42,37 @@ class _AnchoredMenuDialogState<T> extends State<AnchoredMenuDialog<T>> {
     final q = _query.trim().toLowerCase();
     return widget.items.where((it) {
       return it.label.toLowerCase().contains(q) ||
-          (it.subtitle?.toLowerCase().contains(q) ?? false);
+          (it.subtitle?.toLowerCase().contains(q) ?? false) ||
+          (it.hint?.toLowerCase().contains(q) ?? false);
     }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    const double margin = 12.0;
-    const double estimatedMaxHeight = 270.0;
+    const double margin = 10.0;
+    const double estimatedMaxHeight = 240.0;
+    const double minMenuWidth = 224.0;
 
-    // Anchor calculation
-    final left = widget.targetOffset.dx.clamp(
-      margin,
-      widget.screenSize.width - widget.targetSize.width - margin,
-    );
+    // Anchor calculation with 224px min-width
     final width = widget.targetSize.width.clamp(
-      220.0,
+      minMenuWidth,
       widget.screenSize.width - (margin * 2),
     );
 
-    // Determine if open downwards or upwards
+    final left = widget.targetOffset.dx.clamp(
+      margin,
+      widget.screenSize.width - width - margin,
+    );
+
+    // Determine if open downwards or upwards (top-[calc(100%+6px)])
     final availableBelow =
-        widget.screenSize.height - (widget.targetOffset.dy + widget.targetSize.height + 4);
+        widget.screenSize.height - (widget.targetOffset.dy + widget.targetSize.height + 6);
     final openUpwards = availableBelow < estimatedMaxHeight &&
         widget.targetOffset.dy > availableBelow;
 
     final top = openUpwards
-        ? (widget.targetOffset.dy - estimatedMaxHeight - 4).clamp(margin + 40, widget.screenSize.height)
-        : (widget.targetOffset.dy + widget.targetSize.height + 4);
+        ? (widget.targetOffset.dy - estimatedMaxHeight - 6).clamp(margin + 40, widget.screenSize.height)
+        : (widget.targetOffset.dy + widget.targetSize.height + 6);
 
     final filtered = _filteredItems;
 
@@ -83,65 +86,66 @@ class _AnchoredMenuDialogState<T> extends State<AnchoredMenuDialog<T>> {
             color: Colors.transparent,
             child: Container(
               constraints: const BoxConstraints(maxHeight: estimatedMaxHeight),
+              padding: const EdgeInsets.all(5),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.cardBorder, width: 1.2),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: const Color(0xFFE2E8F0), width: 1.0),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.12),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
+                    color: const Color(0xFF1C1917).withValues(alpha: 0.06),
+                    blurRadius: 2,
+                    offset: const Offset(0, 1),
                   ),
                   BoxShadow(
-                    color: AppTheme.primaryGreen.withValues(alpha: 0.05),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
+                    color: const Color(0xFF1C1917).withValues(alpha: 0.15),
+                    blurRadius: 36,
+                    offset: const Offset(0, 16),
                   ),
                 ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(8),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (widget.isSearchable) ...[
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                        padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
                         child: Container(
-                          height: 36,
+                          height: 32,
                           decoration: BoxDecoration(
-                            color: AppTheme.surfaceLight,
-                            borderRadius: BorderRadius.circular(10),
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(7),
                             border: Border.all(
-                                color: AppTheme.cardBorder, width: 1.0),
+                                color: const Color(0xFFE2E8F0), width: 1.0),
                           ),
                           child: TextField(
                             controller: _searchCtrl,
-                            autofocus: true,
+                            autofocus: false,
                             style: const TextStyle(
                               fontSize: 12,
-                              color: AppTheme.textDark,
+                              color: Color(0xFF1E293B),
                               fontWeight: FontWeight.w500,
                             ),
                             decoration: InputDecoration(
                               hintText: widget.searchHint,
-                              hintStyle: const TextStyle(
+                              hintStyle: TextStyle(
                                 fontSize: 11.5,
-                                color: AppTheme.textMuted,
+                                color: Colors.grey.shade400,
                               ),
-                              prefixIcon: const Icon(
+                              prefixIcon: Icon(
                                 LucideIcons.search,
-                                size: 14,
-                                color: AppTheme.textMuted,
+                                size: 13,
+                                color: Colors.grey.shade400,
                               ),
                               prefixIconConstraints:
-                                  const BoxConstraints(minWidth: 32),
+                                  const BoxConstraints(minWidth: 28),
                               isDense: true,
                               border: InputBorder.none,
                               contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 8),
+                                  horizontal: 6, vertical: 7),
                               suffixIcon: _query.isNotEmpty
                                   ? GestureDetector(
                                       onTap: () {
@@ -150,8 +154,8 @@ class _AnchoredMenuDialogState<T> extends State<AnchoredMenuDialog<T>> {
                                       },
                                       child: const Icon(
                                         LucideIcons.x,
-                                        size: 13,
-                                        color: AppTheme.textMuted,
+                                        size: 12,
+                                        color: Color(0xFF64748B),
                                       ),
                                     )
                                   : null,
@@ -161,26 +165,25 @@ class _AnchoredMenuDialogState<T> extends State<AnchoredMenuDialog<T>> {
                         ),
                       ),
                       const Divider(
-                          height: 1, thickness: 1, color: AppTheme.cardBorder),
+                          height: 1, thickness: 1, color: Color(0xFFF1F5F9)),
                     ],
                     Flexible(
                       child: filtered.isEmpty
                           ? const Padding(
                               padding: EdgeInsets.symmetric(
-                                  vertical: 24, horizontal: 16),
+                                  vertical: 18, horizontal: 12),
                               child: Text(
                                 'No matching options',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: AppTheme.textMuted,
+                                  color: Color(0xFF94A3B8),
                                 ),
                               ),
                             )
                           : ListView.builder(
                               shrinkWrap: true,
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 6, horizontal: 6),
+                              padding: EdgeInsets.zero,
                               itemCount: filtered.length,
                               itemBuilder: (ctx, index) {
                                 final item = filtered[index];
@@ -190,71 +193,64 @@ class _AnchoredMenuDialogState<T> extends State<AnchoredMenuDialog<T>> {
                                 return Material(
                                   color: Colors.transparent,
                                   child: InkWell(
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(7),
                                     enableFeedback: false,
-                                    onTap: () =>
-                                        Navigator.of(ctx).pop(item.value),
+                                    onTap: item.disabled
+                                        ? null
+                                        : () => Navigator.of(ctx).pop(item.value),
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                           horizontal: 12, vertical: 9.5),
+                                      height: 32, // ROW_H = 32
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
                                       decoration: BoxDecoration(
                                         color: isSelected
-                                            ? AppTheme.primaryGreen
-                                                .withValues(alpha: 0.08)
+                                            ? AppTheme.primaryGreen.withValues(alpha: 0.10)
                                             : Colors.transparent,
-                                        borderRadius:
-                                            BorderRadius.circular(10),
+                                        borderRadius: BorderRadius.circular(7),
                                       ),
                                       child: Row(
                                         children: [
                                           if (item.icon != null) ...[
                                             item.icon!,
-                                            const SizedBox(width: 8),
+                                            const SizedBox(width: 6),
                                           ],
                                           Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  item.label,
-                                                  style: TextStyle(
-                                                    fontSize: 12.5,
-                                                    fontWeight: isSelected
-                                                        ? FontWeight.w700
-                                                        : FontWeight.w600,
-                                                    color: isSelected
+                                            child: Text(
+                                              item.label,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: isSelected
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                                color: item.disabled
+                                                    ? Colors.grey.shade400
+                                                    : (isSelected
                                                         ? AppTheme.darkGreen
-                                                        : AppTheme.textDark,
-                                                  ),
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                                if (item.subtitle != null) ...[
-                                                  const SizedBox(height: 2),
-                                                  Text(
-                                                    item.subtitle!,
-                                                    style: const TextStyle(
-                                                      fontSize: 10,
-                                                      color:
-                                                          AppTheme.textMuted,
-                                                    ),
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow
-                                                        .ellipsis,
-                                                  ),
-                                                ],
-                                              ],
+                                                        : const Color(0xFF334155)),
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
-                                          if (isSelected)
+                                          if (item.hint != null) ...[
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              item.hint!,
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontFamily: 'monospace',
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.grey.shade500,
+                                              ),
+                                            ),
+                                          ],
+                                          if (isSelected) ...[
+                                            const SizedBox(width: 8),
                                             const Icon(
                                               LucideIcons.check,
-                                              size: 15,
+                                              size: 13,
                                               color: AppTheme.primaryGreen,
                                             ),
+                                          ],
                                         ],
                                       ),
                                     ),

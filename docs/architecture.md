@@ -218,3 +218,23 @@ Supabase Auth verifies passwords and issues sessions. The scanner_users table as
 ### Rollback Procedure
 - Client/Edge Function rollback: Revert Flutter client and Edge Function to commit `594e1ec`.
 - Database rollback: Migration 018 remains backward-compatible with GoTrue auth; no schema rollback required. All stock history and queued client event IDs remain intact.
+
+## In-App Stock & Series Explorer & Dynamic Operator Permissions (019)
+
+### Architecture
+- **Series-Wise Aggregation:** `StockSeriesGroup` algorithm detects common prefix-suffix numeric runs to group contiguous barcodes into single series cards (e.g. `SV-550-00100` → `SV-550-00199` [100 Panels]) with counts.
+- **Full Lifecycle Traceability:**
+  - **Inward:** Records supplier name, date, challan number, and operator identity (`operator_email`, `operator_id`).
+  - **Technical Specs:** Item type (`PANEL` vs `INVERTER`), Brand, Wattage/Capacity (Wp/kW), and DCR vs Non-DCR.
+  - **Status & Outward:** Available vs Dispatched; outward records customer/party, dispatch date, vehicle number, and challan.
+  - **Inspection Drawer:** Modal bottom sheet allows inspecting and copying all individual serials in any batch.
+- **Dynamic Permission Control:**
+  - Super-admins always have full access (`chk_super_admin_stock_perm` check constraint).
+  - Operators require explicit administrative approval via `scanner_users.can_view_stock`.
+  - When permission is denied, the dashboard and drawer omit the Explorer action. When granted via User Management, the button and drawer action dynamically appear.
+  - Edge Function `manage-scanner-user` supports `action: "toggle_stock_permission"`.
+
+### Rollout & Execution
+1. Run `database/migrations/019_stock_explorer_and_operator_permissions.sql` in Supabase SQL Editor.
+2. Deploy the updated `manage-scanner-user` Edge Function.
+3. Build and test the Flutter client. Super-admin can grant or revoke "Stock Explorer Access" per operator in User Management.

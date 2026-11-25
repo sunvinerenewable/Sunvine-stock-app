@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sunvine_scanner/main.dart' show SunvineScannerApp;
+import 'package:sunvine_scanner/features/stock_explorer/stock_explorer_screen.dart';
 import 'package:sunvine_scanner/features/home/user_management_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -33,6 +34,7 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _activeTab = 0;
   bool _exporting = false;
+  bool _canViewStock = false;
   late final PageController _pageController;
   Timer? _statusWatchdog;
   RealtimeChannel? _realtimeSubscription;
@@ -89,14 +91,18 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     final uid = client?.auth.currentUser?.id;
     if (client == null || uid == null || !mounted) return;
     try {
-      final res = await client
-          .from('scanner_users')
-          .select('active')
-          .eq('id', uid)
-          .maybeSingle();
+      Map<String, dynamic>? res; try { res = await client.from('scanner_users').select('role,active,can_view_stock').eq('id', uid).maybeSingle(); } catch (_) { res = await client.from('scanner_users').select('role,active').eq('id', uid).maybeSingle(); }
       if (!mounted) return;
-      if (res != null && res['active'] != true) {
-        _triggerDeactivationSignOut();
+      if (res != null) {
+        if (res['active'] != true) {
+          _triggerDeactivationSignOut();
+          return;
+        }
+        final allowed =
+            res['role'] == 'super_admin' || res['can_view_stock'] == true;
+        if (_canViewStock != allowed) {
+          setState(() => _canViewStock = allowed);
+        }
       }
     } on PostgrestException catch (e) {
       if (!mounted) return;
@@ -294,6 +300,21 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                           builder: (_) => UserManagementScreen(
                               client: widget.adminClient!)));
                     }),
+              if (_canViewStock)
+                ListTile(
+                  leading: const Icon(LucideIcons.boxes),
+                  title: const Text('Stock & Series Explorer'),
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    final cubit = context.read<DashboardCubit>();
+                    nav.pop();
+                    nav.push(MaterialPageRoute<void>(
+                      builder: (_) => StockExplorerScreen(
+                        dashboardCubit: cubit,
+                      ),
+                    ));
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.menu_book_outlined),
                 title: const Text('Scanner Manual'),
@@ -351,7 +372,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             icon: const Icon(LucideIcons.refreshCw, size: 18),
             color: AppTheme.textDark,
             onPressed: () {
-              context.read<DashboardCubit>().loadStockSummary();
+              context.read<DashboardCubit>().loadStockSummary(); _checkAccountStatus();
             },
           ),
           const SizedBox(width: 8),

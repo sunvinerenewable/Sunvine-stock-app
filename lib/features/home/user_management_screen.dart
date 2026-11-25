@@ -30,7 +30,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       while (true) {
         final page = await widget.client
             .from('scanner_users')
-            .select('id,email,role,active')
+            .select('id,email,role,active,can_view_stock')
             .order('id')
             .range(result.length, result.length + 99);
         result.addAll(page);
@@ -112,6 +112,45 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       _showFeedback('Administrator access required.', isError: true);
       return;
     }
+
+    if (action == 'toggle_stock_permission') {
+      final newPermission = user?['can_view_stock'] != true;
+      setState(() => saving = true);
+      var message = newPermission
+          ? 'Stock Explorer access granted.'
+          : 'Stock Explorer access revoked.';
+      try {
+        try {
+          await widget.client.rpc('set_operator_stock_permission', params: {
+            'p_operator_id': user!['id'],
+            'p_can_view': newPermission,
+          });
+        } catch (_) {
+          await widget.client.functions.invoke('manage-scanner-user', body: {
+            'action': 'toggle_stock_permission',
+            'id': user!['id'],
+            'can_view_stock': newPermission,
+          });
+        }
+      } on PostgrestException catch (e) {
+        message = e.message;
+      } on FunctionException catch (e) {
+        final details = e.details;
+        message = details is Map && details['message'] is String
+            ? details['message'] as String
+            : 'Could not update permission.';
+      } catch (_) {
+        message = 'Change not confirmed. Refresh accounts before retrying.';
+      }
+      if (!mounted) return;
+      setState(() {
+        saving = false;
+        accounts = load();
+      });
+      _showFeedback(message);
+      return;
+    }
+
     final needsEmail = action == 'create' || action == 'email';
     final needsPassword = action == 'create' || action == 'password';
     var email = user?['email'] as String? ?? '';
@@ -550,9 +589,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                         ),
                                         subtitle: Text(
                                           admin
-                                              ? 'Super admin (locked)'
+                                              ? 'Super admin (Full access)'
                                               : active
-                                                  ? 'Active operator'
+                                                  ? 'Active operator • ${user['can_view_stock'] == true ? 'Stock Explorer Allowed' : 'Stock Explorer Denied'}'
                                                   : 'Inactive operator',
                                           style: TextStyle(
                                               fontSize: 13,
@@ -576,7 +615,14 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                                       value: 'password',
                                                       child:
                                                           Text('Set password')),
-                                                  if (!admin)
+                                                  if (!admin) ...[
+                                                    PopupMenuItem(
+                                                        value:
+                                                            'toggle_stock_permission',
+                                                        child: Text(user['can_view_stock'] ==
+                                                                true
+                                                            ? 'Revoke Stock Explorer'
+                                                            : 'Grant Stock Explorer')),
                                                     PopupMenuItem(
                                                         value: active
                                                             ? 'deactivate'
@@ -584,6 +630,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                                         child: Text(active
                                                             ? 'Deactivate'
                                                             : 'Reactivate')),
+                                                  ],
                                                 ]));
                                   }),
                         ),

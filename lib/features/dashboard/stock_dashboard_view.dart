@@ -10,6 +10,8 @@ import 'package:sunvine_scanner/features/dashboard/widgets/serial_inspector.dart
 import 'package:sunvine_scanner/features/dashboard/widgets/brand_matrix_table.dart';
 import 'package:sunvine_scanner/features/dashboard/widgets/dashboard_skeleton_loader.dart';
 import 'package:sunvine_scanner/features/dashboard/widgets/master_excel_download.dart';
+import 'package:sunvine_scanner/features/stock_explorer/stock_explorer_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
 
 class StockDashboardView extends StatefulWidget {
@@ -21,6 +23,8 @@ class StockDashboardView extends StatefulWidget {
 
 class _StockDashboardViewState extends State<StockDashboardView>
     with AutomaticKeepAliveClientMixin {
+  bool _canViewStock = false;
+
   @override
   bool get wantKeepAlive => true;
 
@@ -28,6 +32,22 @@ class _StockDashboardViewState extends State<StockDashboardView>
   void initState() {
     super.initState();
     context.read<DashboardCubit>().loadStockSummary();
+    _checkPermission();
+  }
+
+  Future<void> _checkPermission() async {
+    try {
+      final client = Supabase.instance.client;
+      final uid = client.auth.currentUser?.id;
+      if (uid == null) return;
+      Map<String, dynamic>? profile; try { profile = await client.from('scanner_users').select('role,can_view_stock').eq('id', uid).maybeSingle(); } catch (_) { profile = await client.from('scanner_users').select('role').eq('id', uid).maybeSingle(); }
+      if (mounted && profile != null) {
+        final p = profile;
+        setState(() {
+          _canViewStock = p['role'] == 'super_admin' || p['can_view_stock'] == true;
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -97,7 +117,10 @@ class _StockDashboardViewState extends State<StockDashboardView>
         if (state is DashboardLoaded) {
           return RefreshIndicator(
             color: AppTheme.primaryGreen,
-            onRefresh: () => context.read<DashboardCubit>().loadStockSummary(),
+            onRefresh: () async {
+              await context.read<DashboardCubit>().loadStockSummary();
+              await _checkPermission();
+            },
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
@@ -112,6 +135,35 @@ class _StockDashboardViewState extends State<StockDashboardView>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   MasterExcelDownload(scope: context.read<SupabaseService>()),
+                  if (_canViewStock)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF0F172A),
+                          side: const BorderSide(
+                              color: Color(0xFF0F172A), width: 1.5),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => StockExplorerScreen(
+                                dashboardCubit: context.read<DashboardCubit>(),
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(LucideIcons.boxes, size: 18),
+                        label: const Text(
+                          'Stock & Series Explorer',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
                   // Offline Cached Notice Banner
                   if (state.isOfflineCached && state.cachedAt != null)
                     Padding(

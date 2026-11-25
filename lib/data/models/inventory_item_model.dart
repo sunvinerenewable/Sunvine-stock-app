@@ -16,6 +16,7 @@ class InventoryItemModel extends Equatable {
   final String? outwardParty;
   final String? outwardChallan;
   final String? outwardVehicle;
+  final String? operatorEmail;
   final DateTime? updatedAt;
 
   const InventoryItemModel({
@@ -34,6 +35,7 @@ class InventoryItemModel extends Equatable {
     this.outwardParty,
     this.outwardChallan,
     this.outwardVehicle,
+    this.operatorEmail,
     this.updatedAt,
   });
 
@@ -54,6 +56,7 @@ class InventoryItemModel extends Equatable {
       outwardParty: json['outward_party'] as String?,
       outwardChallan: json['outward_challan'] as String?,
       outwardVehicle: json['outward_vehicle'] as String?,
+      operatorEmail: json['operator_email'] as String?,
       updatedAt: json['updated_at'] != null
           ? DateTime.tryParse(json['updated_at'] as String)
           : null,
@@ -77,6 +80,7 @@ class InventoryItemModel extends Equatable {
       'outward_party': outwardParty,
       'outward_challan': outwardChallan,
       'outward_vehicle': outwardVehicle,
+      'operator_email': operatorEmail,
       'updated_at': DateTime.now().toIso8601String(),
     };
   }
@@ -92,5 +96,6 @@ class InventoryItemModel extends Equatable {
         status,
         inwardDate,
         outwardParty,
+        operatorEmail,
       ];
 }
