@@ -1,0 +1,57 @@
+# Node dependencies
+node_modules/
+.pnpm-store/
+
+# Build artifacts
+dist/
+build/
+.cache/
+*.apk
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.keystore
+*.jks
+key.properties
+credentials.json
+token.json
+service-account.json
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Database & local data
+*.sqlite
+*.sqlite-journal
+*.db
+local_data/
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Flutter & Android build artifacts
+.dart_tool/
+.gradle/
+*.gradle/
+/android/.gradle/
+/android/app/build/
+/android/local.properties
+.flutter-plugins-dependencies
+.kotlin/
+/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+*.png
+.widget_preview/
+/REFACTOR_PLAN.md
+audit-reports/
+
+supabase/.temp/
+devtools_options.yaml

@@ -1,0 +1,15 @@
+# Signed-in scanner rollout
+
+1. Sync or preserve pending submissions and drafts on the old APK. Capture a database backup and record the per-table totals and serial identities. Hold writes during cutover.
+2. Disable public user registration and anonymous sign-ins in Supabase Auth. Create staff accounts from the owner dashboard. Confirm the app URL and public key target this project.
+3. Run docs/preflight-014.sql. Check the receipt tables, dashboard RPC, existing unique constraint, duplicate keys and unexpected grants/policies. Missing dispatch objects from 007 are supported. Resolve unexpected drift before applying 014. Never run old migration scripts to fill numeric gaps.
+4. Rehearse the migration against a restored copy first. Run database/migrations/014_signed_in_stock_operations.sql as a single transaction. It removes staff assignment data and preserves inventory, receipts, dispatch records, and historical warehouse labels.
+5. Install the matching APK. With a new owner-created account confirm dashboard totals, camera, gun, manual entry, optional supplier, dispatch, quarantined return and inspection. Verify signed-out requests fail. Open the Downloads workbook in desktop Excel and check INWARD and OUTWARD. Check a signed release build as well as debug.
+6. If cutover fails before commit, PostgreSQL rolls back the transaction. After commit, pause writers, preserve new movements and retry IDs, and restore the backup to a separate database. Reconcile post-cutover writes before switching back to the previous database and APK together.
+
+## Scanner users (016)
+
+1. Rehearse on a restored or disposable Supabase project at migration 015. Disable public signup and anonymous login. Verify the administrator email and Auth UUID against the project. For rehearsal set scanner.bootstrap_id and scanner.bootstrap_email in the same SQL session before running 016. The migration aborts if other existing staff require mapping. Review those identities and include the approved operator mappings in the bootstrap transaction before proceeding.
+2. Back up the database. Run database/migrations/016_scanner_users.sql as one transaction. Deploy the manage-scanner-user Edge Function to the same project, with its standard server-side Supabase environment. Keep the service role credential out of the APK.
+3. Test with disposable operators. Create, change email, reset password, deactivate and reactivate. Confirm the UUID is stable, old tokens cannot read or submit stock after deactivation, old records remain, ordinary operators cannot manage accounts, and the administrator can only change their own password. Verify an installed older APK with a mapped account.
+4. Open the new APK and verify dashboard, drawer, sign out and queued scans with two accounts. If the admin UI fails, revert the APK and retain migration 016 to preserve access restrictions. Repair incorrect profile mappings under a maintenance window. Preserve stock changes, profiles and operator identities during recovery.
