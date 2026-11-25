@@ -461,7 +461,7 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
       children: [
         const SizedBox(height: 4),
         Text(
-          'Need account access? Contact your warehouse supervisor.',
+          'Need account access? Contact admin.',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11,
