@@ -197,3 +197,24 @@ The Flutter scanner opens one company-wide dashboard after Supabase password aut
 ## Scanner account lifecycle (016)
 
 Supabase Auth verifies passwords and issues sessions. The scanner_users table associates each Auth UUID with its role and access status. User Management calls the manage-scanner-user Edge Function. The function verifies the caller and reads their current role before invoking the Auth admin API. An Auth trigger updates the profile in the same database transaction as provisioning, an email change or a ban. The protected administrator retains the original UUID. Deactivation blocks stock access even for an existing token. The stock RPCs and operator-keyed pending submission files retain their existing contracts.
+
+## Clean GoTrue Authentication & Scanner Role Management (018)
+
+### Architecture
+- **Authentication Source:** Supabase Auth (GoTrue) verifies passwords, issues JWT access/refresh tokens, and restores sessions.
+- **Authorization & Status Source of Truth:** `public.scanner_users` is the authoritative single source of truth for user roles (`operator` vs `super_admin`) and active status (`active` boolean).
+- **Identity Link:** `auth.users.id` and `public.scanner_users.id` share identical UUIDs.
+- **Deactivation Mechanism:** The `manage-scanner-user` Edge Function deactivates operators by setting `scanner_users.active = false` via Supabase REST. It avoids calling GoTrue `ban_duration`, ensuring that manual toggles of the `active` column in the Supabase Table Editor are immediately respected without lingering auth-level bans (`banned_until`).
+- **Immediate Request Rejection:** All inventory RPCs (`commit_inward_batch`, `commit_scoped_outward_dispatch`, `scanner_project_stock_page`) and RLS policies evaluate `public.scanner_signed_in()`, which requires `scanner_users.active = true`. A deactivated account with an active token is immediately denied on its next request.
+- **Admin Provisioning & Reset:** Super-admin accounts provision new operators and perform password resets via `manage-scanner-user` backed by the Supabase Auth Admin API (`/auth/v1/admin/users`).
+- **Idempotency & Queues:** Local draft queues, client event IDs, and scan retry journals are preserved across app restarts and account reactivations.
+
+### Rollout Procedure
+1. Confirm migration 018 is active on staging. Ensure `UPDATE auth.users SET banned_until = NULL` has run so no legacy GoTrue bans block accounts.
+2. Deploy the updated `manage-scanner-user` Edge Function to staging.
+3. Deploy the Flutter client (GoTrue login, client-side deactivation rejection, password visibility toggle, super-admin drawer isolation).
+4. Validate staging logins with super-admin (`sunvine@gmail.com`), operator (`nitin@sunvine.com`), and test deactivation/reactivation toggles.
+
+### Rollback Procedure
+- Client/Edge Function rollback: Revert Flutter client and Edge Function to commit `594e1ec`.
+- Database rollback: Migration 018 remains backward-compatible with GoTrue auth; no schema rollback required. All stock history and queued client event IDs remain intact.

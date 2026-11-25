@@ -1,4 +1,7 @@
-import 'package:supabase_flutter/supabase_flutter.dart' show SupabaseClient;
+import 'dart:async';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:sunvine_scanner/main.dart' show SunvineScannerApp;
 import 'package:sunvine_scanner/features/home/user_management_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -31,15 +34,99 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _activeTab = 0;
   bool _exporting = false;
   late final PageController _pageController;
+  Timer? _statusWatchdog;
+  RealtimeChannel? _realtimeSubscription;
+  late final AppLifecycleListener _lifecycleListener;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController(initialPage: _activeTab);
+    _lifecycleListener = AppLifecycleListener(onResume: _checkAccountStatus);
+    _setupAccountWatchdog();
+  }
+
+  void _setupAccountWatchdog() {
+    SupabaseClient? client;
+    try {
+      client = Supabase.instance.client;
+    } catch (_) {}
+    final uid = client?.auth.currentUser?.id;
+    if (client == null || uid == null) return;
+
+    try {
+      _realtimeSubscription = client
+          .channel('account-status-$uid')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.update,
+            schema: 'public',
+            table: 'scanner_users',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'id',
+              value: uid,
+            ),
+            callback: (payload) {
+              final newRecord = payload.newRecord;
+              if (newRecord.isNotEmpty && newRecord['active'] == false) {
+                _triggerDeactivationSignOut();
+              }
+            },
+          )
+          .subscribe();
+    } catch (_) {}
+
+    _statusWatchdog = Timer.periodic(const Duration(seconds: 4), (_) {
+      _checkAccountStatus();
+    });
+  }
+
+  Future<void> _checkAccountStatus() async {
+    SupabaseClient? client;
+    try {
+      client = Supabase.instance.client;
+    } catch (_) {}
+    final uid = client?.auth.currentUser?.id;
+    if (client == null || uid == null || !mounted) return;
+    try {
+      final res = await client
+          .from('scanner_users')
+          .select('active')
+          .eq('id', uid)
+          .maybeSingle();
+      if (!mounted) return;
+      if (res != null && res['active'] != true) {
+        _triggerDeactivationSignOut();
+      }
+    } on PostgrestException catch (e) {
+      if (!mounted) return;
+      if (e.code == '42501' ||
+          e.message.toLowerCase().contains('active scanner account required') ||
+          e.message.toLowerCase().contains('deactivated')) {
+        _triggerDeactivationSignOut();
+      }
+    } catch (_) {}
+  }
+
+  void _triggerDeactivationSignOut() {
+    _statusWatchdog?.cancel();
+    _realtimeSubscription?.unsubscribe();
+    SunvineScannerApp.deactivationNotice.value =
+        'Your scanner account is deactivated. Contact your administrator.';
+    if (widget.onSignOut != null) {
+      widget.onSignOut!();
+    } else {
+      try {
+        Supabase.instance.client.auth.signOut();
+      } catch (_) {}
+    }
   }
 
   @override
   void dispose() {
+    _statusWatchdog?.cancel();
+    _realtimeSubscription?.unsubscribe();
+    _lifecycleListener.dispose();
     _pageController.dispose();
     super.dispose();
   }

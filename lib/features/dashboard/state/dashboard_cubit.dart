@@ -130,7 +130,13 @@ class DashboardCubit extends Cubit<DashboardState> {
       }
       if (summary.containsKey('error')) {
         final error = summary['error'] as String;
-        AppLogger.record(LogEvent.dashboardLoad, LogCategory.ui, LogOutcome.failed, level: LogLevel.error, error: error);
+        if (summary['deactivated'] == true ||
+            error.toLowerCase().contains('active scanner account required') ||
+            error.toLowerCase().contains('deactivated')) {
+          await _supabaseService.signOut();
+          return;
+        }
+        AppLogger.record(LogEvent.dashboardLoad, LogCategory.ui, LogOutcome.failed, level: LogLevel.error, error: summary['cause']);
         await _showOffline(error);
         _scheduleRetry();
         return;

@@ -225,7 +225,7 @@ Future<Widget?> _buildDashboard(SupabaseClient client) async {
   );
 }
 
-class SunvineScannerApp extends StatelessWidget {
+class SunvineScannerApp extends StatefulWidget {
   const SunvineScannerApp({
     super.key,
     required this.client,
@@ -235,9 +235,19 @@ class SunvineScannerApp extends StatelessWidget {
   final SupabaseClient? client;
   final Widget? initialDashboard;
 
+  static final ValueNotifier<String?> deactivationNotice =
+      ValueNotifier<String?>(null);
+
+  @override
+  State<SunvineScannerApp> createState() => _SunvineScannerAppState();
+}
+
+class _SunvineScannerAppState extends State<SunvineScannerApp> {
+  late Widget? _initialDashboard = widget.initialDashboard;
+
   @override
   Widget build(BuildContext context) {
-    final database = client;
+    final database = widget.client;
     return MaterialApp(
       title: 'Sunvine Scanner',
       debugShowCheckedModeBanner: false,
@@ -252,13 +262,17 @@ class SunvineScannerApp extends StatelessWidget {
               stream: database.auth.onAuthStateChange,
               builder: (context, snapshot) {
                 final user = database.auth.currentUser;
-                return user == null
-                    ? _OperatorSignIn(client: database)
-                    : _SignedInDashboard(
-                        key: ValueKey(user.id),
-                        client: database,
-                        initialDashboard: initialDashboard,
-                      );
+                if (user == null) {
+                  _initialDashboard = null;
+                  return _OperatorSignIn(client: database);
+                }
+                final dashboardToUse = _initialDashboard;
+                _initialDashboard = null;
+                return _SignedInDashboard(
+                  key: ValueKey(user.id),
+                  client: database,
+                  initialDashboard: dashboardToUse,
+                );
               },
             ),
     );
@@ -277,7 +291,15 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  bool _obscurePassword = true;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _error = SunvineScannerApp.deactivationNotice.value;
+    SunvineScannerApp.deactivationNotice.value = null;
+  }
 
   @override
   void dispose() {
@@ -300,7 +322,7 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
       if (userId != null) {
         final profile = await widget.client
             .from('scanner_users')
-            .select('active')
+            .select('role,active')
             .eq('id', userId)
             .maybeSingle();
         if (profile == null || profile['active'] != true) {
@@ -310,6 +332,18 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
                 'Your scanner account is deactivated. Contact your administrator.');
           }
           return;
+        }
+      }
+    } on AuthException catch (e) {
+      if (mounted) {
+        final msg = e.message.toLowerCase();
+        if (msg.contains('invalid login credentials')) {
+          setState(() => _error = 'Invalid email or password.');
+        } else if (msg.contains('banned')) {
+          setState(() => _error =
+              'Your scanner account is deactivated. Contact your administrator.');
+        } else {
+          setState(() => _error = e.message);
         }
       }
     } catch (_) {
@@ -337,10 +371,29 @@ class _OperatorSignInState extends State<_OperatorSignIn> {
                       labelText: 'Work email')),
               TextField(
                   controller: _password,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                      suffixIcon: ScannerKeyboardButton(),
-                      suffixIconConstraints: BoxConstraints(),
+                  obscureText: _obscurePassword,
+                  decoration: InputDecoration(
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              color: Colors.grey.shade700,
+                              size: 22,
+                            ),
+                            tooltip: _obscurePassword
+                                ? 'Show password'
+                                : 'Hide password',
+                            onPressed: () => setState(() =>
+                                _obscurePassword = !_obscurePassword),
+                          ),
+                          const ScannerKeyboardButton(),
+                        ],
+                      ),
+                      suffixIconConstraints: const BoxConstraints(),
                       labelText: 'Password')),
               if (_error != null)
                 Padding(

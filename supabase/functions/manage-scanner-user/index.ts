@@ -28,6 +28,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (caller.status === 401 || caller.status === 403) return reply(401, "Sign in again.");
     if (!caller.ok) throw new Error("Identity unavailable");
     const { id: callerId } = await caller.json();
+
     async function profile(id: string): Promise<Profile | undefined> {
       if (!uuid.test(id)) return undefined;
       const query = new URLSearchParams({ id: "eq." + id, select: "role,active" });
@@ -35,12 +36,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
       if (!result.ok) throw new Error("Profile unavailable");
       return (await result.json())[0];
     }
+
     const admin = await profile(callerId);
     if (admin?.role !== "super_admin" || !admin.active) return reply(403, "Administrator access required.");
 
     const body = await request.json().catch(() => null);
     if (!body || !actions.includes(body.action)) return reply(400, "Unknown action.");
     const action: Action = body.action;
+
     const email = typeof body.email === "string" ? body.email.trim() : "";
     if ((action === "create" || action === "email") && !email) return reply(400, "Enter an email.");
     if ((action === "create" || action === "password") && (typeof body.password !== "string" || !body.password)) {
@@ -73,7 +76,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
       const dbRes = await fetch(url + "/rest/v1/scanner_users", {
         method: "POST",
-        headers: { ...headers, "Prefer": "resolution=merge-duplicates" },
+        headers: { ...headers, Prefer: "resolution=merge-duplicates" },
         body: JSON.stringify({
           id: newUser.id,
           email: newUser.email ?? email,
@@ -135,6 +138,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
         body: JSON.stringify({ active }),
       });
       if (!patchRes.ok) throw new Error("Status update failed");
+      if (active) {
+        // Clear any legacy ban_duration in GoTrue when reactivated
+        await fetch(url + "/auth/v1/admin/users/" + body.id, {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({ ban_duration: "none" }),
+        }).catch(() => null);
+      }
       return reply(200, active ? "Operator reactivated." : "Operator deactivated.");
     }
 

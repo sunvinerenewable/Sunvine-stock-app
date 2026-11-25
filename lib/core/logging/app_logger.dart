@@ -155,7 +155,13 @@ class AppLogger {
       return switch (error.code) {
         '23505' => 'unique_conflict',
         '23502' => 'missing_required_value',
-        '42501' => 'permission_denied',
+        '42501' => switch (error.message) {
+            'Active scanner account required' => 'active_scanner_required',
+            'Sign in required' => 'sign_in_required',
+            'Project stock access denied' => 'project_stock_access_denied',
+            'Export warehouse access denied' => 'export_warehouse_access_denied',
+            _ => 'permission_denied',
+          },
         '42883' || 'PGRST202' => 'rpc_not_available',
         _ => 'database_request_failed',
       };
@@ -183,6 +189,7 @@ class AppLogger {
     try {
       final op = operation ?? current;
       final code = errorCode(error);
+      final databaseCode = error is PostgrestException ? error.code : null;
       final elapsed = timed ? op?.elapsedMs : null;
       final entry = <String, Object>{
         'v': 1,
@@ -196,6 +203,10 @@ class AppLogger {
         if (op?.parent != null) 'parent_id': 'o-${op!.parent!.id}',
         if (elapsed != null) 'elapsed_ms': elapsed,
         if (code != null) 'error_code': code,
+        if (databaseCode != null &&
+            RegExp(r'^(?:[0-9][0-9A-Z]{4}|PGRST[0-9]{3})$')
+                .hasMatch(databaseCode))
+          'database_code': databaseCode,
         if (cooldown != null) 'cooldown': cooldown,
         if (held != null) 'held_label': held,
         if (busy != null) 'busy': busy,

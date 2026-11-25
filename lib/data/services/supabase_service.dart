@@ -213,6 +213,13 @@ class SupabaseService {
       StockQueries.getRecentDispatches(_authenticatedClient);
 
   // 6. Live Stock Summary
+  Future<void> signOut() async {
+    final client = _client;
+    if (client != null) {
+      await client.auth.signOut();
+    }
+  }
+
   Future<Map<String, dynamic>> getLiveStockSummary({
     bool Function()? isCurrent,
   }) =>

@@ -26,6 +26,10 @@ export function parseEvent(line) {
       if (Number.isSafeInteger(event[key]) && event[key] >= 0) safe[key] = event[key];
     }
     if (event.slow === true) safe.slow = true;
+    if (typeof event.database_code === 'string' &&
+        /^(?:[0-9][0-9A-Z]{4}|PGRST[0-9]{3})$/.test(event.database_code)) {
+      safe.database_code = event.database_code;
+    }
     if (Object.hasOwn(hints, event.error_code) ||
         ['unexpected_error', 'flutter_framework_error'].includes(event.error_code)) {
       safe.error_code = event.error_code;
@@ -58,8 +62,14 @@ const hints = {
   unique_conflict: 'Check inventory uniqueness rules',
   missing_required_value: 'Check required database fields',
   permission_denied: 'Check the request scope and database policy',
+  active_scanner_required: 'The database requires a signed-in user with an active scanner profile',
+  sign_in_required: 'The database rejected the request because scanner sign-in is required',
+  project_stock_access_denied: 'The database denied access to project stock',
+  export_warehouse_access_denied: 'The database denied access to the export warehouse',
   rpc_not_available: 'Check which database migration is deployed',
   database_request_failed: 'Check the Supabase request and server activity',
+  unexpected_error: 'Inspect the failing operation in the debugger',
+  flutter_framework_error: 'Inspect the failing widget or callback in the debugger',
 };
 
 const palette = {
@@ -103,7 +113,7 @@ export function logView(mode, { color = false, unicode = false } = {}) {
     if (mode === 'compact') {
       return paint([`${formatTime} ${event.level.padEnd(7)} ${event.category.padEnd(11)}`,
         event.event, event.slow ? 'slow success' : label, elapsed, event.op_id, event.parent_id && `parent=${event.parent_id}`,
-        event.error_code].filter(Boolean).join('  '), code) + '\n';
+        event.error_code, event.database_code].filter(Boolean).join('  '), code) + '\n';
     }
 
     let [title, description] = titles[event.event] ?? [
@@ -125,7 +135,9 @@ export function logView(mode, { color = false, unicode = false } = {}) {
       ? `${description} in ${elapsed}` : [description, label, elapsed].filter(Boolean).join(' ');
     const details = [summary,
       event.op_id && `Operation ${event.op_id}`,
-      event.parent_id && `Parent ${event.parent_id}`, ...counts, hint]
+      event.parent_id && `Parent ${event.parent_id}`, ...counts,
+      event.error_code && `Cause: ${event.error_code.replaceAll('_', ' ')}`,
+      event.database_code && `Database: ${event.database_code}`, hint]
       .filter(Boolean).join(separator);
     const heading = started ? '' : paint(
       unicode ? 'Sunvine \u2022 Development Logs' : 'Sunvine - Development Logs', 37) + '\n';

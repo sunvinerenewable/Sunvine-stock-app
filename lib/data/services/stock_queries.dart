@@ -151,10 +151,33 @@ class StockQueries {
         'brandBreakdown': brandBreakdown,
         'allItems': items,
       };
+    } on PostgrestException catch (e) {
+      if (e.code == '42501' ||
+          e.message.toLowerCase().contains('active scanner account required') ||
+          e.message.toLowerCase().contains('deactivated')) {
+        await authenticatedClient.auth.signOut();
+        return {
+          'error': 'Your scanner account is deactivated. Contact your administrator.',
+          'deactivated': true,
+          'cause': e,
+          'allItems': <InventoryItemModel>[],
+        };
+      }
+      AppLogger.record(LogEvent.stockSummary, LogCategory.database,
+          LogOutcome.failed, level: LogLevel.error, error: e);
+      return {
+        'error': e.toString(),
+        'cause': e,
+        'allItems': <InventoryItemModel>[],
+      };
     } catch (e) {
       AppLogger.record(LogEvent.stockSummary, LogCategory.database,
           LogOutcome.failed, level: LogLevel.error, error: e);
-      return {'error': e.toString(), 'allItems': <InventoryItemModel>[]};
+      return {
+        'error': e.toString(),
+        'cause': e,
+        'allItems': <InventoryItemModel>[],
+      };
     }
   }
 

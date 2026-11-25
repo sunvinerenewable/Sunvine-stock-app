@@ -16,6 +16,16 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   Future<List<Map<String, dynamic>>> load() async {
     try {
+      final currentUid = widget.client.auth.currentUser?.id;
+      if (currentUid == null) return const [];
+      final caller = await widget.client
+          .from('scanner_users')
+          .select('role')
+          .eq('id', currentUid)
+          .maybeSingle();
+      if (caller?['role'] != 'super_admin') {
+        return const [];
+      }
       final result = <Map<String, dynamic>>[];
       while (true) {
         final page = await widget.client
@@ -34,8 +44,74 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     }
   }
 
+  void _showFeedback(String message, {bool isError = false}) {
+    if (!mounted) return;
+    final isSuccess = !isError &&
+        !message.toLowerCase().contains('could not') &&
+        !message.toLowerCase().contains('failed') &&
+        !message.toLowerCase().contains('not confirmed') &&
+        !message.toLowerCase().contains('required');
+
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        elevation: 6,
+        backgroundColor:
+            isSuccess ? const Color(0xFF1E293B) : const Color(0xFF991B1B),
+        margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        content: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: (isSuccess ? AppTheme.primaryGreen : Colors.white)
+                    .withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                isSuccess
+                    ? Icons.check_circle_rounded
+                    : Icons.error_outline_rounded,
+                color: isSuccess ? AppTheme.primaryGreen : Colors.white,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
   Future<void> edit(String action, [Map<String, dynamic>? user]) async {
     if (saving) return;
+    final currentUid = widget.client.auth.currentUser?.id;
+    final caller = await widget.client
+        .from('scanner_users')
+        .select('role')
+        .eq('id', currentUid ?? '')
+        .maybeSingle();
+    if (!mounted) return;
+    if (caller?['role'] != 'super_admin') {
+      _showFeedback('Administrator access required.', isError: true);
+      return;
+    }
     final needsEmail = action == 'create' || action == 'email';
     final needsPassword = action == 'create' || action == 'password';
     var email = user?['email'] as String? ?? '';
@@ -361,8 +437,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       saving = false;
       accounts = load();
     });
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    _showFeedback(message);
   }
 
   void _refreshAccounts() {

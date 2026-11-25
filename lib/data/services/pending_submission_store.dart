@@ -128,8 +128,15 @@ class PendingSubmissionStore {
         throw const ScopedStockException(
             'Your session expired. Sign in again before retrying.');
       }
-      if (error.code == '42501') {
-        throw const ScopedStockException('Sign in again to submit stock.');
+      if (error.code == '42501' ||
+          error.message.toLowerCase().contains('active scanner account required') ||
+          error.message.toLowerCase().contains('deactivated')) {
+        try {
+          final client = getAuthenticatedClient();
+          await client.auth.signOut();
+        } catch (_) {}
+        throw const ScopedStockException(
+            'Your scanner account is deactivated. Contact your administrator.');
       }
       rethrow;
     }
