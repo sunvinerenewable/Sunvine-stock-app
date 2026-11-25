@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -77,6 +78,9 @@ enum LogEvent {
   feedbackSound,
   feedbackVibration,
   frames,
+  appUpdateCheck,
+  appUpdateLookup,
+  appUpdateCache,
 }
 
 class LogOperation {
@@ -146,6 +150,11 @@ class AppLogger {
     if (error == null) return null;
     if (error is TimeoutException) return 'transport_timeout';
     if (error is SocketException) return 'connection_failed';
+    if (error is MissingPluginException) return 'platform_channel_unavailable';
+    if (error is PlatformException) return 'platform_channel_failed';
+    if (error is FunctionException) {
+      return 'edge_function_http_${error.status}';
+    }
     if (error is MobileScannerException) {
       return error.errorCode == MobileScannerErrorCode.permissionDenied
           ? 'camera_permission_denied'
@@ -183,6 +192,8 @@ class AppLogger {
     int? busy,
     int? frames,
     int? maxFrameMs,
+    int? installedBuild,
+    int? requiredBuild,
     bool slow = false,
   }) {
     if (!verbose && level.index < LogLevel.warning.index) return;
@@ -212,6 +223,8 @@ class AppLogger {
         if (busy != null) 'busy': busy,
         if (frames != null) 'frames': frames,
         if (maxFrameMs != null) 'max_frame_ms': maxFrameMs,
+        if (installedBuild != null) 'installed_build': installedBuild,
+        if (requiredBuild != null) 'required_build': requiredBuild,
         if (slow) 'slow': true,
       };
       final sink = Zone.current[#sunvineSink] as void Function(String)? ??

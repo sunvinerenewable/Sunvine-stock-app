@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sunvine_scanner/app/theme.dart';
+import 'package:sunvine_scanner/core/logging/app_logger.dart';
 import 'package:sunvine_scanner/features/dashboard/state/dashboard_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
@@ -78,42 +79,101 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     });
   }
 
-  Future<void> _checkAppUpdate({bool preview = false}) async {
-    if (preview) {
-      await _showUpdateDialog(999, preview: true);
-      return;
-    }
+  Future<void> _checkAppUpdate({bool manual = false}) async {
     final client = widget.catalogClient;
     final userId = client?.auth.currentUser?.id;
-    if (client == null || userId == null || _checkingUpdate) return;
+    if (client == null || userId == null) {
+      if (manual) AppToast.error(context, 'Sign in to check for updates.');
+      return;
+    }
+    if (_checkingUpdate) {
+      if (manual) {
+        AppToast.info(context, 'An update check is already in progress.');
+      }
+      return;
+    }
     final now = DateTime.now();
     final lastCheck = _lastUpdateCheck;
-    if (lastCheck != null &&
+    if (!manual &&
+        lastCheck != null &&
         now.difference(lastCheck) < const Duration(minutes: 5)) {
+      AppLogger.record(
+          LogEvent.appUpdateCheck, LogCategory.lifecycle, LogOutcome.ignored);
       return;
     }
     _lastUpdateCheck = now;
     _checkingUpdate = true;
+    final operation = AppLogger.operation();
+    bool sessionIsCurrent() => mounted && client.auth.currentUser?.id == userId;
     try {
-      final installed = await _updateChannel.invokeMethod<int>('installedBuild');
-      if (installed == null) return;
+      final installed =
+          await _updateChannel.invokeMethod<int>('installedBuild');
+      if (installed == null) {
+        AppLogger.record(LogEvent.appUpdateCheck, LogCategory.lifecycle,
+            LogOutcome.unavailable,
+            level: LogLevel.warning, operation: operation);
+        if (manual && mounted && sessionIsCurrent()) {
+          AppToast.error(context, 'Updates are unavailable for this build.');
+        }
+        return;
+      }
       var build = await _updateChannel.invokeMethod<int>('requiredBuild') ?? 0;
+      int? latestBuild;
       try {
         final response = await client.functions.invoke('scanner-update',
             body: {'action': 'check'}).timeout(const Duration(seconds: 12));
         final data = response.data;
         final latest = data is Map ? data['versionCode'] : null;
-        if (latest is int && latest > 0 && latest != build) {
-          build = latest;
-          await _updateChannel.invokeMethod<bool>('rememberRequired', {
+        if (latest is int && latest > 0) {
+          latestBuild = latest;
+        } else {
+          AppLogger.record(LogEvent.appUpdateLookup, LogCategory.network,
+              LogOutcome.rejected,
+              level: LogLevel.warning, operation: operation, timed: true);
+        }
+      } catch (error) {
+        AppLogger.record(LogEvent.appUpdateLookup, LogCategory.network,
+            error is TimeoutException ? LogOutcome.timeout : LogOutcome.failed,
+            level: LogLevel.warning,
+            operation: operation,
+            error: error,
+            timed: true);
+      }
+      if (!sessionIsCurrent()) return;
+
+      if (latestBuild != null && latestBuild != build) {
+        build = latestBuild;
+        try {
+          final saved =
+              await _updateChannel.invokeMethod<bool>('rememberRequired', {
             'version': build,
           });
+          if (saved != true) {
+            AppLogger.record(LogEvent.appUpdateCache, LogCategory.lifecycle,
+                LogOutcome.failed,
+                level: LogLevel.warning, operation: operation);
+          }
+        } catch (error) {
+          AppLogger.record(
+              LogEvent.appUpdateCache, LogCategory.lifecycle, LogOutcome.failed,
+              level: LogLevel.warning, operation: operation, error: error);
         }
-      } catch (_) {
-        // Retain a previously confirmed requirement offline.
       }
-      if (!mounted || client.auth.currentUser?.id != userId ||
-          build <= installed) {
+      if (!mounted || !sessionIsCurrent()) return;
+      AppLogger.record(LogEvent.appUpdateCheck, LogCategory.lifecycle,
+          latestBuild == null ? LogOutcome.fallback : LogOutcome.success,
+          operation: operation,
+          timed: true,
+          installedBuild: installed,
+          requiredBuild: build);
+      if (build <= installed) {
+        if (manual) {
+          if (latestBuild == null) {
+            AppToast.error(context, 'Could not check for updates. Try again.');
+          } else {
+            AppToast.success(context, 'YouΓÇÖre up to date.');
+          }
+        }
         return;
       }
 
@@ -139,7 +199,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         final metadata = download.data;
         final url = metadata is Map ? metadata['url'] : null;
         if (url is! String) throw StateError('Update link is missing.');
-        final result = await _updateChannel.invokeMethod<String>('installUpdate', {
+        final result =
+            await _updateChannel.invokeMethod<String>('installUpdate', {
           'url': url,
           'version': version,
           'size': data is Map ? data['size'] : null,
@@ -147,8 +208,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         });
         return result;
       });
-    } catch (_) {
-      // A failed version check leaves the current build usable.
+    } catch (error) {
+      AppLogger.record(
+          LogEvent.appUpdateCheck, LogCategory.lifecycle, LogOutcome.failed,
+          level: LogLevel.warning,
+          operation: operation,
+          error: error,
+          timed: true);
+      if (manual && mounted && sessionIsCurrent()) {
+        AppToast.error(context, 'Could not check for updates. Try again.');
+      }
     } finally {
       _checkingUpdate = false;
     }
@@ -483,13 +552,22 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         child: SafeArea(
           child: ListView(
             children: [
+              if (widget.catalogClient != null)
+                ListTile(
+                  leading: const Icon(Icons.system_update),
+                  title: const Text('Check for Updates'),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    unawaited(_checkAppUpdate(manual: true));
+                  },
+                ),
               if (kDebugMode)
                 ListTile(
                   leading: const Icon(Icons.system_update),
                   title: const Text('Preview update popup'),
                   onTap: () {
                     Navigator.of(context).pop();
-                    unawaited(_checkAppUpdate(preview: true));
+                    unawaited(_showUpdateDialog(999, preview: true));
                   },
                 ),
               if (widget.adminClient != null)
