@@ -13,6 +13,7 @@ import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.
 import 'package:sunvine_scanner/features/party/state/party_cubit.dart';
 import 'package:sunvine_scanner/features/home/main_navigation_screen.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
+import 'package:sunvine_scanner/features/auth/operator_sign_in_view.dart';
 import 'package:sunvine_scanner/features/splash/splash_screen.dart';
 
 void main() {
@@ -292,7 +293,12 @@ class _SunvineScannerAppState extends State<SunvineScannerApp> {
                 final user = database.auth.currentUser;
                 if (user == null) {
                   _initialDashboard = null;
-                  return _OperatorSignIn(client: database);
+                  final notice = SunvineScannerApp.deactivationNotice.value;
+                  SunvineScannerApp.deactivationNotice.value = null;
+                  return OperatorSignInView(
+                    client: database,
+                    initialError: notice,
+                  );
                 }
                 final dashboardToUse = _initialDashboard;
                 _initialDashboard = null;
@@ -305,141 +311,6 @@ class _SunvineScannerAppState extends State<SunvineScannerApp> {
             ),
     );
   }
-}
-
-class _OperatorSignIn extends StatefulWidget {
-  const _OperatorSignIn({required this.client});
-  final SupabaseClient client;
-
-  @override
-  State<_OperatorSignIn> createState() => _OperatorSignInState();
-}
-
-class _OperatorSignInState extends State<_OperatorSignIn> {
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-  bool _busy = false;
-  bool _obscurePassword = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _error = SunvineScannerApp.deactivationNotice.value;
-    SunvineScannerApp.deactivationNotice.value = null;
-  }
-
-  @override
-  void dispose() {
-    _email.dispose();
-    _password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _signIn() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final res = await widget.client.auth.signInWithPassword(
-        email: _email.text.trim(),
-        password: _password.text,
-      );
-      final userId = res.user?.id;
-      if (userId != null) {
-        final profile = await widget.client
-            .from('scanner_users')
-            .select('role,active')
-            .eq('id', userId)
-            .maybeSingle();
-        if (profile == null || profile['active'] != true) {
-          await widget.client.auth.signOut();
-          if (mounted) {
-            setState(() => _error =
-                'Your scanner account is deactivated. Contact your administrator.');
-          }
-          return;
-        }
-      }
-    } on AuthException catch (e) {
-      if (mounted) {
-        final msg = e.message.toLowerCase();
-        if (msg.contains('invalid login credentials')) {
-          setState(() => _error = 'Invalid email or password.');
-        } else if (msg.contains('banned')) {
-          setState(() => _error =
-              'Your scanner account is deactivated. Contact your administrator.');
-        } else {
-          setState(() => _error = e.message);
-        }
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() =>
-            _error = 'Sign-in failed. Check your credentials and connection.');
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Sunvine Scanner')),
-        body: SafeArea(
-            top: false,
-            child: ListView(padding: const EdgeInsets.all(24), children: [
-              TextField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                      suffixIcon: ScannerKeyboardButton(),
-                      suffixIconConstraints: BoxConstraints(),
-                      labelText: 'Work email')),
-              TextField(
-                  controller: _password,
-                  obscureText: _obscurePassword,
-                  decoration: InputDecoration(
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              color: Colors.grey.shade700,
-                              size: 22,
-                            ),
-                            tooltip: _obscurePassword
-                                ? 'Show password'
-                                : 'Hide password',
-                            onPressed: () => setState(() =>
-                                _obscurePassword = !_obscurePassword),
-                          ),
-                          const ScannerKeyboardButton(),
-                        ],
-                      ),
-                      suffixIconConstraints: const BoxConstraints(),
-                      labelText: 'Password')),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(
-                      color: Colors.red.shade700,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 16),
-              FilledButton(
-                  onPressed: _busy ? null : _signIn,
-                  child: const Text('Sign in')),
-            ])),
-      );
 }
 
 class _SignedInDashboard extends StatefulWidget {
