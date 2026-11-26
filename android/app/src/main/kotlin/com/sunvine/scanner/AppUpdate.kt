@@ -21,7 +21,6 @@ class AppUpdateFileProvider : FileProvider()
 internal class AppUpdate(private val activity: MainActivity, private val channel: MethodChannel) {
     private companion object {
         const val INSTALL_PERMISSION = 9242
-        const val INSTALL_CONFIRMATION = 9243
     }
     private val preferences = activity.getSharedPreferences("app_update", 0)
     private val busy = AtomicBoolean()
@@ -164,7 +163,6 @@ internal class AppUpdate(private val activity: MainActivity, private val channel
         check(fingerprint == "92ff7d8586f0b30314ad6079f8c0d854516536b3867ec1fe28af6db5d725c407")
     }
 
-    @Suppress("DEPRECATION")
     private fun openInstaller(apk: File) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !activity.packageManager.canRequestPackageInstalls()) {
@@ -173,13 +171,14 @@ internal class AppUpdate(private val activity: MainActivity, private val channel
             return
         }
         val uri = FileProvider.getUriForFile(activity, activity.packageName + ".updates", apk)
-        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-            data = uri
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
             clipData = ClipData.newRawUri("Sunvine Scanner update", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        activity.startActivityForResult(intent, INSTALL_CONFIRMATION)
+        activity.startActivity(intent)
+        finishInstall("installer_opened")
     }
 
     fun onActivityResult(requestCode: Int, resultCode: Int) {
@@ -197,11 +196,6 @@ internal class AppUpdate(private val activity: MainActivity, private val channel
                     }
                 }
             }
-            INSTALL_CONFIRMATION -> finishInstall(when (resultCode) {
-                Activity.RESULT_OK -> "installed"
-                Activity.RESULT_CANCELED -> "cancelled"
-                else -> "installer_error"
-            })
         }
     }
 

@@ -231,6 +231,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   }) async {
     var busy = false;
     var retryInstall = false;
+    var lastResult = '';
     var status = 'Download and install build $build to continue.';
     await showDialog<void>(
         context: context,
@@ -278,12 +279,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                         if (context.mounted) Navigator.of(context).pop();
                         return;
                       }
+                      lastResult = result ?? '';
                       retryInstall = result == 'permission' ||
-                          result == 'cancelled' || result == 'installer_error';
+                          result == 'cancelled' ||
+                          result == 'installer_error' ||
+                          result == 'installer_opened';
                       message = switch (result) {
-                        'permission' => 'Allow installs from Sunvine Scanner to continue.',
+                        'permission' => 'Allow "Install unknown apps" for Sunvine Scanner to continue.',
                         'cancelled' => 'Installation was cancelled. Your verified download is ready to install.',
                         'installer_error' => 'Android could not complete installation. Try installing again.',
+                        'installer_opened' => 'Confirm the update in the Android installer.',
                         _ => message,
                       };
                     } on PlatformException catch (error) {
@@ -297,7 +302,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                       status = message;
                     });
                   },
-                  child: Text(busy ? 'Updating…' : retryInstall ? 'Install update' : 'Download update'),
+                  child: Text(busy ? 'Updating…' : retryInstall ? (lastResult == 'permission' ? 'Grant permission' : 'Install update') : 'Download update'),
                 ),
               ],
             ),
