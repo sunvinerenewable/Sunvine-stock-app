@@ -150,9 +150,10 @@ Widget buildInwardConfig({
         const SizedBox(height: 10),
         LayoutBuilder(
           builder: (context, constraints) {
-            final isCompulsoryDcr =
-                brand?.isCompulsoryDcr(state.wattageOrCap) ?? false;
-            final isCompulsoryNonDcr = state.productType == 'PANEL' &&
+            final isPanel = state.productType == 'PANEL';
+            final isCompulsoryDcr = isPanel &&
+                (brand?.isCompulsoryDcr(state.wattageOrCap) ?? false);
+            final isCompulsoryNonDcr = isPanel &&
                 (brand?.isCompulsoryNonDcr(state.wattageOrCap) ?? false);
             final options = [
               (
@@ -177,10 +178,8 @@ Widget buildInwardConfig({
                   title: title,
                   subtitle: subtitle,
                   isSelected: state.inwardSubBatch == type,
-                  onTap: (type == InwardSubBatch.dcrPallet &&
-                              isCompulsoryNonDcr) ||
-                          (type == InwardSubBatch.nonDcrPallet &&
-                              isCompulsoryDcr)
+                  onTap: (type == InwardSubBatch.dcrPallet && isCompulsoryNonDcr) ||
+                          (type == InwardSubBatch.nonDcrPallet && isCompulsoryDcr)
                       ? null
                       : () {
                           final product = cubit.state.productType;
@@ -273,6 +272,20 @@ Widget buildInwardConfig({
             );
           },
         ),
+        if (brands.isEmpty ||
+            (state.brand.isNotEmpty && !state.hasInwardSpecification)) ...[
+          const SizedBox(height: 10),
+          Text(
+            brands.isEmpty
+                ? 'No active brands available. Connect to sync the catalog or select another item type.'
+                : 'The selected brand, capacity or pallet type is no longer valid. Select a valid specification before saving.',
+            style: const TextStyle(
+              color: AppTheme.warningRed,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         // Supplier Input (Manual typing + Saved Suppliers Autocomplete)
         FutureBuilder<List<PartyModel>>(

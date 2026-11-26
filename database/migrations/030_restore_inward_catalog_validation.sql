@@ -1,0 +1,98 @@
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.commit_inward_batch(
+  p_client_event_id uuid, p_supplier_id uuid,
+  p_challan_no text, p_items jsonb, p_vehicle_no text DEFAULT NULL, p_batch_code text DEFAULT NULL, p_remarks text DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_actor_email text;
+  v_supplier text;
+  v_batch uuid;
+  v_items integer;
+  v_capacity text[];
+  v_watts numeric;
+  v_request jsonb := jsonb_build_array(NULL::uuid, p_supplier_id, p_challan_no, p_items,p_vehicle_no,p_batch_code,p_remarks);
+  v_previous jsonb;
+BEGIN
+  IF NOT public.scanner_signed_in() THEN RAISE EXCEPTION 'Sign in required' USING ERRCODE='42501'; END IF;
+  IF p_client_event_id IS NULL OR jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Retry ID and receipt items are required' USING ERRCODE = '22023';
+  END IF;
+  v_items := jsonb_array_length(p_items);
+  IF v_items = 0 OR EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_items) i
+    WHERE nullif(regexp_replace(trim(i->>'serial_raw'), '[[:space:]_-]', '', 'g'), '') IS NULL
+      OR nullif(trim(i->>'brand'), '') IS NULL
+  ) THEN RAISE EXCEPTION 'Receipt serial and brand required' USING ERRCODE = '22023'; END IF;
+  INSERT INTO public.inward_receipt_requests(actor,event_id,request)
+  VALUES (v_actor,p_client_event_id,v_request) ON CONFLICT DO NOTHING;
+  SELECT request,batch_id INTO v_previous,v_batch FROM public.inward_receipt_requests
+    WHERE actor=v_actor AND event_id=p_client_event_id FOR UPDATE;
+  IF v_previous IS DISTINCT FROM v_request AND NOT (
+    jsonb_array_length(v_previous)=4 AND v_batch IS NOT NULL
+    AND v_previous->1 IS NOT DISTINCT FROM v_request->1
+    AND v_previous->2 IS NOT DISTINCT FROM v_request->2
+    AND v_previous->3 IS NOT DISTINCT FROM v_request->3
+  ) THEN
+    RAISE EXCEPTION 'Retry ID already used for another receipt' USING ERRCODE = '22023';
+  END IF;
+  IF v_batch IS NOT NULL THEN
+    RETURN jsonb_build_object('batch_id',v_batch,'total_items',v_items);
+  END IF;
+  -- Validate new receipts after the acknowledgement path for existing event IDs.
+  v_capacity := regexp_match(lower(trim(p_items->0->>'wattage_or_capacity')),
+    '^([0-9]+(?:[.][0-9]+)?)[[:space:]]*(kw|wp|w)?$');
+  v_watts := v_capacity[1]::numeric * CASE
+    WHEN v_capacity[2] = 'kw' OR (v_capacity[2] IS NULL
+      AND p_items->0->>'item_type' = 'INVERTER') THEN 1000
+    ELSE 1
+  END;
+  IF v_watts IS NULL OR v_watts NOT BETWEEN 1 AND 2147483647
+    OR (SELECT count(DISTINCT ROW(i->>'item_type', i->>'brand',
+         i->>'wattage_or_capacity', i->>'dcr_type'))
+      FROM jsonb_array_elements(p_items) i) <> 1 OR NOT EXISTS (
+    SELECT 1 FROM public.brands b
+    WHERE b.is_active AND b.name = p_items->0->>'brand'
+      AND (b.product_type = p_items->0->>'item_type'
+        OR (b.product_type = 'BOTH' AND p_items->0->>'item_type' = 'INVERTER'))
+      AND CASE p_items->0->>'dcr_type'
+        WHEN 'DCR' THEN p_items->0->>'item_type' = 'PANEL'
+          AND (p_items->0->>'wattage_or_capacity') = ANY(b.dcr_wattages)
+        WHEN 'NON_DCR' THEN
+          (p_items->0->>'wattage_or_capacity') = ANY(b.non_dcr_wattages)
+        ELSE FALSE
+      END
+  ) THEN
+    RAISE EXCEPTION 'Select a valid brand, capacity or wattage, and pallet type for the whole receipt'
+      USING ERRCODE = '22023', HINT = 'inward_catalog_mismatch';
+  END IF;
+  SELECT name INTO v_supplier FROM public.parties
+    WHERE id=p_supplier_id AND type='SUPPLIER';
+  IF p_supplier_id IS NULL THEN v_supplier := 'Direct Inward'; ELSIF NOT FOUND THEN RAISE EXCEPTION 'Select a valid supplier' USING ERRCODE='22023'; END IF;
+
+  SELECT email INTO v_actor_email FROM public.scanner_users WHERE id = v_actor;
+
+  INSERT INTO public.inward_batches(supplier_name,challan_no,total_items,vehicle_no,batch_code,remarks,operator_id,operator_email)
+  VALUES (v_supplier,p_challan_no,v_items,p_vehicle_no,p_batch_code,p_remarks,v_actor,v_actor_email) RETURNING id INTO v_batch;
+  WITH stock AS (
+    INSERT INTO public.inventory_stock(serial_normalized,serial_raw,brand,item_type,
+      wattage_or_capacity,wattage_wp,dcr_type,inward_supplier,inward_challan,operator_id,operator_email)
+    SELECT upper(regexp_replace(trim(i->>'serial_raw'),'[[:space:]_-]','','g')),
+      i->>'serial_raw',i->>'brand',i->>'item_type',i->>'wattage_or_capacity',
+      round(v_watts)::integer,i->>'dcr_type',v_supplier,p_challan_no,v_actor,v_actor_email
+    FROM jsonb_array_elements(p_items) i
+    RETURNING id,serial_raw,brand,item_type,wattage_or_capacity,dcr_type
+  )
+  INSERT INTO public.inward_receipt_lines
+    (batch_id,stock_id,serial_raw,brand,item_type,capacity,dcr_type)
+  SELECT v_batch,id,serial_raw,brand,item_type,wattage_or_capacity,dcr_type FROM stock;
+  UPDATE public.inward_receipt_requests SET batch_id=v_batch
+    WHERE actor=v_actor AND event_id=p_client_event_id;
+  RETURN jsonb_build_object('batch_id',v_batch,'total_items',v_items);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.commit_inward_batch(uuid,uuid,text,jsonb,text,text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.commit_inward_batch(uuid,uuid,text,jsonb,text,text,text) TO authenticated;
+
+COMMIT;

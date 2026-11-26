@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:sunvine_scanner/app/theme.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sunvine_scanner/data/models/party_model.dart';
 import 'package:sunvine_scanner/features/scanner/scanner_stock_fields.dart';
@@ -45,7 +44,16 @@ void main() {
         name: 'Waaree',
         productType: 'PANEL',
         defaultCapacity: '540W',
-        dcrWattages: ['535W', '540W', '545W'],
+        dcrWattages: [
+          '535W',
+          '540W',
+          '545W',
+          '580W',
+          '585W',
+          '610W',
+          '615W',
+          '620W'
+        ],
         nonDcrWattages: ['580W', '585W', '610W', '615W', '620W'],
       ),
       const BrandModel(
@@ -71,6 +79,20 @@ void main() {
         defaultCapacity: '720W',
         dcrWattages: [],
         nonDcrWattages: ['720W'],
+      ),
+      const BrandModel(
+        id: 'future-panel',
+        name: 'Future Solar',
+        defaultCapacity: '700W',
+        dcrWattages: ['700W', '710W'],
+        nonDcrWattages: ['710W', '730W'],
+      ),
+      const BrandModel(
+        id: 'future-inverter',
+        name: 'Future Inverter',
+        productType: 'INVERTER',
+        defaultCapacity: '7.2kW',
+        nonDcrWattages: ['7.2kW', '9.3kW'],
       ),
     ]);
   });
@@ -101,14 +123,15 @@ void main() {
       final spec = panel('Waaree');
       expect(spec.name, contains('Waaree'));
 
-      // 535-545W are DCR
+      // 535-545W are Compulsory DCR
       for (final w in ['535W', '540W', '545W']) {
         expect(spec.isCompulsoryDcr(w), isTrue);
+        expect(spec.isCompulsoryNonDcr(w), isFalse);
       }
 
-      // 580-620W are Compulsory Non-DCR (TOPCon)
+      // 580-620W allow both DCR & Non-DCR
       for (final w in ['580W', '585W', '610W', '615W', '620W']) {
-        expect(spec.isCompulsoryNonDcr(w), isTrue);
+        expect(spec.allowsBoth(w), isTrue);
       }
     });
 
@@ -158,6 +181,10 @@ void main() {
       expect(cubit.state.inwardSubBatch, InwardSubBatch.dcrPallet);
       expect(cubit.state.dcrType, 'DCR');
 
+      cubit.setInwardSubBatch(InwardSubBatch.nonDcrPallet);
+      expect(cubit.state.inwardSubBatch, InwardSubBatch.dcrPallet);
+      expect(cubit.state.wattageOrCap, '545W');
+
       // Changing to 630W (allows both) keeps DCR Pallet
       cubit.setWattageOrCap('630W');
       expect(cubit.state.wattageOrCap, '630W');
@@ -195,7 +222,7 @@ void main() {
       expect(cubit.state.wattageOrCap, '720W');
     });
 
-    testWidgets('Waaree watt picker switches the pallet and disables DCR',
+    testWidgets('Waaree allows both DCR and Non-DCR on TOPCon wattages',
         (tester) async {
       cubit.setBrand('Waaree');
       final supplier = TextEditingController();
@@ -226,42 +253,133 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
+      expect(find.text('DCR Pallet'), findsOneWidget);
+      expect(find.text('Non-DCR Pallet'), findsOneWidget);
+
+      // A DCR-only wattage must retain its classification and wattage.
+      await tester.tap(find.text('Non-DCR Pallet'));
+      await tester.pumpAndSettle();
+      expect(cubit.state.inwardSubBatch, InwardSubBatch.dcrPallet);
+      expect(cubit.state.wattageOrCap, '540W');
+
       await tester.tap(find.text('540W'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('580W'));
       await tester.pumpAndSettle();
+      expect(cubit.state.wattageOrCap, '580W');
+
+      // Both categories are enabled for the selected dual-eligible wattage.
+      await tester.tap(find.text('Non-DCR Pallet'));
+      await tester.pumpAndSettle();
       expect(cubit.state.inwardSubBatch, InwardSubBatch.nonDcrPallet);
-      expect(tester.widget<Text>(find.text('DCR Pallet')).style?.color,
-          AppTheme.textMuted);
+      expect(cubit.state.wattageOrCap, '580W');
+
+      // Tap DCR Pallet -> switches back to DCR Pallet
       await tester.tap(find.text('DCR Pallet'));
       await tester.pumpAndSettle();
+      expect(cubit.state.inwardSubBatch, InwardSubBatch.dcrPallet);
       expect(cubit.state.wattageOrCap, '580W');
-      expect(cubit.state.inwardSubBatch, InwardSubBatch.nonDcrPallet);
-
-      cubit.setBrand('APS');
-      await tester.pumpAndSettle();
-      expect(tester.widget<Text>(find.text('Non-DCR Pallet')).style?.color,
-          AppTheme.textMuted);
-      expect(find.text('Refresh brand catalog'), findsNothing);
-      await tester.tap(find.text('550W'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('600W'));
-      await tester.pumpAndSettle();
-      expect(tester.widget<Text>(find.text('Non-DCR Pallet')).style?.color,
-          AppTheme.textDark);
     });
 
-    test('Selecting Waaree with 580W snaps to Non-DCR, 540W snaps to DCR', () {
+    test(
+        'Selecting Waaree auto-selects default 540W and locks to DCR, 580W allows both',
+        () {
       cubit.setBrand('Waaree');
       expect(cubit.state.inwardSubBatch, InwardSubBatch.dcrPallet);
 
+      // 580W allows both DCR and Non-DCR
       cubit.setWattageOrCap('580W');
+      expect(cubit.state.inwardSubBatch, InwardSubBatch.dcrPallet);
+      expect(cubit.state.dcrType, 'DCR');
+
+      cubit.setInwardSubBatch(InwardSubBatch.nonDcrPallet);
       expect(cubit.state.inwardSubBatch, InwardSubBatch.nonDcrPallet);
       expect(cubit.state.dcrType, 'NON_DCR');
 
+      // 535W is locked DCR
       cubit.setWattageOrCap('535W');
       expect(cubit.state.inwardSubBatch, InwardSubBatch.dcrPallet);
       expect(cubit.state.dcrType, 'DCR');
+    });
+
+    test('New catalog brands use the same rules without brand-specific code', () {
+      cubit.setBrand('Future Solar');
+      expect(cubit.state.wattageOrCap, '700W');
+      cubit.setInwardSubBatch(InwardSubBatch.nonDcrPallet);
+      expect(cubit.state.dcrType, 'DCR');
+      expect(cubit.state.wattageOrCap, '700W');
+
+      cubit.setWattageOrCap('710W');
+      cubit.setInwardSubBatch(InwardSubBatch.nonDcrPallet);
+      expect(cubit.state.dcrType, 'NON_DCR');
+      expect(cubit.state.wattageOrCap, '710W');
+
+      cubit.setWattageOrCap('730W');
+      cubit.setInwardSubBatch(InwardSubBatch.dcrPallet);
+      expect(cubit.state.dcrType, 'NON_DCR');
+      expect(cubit.state.wattageOrCap, '730W');
+      expect(cubit.state.hasInwardSpecification, isTrue);
+    });
+
+    test('New inverter capacities and product switches use catalog data', () {
+      cubit.setBrand('Future Solar');
+      cubit.setInwardSubBatch(InwardSubBatch.inverter);
+      expect(cubit.state.brand, isEmpty);
+      expect(cubit.state.wattageOrCap, isEmpty);
+      cubit.setBrand('Future Inverter');
+      expect(cubit.state.wattageOrCap, '7.2kW');
+      cubit.setWattageOrCap('9.3kW');
+      expect(cubit.state.inwardWatts, 9300);
+      expect(cubit.state.hasInwardSpecification, isTrue);
+      cubit.setInwardSubBatch(InwardSubBatch.dcrPallet);
+      expect(cubit.state.productType, 'PANEL');
+      expect(cubit.state.brand, isEmpty);
+      expect(cubit.state.wattageOrCap, isEmpty);
+    });
+
+    test('Catalog refresh invalidates a draft without changing its serials', () {
+      final catalog = BrandService();
+      final savedCatalog = [
+        ...catalog.brandsFor('PANEL'),
+        ...catalog.brandsFor('INVERTER'),
+      ];
+      addTearDown(() => catalog.setCachedBrands(savedCatalog));
+      const draft = ContinuousScannerState(
+        brand: 'Future Solar',
+        wattageOrCap: '710W',
+        stagingItems: [
+          {'id': 'fixture', 'rawSerial': '00AbC', 'status': 'VERIFIED'},
+        ],
+      );
+      expect(draft.hasInwardSpecification, isTrue);
+
+      catalog.setCachedBrands([
+        ...savedCatalog.where((brand) => brand.name != 'Future Solar'),
+        const BrandModel(
+          id: 'future-panel',
+          name: 'Future Solar',
+          defaultCapacity: '700W',
+          dcrWattages: ['700W'],
+          nonDcrWattages: ['710W', '730W', '740W'],
+        ),
+      ]);
+      expect(draft.hasInwardSpecification, isFalse);
+      expect(draft.wattageOrCap, '710W');
+      expect(draft.stagingItems.single['rawSerial'], '00AbC');
+      expect(catalog.brandsFor('PANEL').firstWhere(
+          (brand) => brand.name == 'Future Solar').allWattages, contains('740W'));
+
+      final corrected = draft.copyWith(
+        inwardSubBatch: InwardSubBatch.nonDcrPallet,
+        dcrType: 'NON_DCR',
+      );
+      expect(corrected.hasInwardSpecification, isTrue);
+      expect(corrected.stagingItems, draft.stagingItems);
+
+      catalog.setCachedBrands(
+          savedCatalog.where((brand) => brand.name != 'Future Solar').toList());
+      expect(corrected.hasInwardSpecification, isFalse);
+      expect(corrected.stagingItems.single['rawSerial'], '00AbC');
     });
   });
 }

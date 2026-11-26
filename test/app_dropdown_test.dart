@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sunvine_scanner/shared/widgets/app_dropdown.dart';
+import 'package:sunvine_scanner/shared/widgets/anchored_menu_dialog.dart';
 
 void main() {
-  testWidgets('AppDropdown displays label, selected value, and opens anchored menu on tap',
+  testWidgets(
+      'AppDropdown displays label, selected value, and opens anchored menu on tap',
       (tester) async {
     String? selected = 'Growatt';
     final items = [
@@ -58,7 +60,8 @@ void main() {
     expect(find.text('Solis'), findsOneWidget);
   });
 
-  testWidgets('AppDropdown search filter filters list in realtime', (tester) async {
+  testWidgets('AppDropdown search filter filters list in realtime',
+      (tester) async {
     String? selected = 'Adani Solar';
     final items = [
       const AppDropdownItem(value: 'Adani Solar', label: 'Adani Solar'),
@@ -101,5 +104,39 @@ void main() {
     expect(find.text('Waaree'), findsOneWidget);
     expect(find.text('Growatt'), findsNothing);
     expect(find.text('Deye'), findsNothing);
+  });
+
+  testWidgets('Outside drag closes the menu while inside drag scrolls options',
+      (tester) async {
+    String? selected = 'Option 1';
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.all(20),
+          child: AppDropdown<String>(
+            label: 'Brand',
+            value: selected,
+            options: List.generate(20, (index) => 'Option ${index + 1}'),
+            searchable: false,
+            onChanged: (value) => selected = value,
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Option 1'));
+    await tester.pumpAndSettle();
+    final menu = find.byType(AnchoredMenuDialog<String>);
+    expect(menu, findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -150));
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+    expect(find.text('Option 8'), findsOneWidget);
+
+    await tester.dragFrom(const Offset(5, 250), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    expect(selected, 'Option 1');
   });
 }

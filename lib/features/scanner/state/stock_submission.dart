@@ -179,7 +179,13 @@ class StockSubmission {
 
   // Save Inward Batch directly or open summary
   Future<bool> saveInwardBatch() async {
-    if (!_host.canSave || _host.state.scanMode != ScanMode.inward) return false;
+    if (_host.state.scanMode != ScanMode.inward) return false;
+    if (!_host.state.hasInwardSpecification) {
+      _host.alert(AlertType.warning,
+          'Select a valid brand, capacity and pallet type before saving.');
+      return false;
+    }
+    if (!_host.canSave) return false;
     if (!_host.supabaseService.hasPendingSubmission &&
         _host.state.stagingItems.any(
             (item) => BarcodeVerification.isWebLink(item['rawSerial'] as String))) {

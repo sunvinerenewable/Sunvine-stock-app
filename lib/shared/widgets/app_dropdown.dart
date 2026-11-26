@@ -87,9 +87,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     if (widget.items != null) return widget.items!;
     if (widget.options != null) {
       return widget.options!.map((opt) {
-        final label = widget.itemLabel != null
-            ? widget.itemLabel!(opt)
-            : opt.toString();
+        final label =
+            widget.itemLabel != null ? widget.itemLabel!(opt) : opt.toString();
         return AppDropdownItem<T>(value: opt, label: label);
       }).toList();
     }
@@ -105,7 +104,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     }
   }
 
-  Future<void> _openMenu(BuildContext context) async {
+  Future<void> _openMenu(BuildContext context, {required bool glass}) async {
     final items = _effectiveItems;
     if (!widget.enabled || items.isEmpty) return;
 
@@ -125,8 +124,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Dismiss Dropdown',
-      barrierColor: Colors.black.withValues(alpha: 0.14),
-      transitionDuration: const Duration(milliseconds: 140),
+      barrierColor: Colors.black.withValues(alpha: glass ? 0.04 : 0.14),
+      transitionDuration: Duration(milliseconds: glass ? 220 : 140),
       pageBuilder: (dialogCtx, anim1, anim2) {
         return AnchoredMenuDialog<T>(
           targetOffset: targetOffset,
@@ -136,6 +135,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           selectedValue: widget.value,
           isSearchable: isSearchable,
           searchHint: widget.searchHint,
+          glass: glass,
         );
       },
       transitionBuilder: (dialogCtx, anim, _, child) {
@@ -171,11 +171,13 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     final isInteractive = widget.enabled && items.isNotEmpty;
     final hasValue = selected != null;
     final shouldExpand = widget.isExpanded ?? (widget.label != null);
+    final platform = Theme.of(context).platform;
+    final glass =
+        platform == TargetPlatform.iOS || platform == TargetPlatform.android;
 
     return Column(
-      crossAxisAlignment: shouldExpand
-          ? CrossAxisAlignment.stretch
-          : CrossAxisAlignment.start,
+      crossAxisAlignment:
+          shouldExpand ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (widget.label != null || widget.headerTrailing != null) ...[
@@ -208,20 +210,21 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
         Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: isInteractive ? () => _openMenu(context) : null,
-            borderRadius: BorderRadius.circular(9),
+            onTap:
+                isInteractive ? () => _openMenu(context, glass: glass) : null,
+            borderRadius: BorderRadius.circular(glass ? 18 : 9),
             enableFeedback: false,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 150),
               curve: const Cubic(0.23, 1.0, 0.32, 1.0),
-              height: widget.height,
+              height: glass && widget.height < 44 ? 44 : widget.height,
               width: shouldExpand ? double.infinity : null,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
                 color: hasValue
                     ? const Color(0xFFF0FDF4)
                     : (isInteractive ? Colors.white : AppTheme.surfaceLight),
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(glass ? 18 : 9),
                 border: Border.all(
                   color: _isOpen || hasValue
                       ? AppTheme.primaryGreen
@@ -238,12 +241,14 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                       ]
                     : [
                         BoxShadow(
-                          color: const Color(0xFF1C1917).withValues(alpha: 0.05),
+                          color:
+                              const Color(0xFF1C1917).withValues(alpha: 0.05),
                           blurRadius: 2,
                           offset: const Offset(0, 1),
                         ),
                         BoxShadow(
-                          color: const Color(0xFF1C1917).withValues(alpha: 0.04),
+                          color:
+                              const Color(0xFF1C1917).withValues(alpha: 0.04),
                           blurRadius: 8,
                           offset: const Offset(0, 3),
                         ),
@@ -265,7 +270,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                           child: Text(
                             selected?.label ?? widget.hint ?? 'Select option',
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: glass ? 15 : 13,
                               fontWeight:
                                   hasValue ? FontWeight.w700 : FontWeight.w500,
                               color: hasValue
@@ -282,7 +287,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                           child: Text(
                             selected?.label ?? widget.hint ?? 'Select option',
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: glass ? 15 : 13,
                               fontWeight:
                                   hasValue ? FontWeight.w700 : FontWeight.w500,
                               color: hasValue
