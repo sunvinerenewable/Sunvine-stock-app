@@ -1,5 +1,7 @@
 package com.sunvine.scanner
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -14,12 +16,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HttpsURLConnection
 import io.flutter.plugin.common.MethodChannel
 
+class AppUpdateFileProvider : FileProvider()
+
 internal class AppUpdate(private val activity: MainActivity, private val channel: MethodChannel) {
+    private companion object {
+        const val INSTALL_PERMISSION = 9242
+        const val INSTALL_CONFIRMATION = 9243
+    }
     private val preferences = activity.getSharedPreferences("app_update", 0)
     private val busy = AtomicBoolean()
     private val directory = File(activity.cacheDir, "app-update")
     private val installed get() = activity.packageManager.getPackageInfo(activity.packageName, 0)
     private val build get() = PackageInfoCompat.getLongVersionCode(installed)
+    private var pendingInstall: MethodChannel.Result? = null
 
     fun bind() {
         channel.setMethodCallHandler { call, result ->
@@ -55,15 +64,25 @@ internal class AppUpdate(private val activity: MainActivity, private val channel
                                 if (apk.length() != size || digest(apk) != hash) {
                                     apk.delete()
                                     download(url, size, hash, apk)
+                                } else {
+                                    activity.runOnUiThread { channel.invokeMethod("updateProgress", 100) }
                                 }
-                                verifyPackage(apk, target)
+                                try {
+                                    verifyPackage(apk, target)
+                                } catch (_: Exception) {
+                                    apk.delete()
+                                    busy.set(false)
+                                    activity.runOnUiThread {
+                                        result.error("verification", "APK identity, version or signature verification failed.", null)
+                                    }
+                                    return@Thread
+                                }
                                 activity.runOnUiThread {
+                                    pendingInstall = result
                                     try {
-                                        result.success(openInstaller(apk))
+                                        openInstaller(apk)
                                     } catch (_: Exception) {
-                                        result.error("installer", "Could not open Android installer.", null)
-                                    } finally {
-                                        busy.set(false)
+                                        finishInstall("installer_error")
                                     }
                                 }
                             } catch (_: Exception) {
@@ -145,20 +164,51 @@ internal class AppUpdate(private val activity: MainActivity, private val channel
         check(fingerprint == "92ff7d8586f0b30314ad6079f8c0d854516536b3867ec1fe28af6db5d725c407")
     }
 
-    private fun openInstaller(apk: File): String {
+    @Suppress("DEPRECATION")
+    private fun openInstaller(apk: File) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !activity.packageManager.canRequestPackageInstalls()) {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:" + activity.packageName))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return "permission"
+            activity.startActivityForResult(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + activity.packageName)), INSTALL_PERMISSION)
+            return
         }
         val uri = FileProvider.getUriForFile(activity, activity.packageName + ".updates", apk)
-        activity.startActivity(Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
-        return "installer"
+        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            data = uri
+            clipData = ClipData.newRawUri("Sunvine Scanner update", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        }
+        activity.startActivityForResult(intent, INSTALL_CONFIRMATION)
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int) {
+        if (pendingInstall == null) return
+        when (requestCode) {
+            INSTALL_PERMISSION -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !activity.packageManager.canRequestPackageInstalls()) {
+                    finishInstall("permission")
+                } else {
+                    try {
+                        openInstaller(File(directory, "update.apk"))
+                    } catch (_: Exception) {
+                        finishInstall("installer_error")
+                    }
+                }
+            }
+            INSTALL_CONFIRMATION -> finishInstall(when (resultCode) {
+                Activity.RESULT_OK -> "installed"
+                Activity.RESULT_CANCELED -> "cancelled"
+                else -> "installer_error"
+            })
+        }
+    }
+
+    private fun finishInstall(status: String) {
+        val result = pendingInstall ?: return
+        pendingInstall = null
+        busy.set(false)
+        result.success(status)
     }
 }

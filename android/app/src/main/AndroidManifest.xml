@@ -33,7 +33,7 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.masterfiles" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/master_downloads" />
         </provider>
-        <provider android:name="androidx.core.content.FileProvider"
+        <provider android:name=".AppUpdateFileProvider"
             android:authorities="${applicationId}.updates"
             android:exported="false"
             android:grantUriPermissions="true">

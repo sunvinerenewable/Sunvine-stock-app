@@ -173,7 +173,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           if (latestBuild == null) {
             AppToast.error(context, 'Could not check for updates. Try again.');
           } else {
-            AppToast.success(context, 'YouΓÇÖre up to date.');
+            AppToast.success(context, 'You are up to date.');
           }
         }
         return;
@@ -230,6 +230,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     Future<String?> Function()? download,
   }) async {
     var busy = false;
+    var retryInstall = false;
     var status = 'Download and install build $build to continue.';
     await showDialog<void>(
         context: context,
@@ -253,8 +254,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                           LinearProgressIndicator(
                             value: progress == null ? null : progress / 100,
                           ),
-                          Text(progress == null ? 'Preparing download…'
-                              : progress == 100 ? 'Verifying APK…' : '$progress%'),
+                          Text(progress == null ? 'Preparing update…'
+                              : progress == 100 ? 'Verifying APK and opening installer…' : '$progress%'),
                         ],
                       ),
                     ),
@@ -270,20 +271,25 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   onPressed: busy || download == null ? null : () async {
                     _updateProgress.value = null;
                     setState(() => busy = true);
-                    var message = 'Open the downloaded APK and confirm the update.';
+                    var message = 'Could not prepare the update. Try again.';
                     try {
                       final result = await download();
-                      if (result == 'current') {
+                      if (result == 'current' || result == 'installed') {
                         if (context.mounted) Navigator.of(context).pop();
                         return;
                       }
-                      if (result == 'permission') {
-                        message = 'Allow installs from Sunvine Scanner, then tap Download update again.';
-                      } else {
-                        message = 'Confirm the update in the Android installer.';
-                      }
+                      retryInstall = result == 'permission' ||
+                          result == 'cancelled' || result == 'installer_error';
+                      message = switch (result) {
+                        'permission' => 'Allow installs from Sunvine Scanner to continue.',
+                        'cancelled' => 'Installation was cancelled. Your verified download is ready to install.',
+                        'installer_error' => 'Android could not complete installation. Try installing again.',
+                        _ => message,
+                      };
+                    } on PlatformException catch (error) {
+                      message = error.message ?? message;
                     } catch (_) {
-                      message = 'Could not open the update download. Try again.';
+                      // Keep the update dialog available for retry.
                     }
                     if (!context.mounted) return;
                     setState(() {
@@ -291,7 +297,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                       status = message;
                     });
                   },
-                  child: Text(busy ? 'Opening download…' : 'Download update'),
+                  child: Text(busy ? 'Updating…' : retryInstall ? 'Install update' : 'Download update'),
                 ),
               ],
             ),

@@ -23,10 +23,12 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var appUpdate: AppUpdate? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        AppUpdate(this, MethodChannel(messenger, "sunvine/app-update")).bind()
+        appUpdate = AppUpdate(this, MethodChannel(messenger, "sunvine/app-update")).also { it.bind() }
         MethodChannel(
             messenger,
             "sunvine/master-workbook",
@@ -134,6 +136,12 @@ class MainActivity : FlutterActivity() {
             // Flutter takes over with the same centered mark on its first frame.
             splashScreen.setOnExitAnimationListener { it.remove() }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        appUpdate?.onActivityResult(requestCode, resultCode)
     }
 
     private val workbookMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
