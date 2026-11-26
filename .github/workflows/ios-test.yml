@@ -1,0 +1,48 @@
+name: iOS device test build
+run-name: iOS test - ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Request identifier from the Windows build command
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+      - run: flutter config --no-enable-swift-package-manager
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Build unsigned application
+        env:
+          SUPABASE_URL: ${{ vars.IOS_TEST_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.IOS_TEST_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Set the existing public Supabase client configuration."
+            exit 1
+          fi
+          flutter build ios --release --no-codesign --dart-define="SUPABASE_URL=$SUPABASE_URL" --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+      - name: Package IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
+          cd build/ipa
+          zip -qry Sunvine-Scanner-iOS-Test.ipa Payload
+          unzip -t Sunvine-Scanner-iOS-Test.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sunvine-Scanner-iOS-Test
+          path: build/ipa/Sunvine-Scanner-iOS-Test.ipa
+          if-no-files-found: error
+          retention-days: 3

@@ -46,6 +46,8 @@ void main() {
     (const Size(320, 640), 2.0, const EdgeInsets.only(bottom: 48)),
     (const Size(360, 740), 1.5, const EdgeInsets.only(bottom: 24)),
     (const Size(412, 800), 1.0, EdgeInsets.zero),
+    (const Size(810, 1080), 1.0, EdgeInsets.zero),
+    (const Size(1080, 810), 1.0, EdgeInsets.zero),
     (const Size(640, 320), 2.0, const EdgeInsets.only(right: 48)),
   ]) {
     testWidgets('Main layout fits $size at ${scale}x with $padding',

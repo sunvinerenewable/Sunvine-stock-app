@@ -17,7 +17,7 @@ const setupCodes = <String, List<SetupCode>>{
           '2112141312221312222131131112421122141411221313211341111412211122143211223211222211142331112',
       title: 'Bluetooth pairing',
       note:
-          'After scanning, select Barcode Scanner HID in Android Bluetooth settings.'
+          'After scanning, select Barcode Scanner HID in the device Bluetooth settings.'
     ),
     (
       id: 'wireless_24g',

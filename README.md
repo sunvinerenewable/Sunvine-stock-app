@@ -37,3 +37,4 @@ See [AGENTS.md](AGENTS.md) for canonical architectural rules, directory ownershi
 - [Scanner hardware tests](docs/scanner-hardware-tests.md)
 - [Scanner & Excel plans archive](docs/archive/scanner-and-excel-plans.md)
 - [Historical Google Drive PoC](docs/archive/google-drive-poc.md)
+- [iPad device testing](docs/ios-testing.md)

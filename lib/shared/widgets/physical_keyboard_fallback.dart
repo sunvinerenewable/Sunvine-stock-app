@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/shared/widgets/fallback_keyboard_panel.dart';
 
 Widget buildPhysicalKeyboardFallback(BuildContext context, Widget? child) {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+  if (kIsWeb || (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS)) {
     return child ?? const SizedBox.shrink();
   }
   return PhysicalKeyboardFallback(child: child ?? const SizedBox.shrink());
@@ -178,7 +178,7 @@ class _PhysicalKeyboardFallbackState extends State<PhysicalKeyboardFallback>
     } on PlatformException {
       // The platform keyboard remains available if detection fails.
     } on MissingPluginException {
-      // A full Android rebuild installs the native channel.
+      // A full native rebuild installs the platform channel.
     }
   }
 

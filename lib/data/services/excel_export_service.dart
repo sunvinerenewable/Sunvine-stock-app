@@ -1,5 +1,8 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+import 'dart:ui' show Offset, PlatformDispatcher, Rect;
+import 'package:sunvine_scanner/data/services/ios_master_workbook.dart';
 import 'package:excel/excel.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -13,11 +16,24 @@ class ExcelExportService {
   }
   static const _masterWorkbook = MethodChannel('sunvine/master-workbook');
 
-  static Future<Uint8List?> populateMaster(Map<String, dynamic> snapshot) =>
-      _masterWorkbook.invokeMethod<Uint8List>('populate', snapshot);
+  static Future<Uint8List?> populateMaster(Map<String, dynamic> snapshot) async {
+    if (!Platform.isIOS) {
+      return _masterWorkbook.invokeMethod<Uint8List>('populate', snapshot);
+    }
+    final template = await rootBundle.load('android/app/src/main/assets/master_stock_template.xlsx');
+    return compute(populateIosMaster, (template.buffer.asUint8List(template.offsetInBytes, template.lengthInBytes), snapshot));
+  }
 
-  static Future<String?> saveMaster(Uint8List bytes) =>
-      _masterWorkbook.invokeMethod<String>('save', bytes);
+  static Future<String?> saveMaster(Uint8List bytes) async {
+    if (!Platform.isIOS) {
+      return _masterWorkbook.invokeMethod<String>('save', bytes);
+    }
+    final directory = await getTemporaryDirectory();
+    final name = 'Sunvine_Master_Stock_${DateTime.now().millisecondsSinceEpoch}.xlsx';
+    final file = await File('${directory.path}/$name').writeAsBytes(bytes);
+    await shareExcelFile(file, 'Sunvine Master Stock');
+    return name;
+  }
 
   // --- Design System Colors & Borders ---
   static final _emeraldHeaderBg = ExcelColor.fromHexString('FF15803D');
@@ -529,10 +545,17 @@ class ExcelExportService {
 
   static Future<void> shareExcelFile(File file, String summaryText) async {
     final xFile = XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    Rect? origin;
+    if (Platform.isIOS) {
+      final view = PlatformDispatcher.instance.views.first;
+      final size = view.physicalSize / view.devicePixelRatio;
+      origin = Rect.fromCenter(center: size.center(Offset.zero), width: 1, height: 1);
+    }
     await Share.shareXFiles(
       [xFile],
       text: summaryText,
       subject: 'Sunvine Dispatch Challan',
+      sharePositionOrigin: origin,
     );
   }
 }

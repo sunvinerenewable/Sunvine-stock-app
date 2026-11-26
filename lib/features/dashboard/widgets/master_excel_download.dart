@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -44,7 +45,7 @@ class _MasterExcelDownloadState extends State<MasterExcelDownload> {
       if (filename == null) {
         throw const FormatException('Workbook was not saved.');
       }
-      message = 'Saved to Downloads/$filename';
+      message = Platform.isIOS ? 'Workbook ready to share.' : 'Saved to Downloads/$filename';
     } on FormatException catch (e) {
       message = e.message;
     } on PlatformException catch (e) {
@@ -54,7 +55,7 @@ class _MasterExcelDownloadState extends State<MasterExcelDownload> {
     }
     if (!mounted) return;
     setState(() => _busy = false);
-    if (message.startsWith('Saved')) {
+    if (message.startsWith('Saved') || message == 'Workbook ready to share.') {
       AppToast.success(context, message);
     } else {
       AppToast.error(context, message);

@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:archive/archive.dart';
+import 'package:xml/xml.dart';
+import 'package:sunvine_scanner/data/services/ios_master_workbook.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sunvine_scanner/data/services/excel_export_service.dart';
@@ -5,6 +10,45 @@ import 'package:sunvine_scanner/data/services/excel_export_service.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const native = MethodChannel('sunvine/master-workbook');
+
+  test('iOS master workbook preserves template and serial text', () async {
+    final template =
+        await File('android/app/src/main/assets/master_stock_template.xlsx')
+            .readAsBytes();
+    final result = populateIosMaster((
+      template,
+      {
+        'inward': [
+          {
+            'date': '2026-11-14',
+            'metadata': [
+              'Supplier',
+              'CH-001',
+              'PANEL',
+              'Brand',
+              '550',
+              'NON_DCR'
+            ],
+            'serials': ['0001', 'AbC&<>'],
+            'vehicle_no': 'TEST',
+          }
+        ],
+        'outward': [],
+      }
+    ));
+    final archive = ZipDecoder().decodeBytes(result, verify: true);
+    final sheet = XmlDocument.parse(utf8.decode(
+        archive.findFile('xl/worksheets/sheet2.xml')!.content as List<int>));
+    String textAt(String address) => sheet
+        .findAllElements('c')
+        .firstWhere((cell) => cell.getAttribute('r') == address)
+        .innerText;
+    expect(textAt('B8'), 'NON-DCR');
+    expect(textAt('B12'), 'TEST');
+    expect(textAt('B14'), '0001');
+    expect(textAt('B15'), 'AbC&<>');
+    expect(archive.findFile('xl/worksheets/sheet3.xml'), isNotNull);
+  });
 
   test('master export forwards the live snapshot to Android', () async {
     final input = {

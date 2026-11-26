@@ -44,6 +44,7 @@ class MainNavigationScreen extends StatefulWidget {
 }
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
+  bool get _supportsAppUpdate => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   static const _updateChannel = MethodChannel('sunvine/app-update');
   final _updateProgress = ValueNotifier<int?>(null);
   bool _checkingUpdate = false;
@@ -59,7 +60,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.catalogClient != null) {
+    if (_supportsAppUpdate && widget.catalogClient != null) {
       _updateChannel.setMethodCallHandler((call) async {
         if (mounted && call.method == 'updateProgress') {
           _updateProgress.value = call.arguments as int;
@@ -80,6 +81,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   }
 
   Future<void> _checkAppUpdate({bool manual = false}) async {
+    if (!_supportsAppUpdate) return;
     final client = widget.catalogClient;
     final userId = client?.auth.currentUser?.id;
     if (client == null || userId == null) {
@@ -390,7 +392,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   void dispose() {
-    if (widget.catalogClient != null) _updateChannel.setMethodCallHandler(null);
+    if (_supportsAppUpdate && widget.catalogClient != null) _updateChannel.setMethodCallHandler(null);
     _updateProgress.dispose();
     _statusWatchdog?.cancel();
     _realtimeSubscription?.unsubscribe();
@@ -552,7 +554,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         child: SafeArea(
           child: ListView(
             children: [
-              if (widget.catalogClient != null)
+              if (_supportsAppUpdate && widget.catalogClient != null)
                 ListTile(
                   leading: const Icon(Icons.system_update),
                   title: const Text('Check for Updates'),
@@ -561,7 +563,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     unawaited(_checkAppUpdate(manual: true));
                   },
                 ),
-              if (kDebugMode)
+              if (_supportsAppUpdate && kDebugMode)
                 ListTile(
                   leading: const Icon(Icons.system_update),
                   title: const Text('Preview update popup'),
