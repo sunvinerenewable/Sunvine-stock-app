@@ -82,9 +82,9 @@ class BarcodeVerification {
       return;
     }
 
-    // Master Pallet multi-serial unpack
+    // Master Pallet multi-serial unpack (supports space, tab, newline, comma, semicolon, pipe)
     final lines = clean
-        .split(RegExp(r'[\r\n,;|]+'))
+        .split(RegExp(r'[\s,;|]+'))
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .toList();

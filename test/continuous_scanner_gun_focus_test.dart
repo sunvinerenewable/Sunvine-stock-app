@@ -113,6 +113,18 @@ void main() {
     expect(textFieldAfterSecondScan.controller?.text, '');
     expect(textFieldAfterSecondScan.focusNode?.hasPrimaryFocus, isTrue);
 
+    // 4. Simulate Bluetooth gun scanning space-separated Master Pallet QR code
+    await tester.enterText(manualFieldFinder, 'MS2611181A0815 MS2611181A0865 MS2611181A1270');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    // Verify all 3 serials from gun scan unpacked into individual items in the tray
+    expect(cubit.state.stagingItems.length, 5);
+    expect(cubit.state.stagingItems.any((i) => i['rawSerial'] == 'MS2611181A0815'), isTrue);
+    expect(cubit.state.stagingItems.any((i) => i['rawSerial'] == 'MS2611181A0865'), isTrue);
+    expect(cubit.state.stagingItems.any((i) => i['rawSerial'] == 'MS2611181A1270'), isTrue);
+
     cubit.close();
     partyCubit.close();
   });

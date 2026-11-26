@@ -131,6 +131,15 @@ void main() {
       expect(serials, containsAll(['123456789', '987654321', '012345678', '876543210']));
     });
 
+    test('Master pallet space-separated multi-serial QR unpacks all serials individually', () async {
+      const spaceQr = 'MS2611181A0815 MS2611181A0865 MS2611181A1270 MS2611181A0862';
+      await cubit.processBarcode(spaceQr);
+
+      expect(cubit.state.stagingItems.length, 4);
+      final serials = cubit.state.stagingItems.map((i) => i['serialNormalized']).toList();
+      expect(serials, containsAll(['MS2611181A0815', 'MS2611181A0865', 'MS2611181A1270', 'MS2611181A0862']));
+    });
+
     test('Duplicate serial in current batch is rejected', () async {
       await cubit.processBarcode('SERIAL_101');
       expect(cubit.state.stagingItems.length, 1);
