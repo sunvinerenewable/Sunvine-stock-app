@@ -258,3 +258,25 @@ To roll back enforcement, restore the receipt RPC definition from 019 in
 a compensating migration. Preserve catalog columns and accepted receipt
 records. Restore removed catalog rows from the pre-cutover snapshot if
 the previous client needs them, then reconcile pending events before resuming.
+
+## Outward dispatch acknowledgement (031)
+
+PostgreSQL remains the authoritative writer. Migration 020 records the
+request and receipt atomically with outward inventory movements. Migration
+031 adds an actor-scoped read-only receipt lookup for active authenticated
+operators. Existing commit signatures and ledger entries remain compatible.
+
+The Flutter pending journal retains the original request and event UUID until
+the receipt is validated, persisted, and acknowledged by the scanner. An
+uncertain response leaves the journal and draft intact. Retry or startup
+recovery uses the existing event UUID and request, checking the receipt first
+and replaying the same RPC if the receipt lookup is unavailable or returns
+no result. The operator sees confirmation pending while the outcome is
+unresolved; editing remains locked. Successful acknowledgement clears the
+corresponding draft and journal. Audio and export failures are independent.
+
+Deploy 031 in a disposable staging database first, then test the revised
+client and legacy clients against it. Keep the new lookup and ledger records
+available during rollback. If a client downgrade cannot safely interpret a
+pending journal, reconcile that journal before resuming dispatch. Production
+deployment requires release-device interruption and replay verification.

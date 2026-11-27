@@ -27,19 +27,52 @@ class DispatchSessionModel extends Equatable {
 
   factory DispatchSessionModel.fromJson(Map<String, dynamic> json) {
     return DispatchSessionModel(
-      id: json['id'] as String,
-      partyName: json['party_name'] as String,
-      dispatchDate: json['dispatch_date'] as String,
-      challanNo: json['challan_no'] as String?,
-      vehicleNo: json['vehicle_no'] as String?,
-      remarks: json['remarks'] as String?,
+      id: (json['id'] ?? json['session_id'])?.toString() ?? '',
+      partyName: json['party_name']?.toString() ?? '',
+      dispatchDate: json['dispatch_date']?.toString() ?? '',
+      challanNo: json['challan_no']?.toString(),
+      vehicleNo: json['vehicle_no']?.toString(),
+      remarks: json['remarks']?.toString(),
       totalPanels: (json['total_panels'] as num?)?.toInt() ?? 0,
       totalInverters: (json['total_inverters'] as num?)?.toInt() ?? 0,
       isMerged: json['is_merged'] as bool? ?? false,
       createdAt: json['created_at'] != null
-          ? DateTime.parse(json['created_at'] as String)
+          ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
           : DateTime.now(),
     );
+  }
+
+  factory DispatchSessionModel.fromReceipt(Map<String, dynamic> json,
+      {required int expectedCount, String? expectedSessionId}) {
+    final id = json['session_id'] ?? json['id'];
+    final party = json['party_name'];
+    final date = json['dispatch_date'];
+    final panels = json['total_panels'];
+    final inverters = json['total_inverters'];
+    if (json['status'] != 'SUCCESS' ||
+        id is! String ||
+        id.trim().isEmpty ||
+        (json['id'] != null && json['id'] != id) ||
+        (expectedSessionId != null &&
+            expectedSessionId.trim().isNotEmpty &&
+            id != expectedSessionId.trim()) ||
+        party is! String ||
+        party.trim().isEmpty ||
+        date is! String ||
+        DateTime.tryParse(date) == null ||
+        panels is! int ||
+        panels < 0 ||
+        inverters is! int ||
+        inverters < 0 ||
+        panels + inverters != expectedCount) {
+      throw const FormatException('Invalid dispatch receipt');
+    }
+    for (final key in ['challan_no', 'vehicle_no', 'remarks']) {
+      if (json[key] != null && json[key] is! String) {
+        throw const FormatException('Invalid dispatch receipt field');
+      }
+    }
+    return DispatchSessionModel.fromJson(json);
   }
 
   Map<String, dynamic> toJson() {

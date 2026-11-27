@@ -150,63 +150,75 @@ class StagingTrayList extends StatelessWidget {
                 final watt = item['wattageOrCapacity'] as String? ?? '';
                 final dcr = item['dcrType'] as String? ?? 'DCR';
 
-                return ListTile(
-                  dense: true,
-                  visualDensity: VisualDensity.compact,
-                  leading: CircleAvatar(
-                    radius: 12,
-                    backgroundColor: isVerifying
-                        ? Colors.blue.shade50
-                        : provisional
-                            ? Colors.amber.shade50
-                            : AppTheme.surfaceLight,
-                    child: isVerifying
-                        ? SizedBox(
-                            width: 10,
-                            height: 10,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.5,
-                              color: Colors.blue.shade700,
-                            ),
-                          )
-                        : Text(
-                            '${items.length - idx}',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: provisional
-                                  ? Colors.amber.shade800
-                                  : AppTheme.textMuted,
-                            ),
-                          ),
+                return Dismissible(
+                  key: ValueKey(id),
+                  direction: DismissDirection.endToStart,
+                  background: Container(
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    color: AppTheme.warningRed.withValues(alpha: 0.15),
+                    child: const Icon(LucideIcons.trash2,
+                        color: AppTheme.warningRed, size: 18),
                   ),
-                  title: Text(
-                    serial,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                  subtitle: Text(
-                    isVerifying
-                        ? 'Verifying stock...'
-                        : provisional
-                            ? 'Provisional · verify online'
-                            : '$brand · $watt ($dcr)',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: isVerifying
-                          ? Colors.blue.shade700
+                  onDismissed: (_) => onRemoveItem(id),
+                  child: ListTile(
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    leading: CircleAvatar(
+                      radius: 12,
+                      backgroundColor: isVerifying
+                          ? Colors.blue.shade50
                           : provisional
-                              ? Colors.amber.shade700
-                              : AppTheme.textMuted,
+                              ? Colors.amber.shade50
+                              : AppTheme.surfaceLight,
+                      child: isVerifying
+                          ? SizedBox(
+                              width: 10,
+                              height: 10,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.5,
+                                color: Colors.blue.shade700,
+                              ),
+                            )
+                          : Text(
+                              '${items.length - idx}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: provisional
+                                    ? Colors.amber.shade800
+                                    : AppTheme.textMuted,
+                              ),
+                            ),
                     ),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(LucideIcons.trash2, size: 16),
-                    color: AppTheme.warningRed,
-                    onPressed: () => _confirmDelete(context, id, serial),
+                    title: Text(
+                      serial,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    subtitle: Text(
+                      isVerifying
+                          ? 'Verifying stock...'
+                          : provisional
+                              ? 'Provisional · verify online'
+                              : '$brand · $watt ($dcr)',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: isVerifying
+                            ? Colors.blue.shade700
+                            : provisional
+                                ? Colors.amber.shade700
+                                : AppTheme.textMuted,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(LucideIcons.trash2, size: 16),
+                      color: AppTheme.warningRed,
+                      onPressed: () => _confirmDelete(context, id, serial),
+                    ),
                   ),
                 );
               },

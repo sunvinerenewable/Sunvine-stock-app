@@ -75,6 +75,8 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
   @override
   bool get isLocked => state.isSaving || state.showMergeDialog;
 
+  bool get hasPendingOutwardDispatch => _supabaseService.hasPendingOutwardDispatch;
+
   @override
   Future<bool> get draftWrite => _draftWrite;
 
@@ -114,6 +116,10 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
     }
 
     if (change.nextState.hasSameDraftAs(change.currentState)) return;
+    if (_supabaseService.recoveredDispatch != null &&
+        change.nextState.stagingItems.isEmpty) {
+      return;
+    }
     final draft = change.nextState.toDraft();
     _draftWrite = _draftWrite.then((_) async {
       try {
@@ -282,6 +288,12 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
   Future<bool> saveInwardBatch() => _stockSubmission.saveInwardBatch();
 
   Future<void> beginOutwardSave() => _stockSubmission.beginOutwardSave();
+
+  Future<void> finishRecoveredDispatch() async {
+    if (isClosed) return;
+    await _supabaseService.acknowledgeDispatch();
+    if (!isClosed) emit(state.copyWith(isSaving: false));
+  }
 
   void closeOutwardSummaryModal() =>
       _stockSubmission.closeOutwardSummaryModal();

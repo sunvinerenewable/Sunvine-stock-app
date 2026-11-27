@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sunvine_scanner/core/config/supabase_config.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/core/logging/app_logger.dart';
+import 'package:sunvine_scanner/data/models/dispatch_session_model.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
 import 'package:sunvine_scanner/features/dashboard/state/dashboard_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
@@ -216,17 +218,46 @@ Future<Widget?> _buildDashboard(SupabaseClient client) async {
       profile['role'] == 'super_admin' || profile['can_view_stock'] == true;
   final service = SupabaseService(operatorId: operator.id);
   InwardCatalogException? catalogError;
+  String? replayAlert;
+  DispatchSessionModel? recoveredDispatch;
   try {
     await service.replayPendingSubmission();
+    recoveredDispatch = service.recoveredDispatch;
   } on InwardCatalogException catch (error) {
     catalogError = error;
+  } on ScopedStockException catch (error) {
+    replayAlert = error.message;
+  } catch (error) {
+    AppLogger.record(LogEvent.databaseRpc, LogCategory.database,
+        LogOutcome.failed, level: LogLevel.warning, error: error);
+    service.hasPendingSubmission = true;
+    replayAlert = 'Saved scanner data needs reconciliation. Your files have been preserved.';
   }
-  final saved = await service.loadDraft();
-  var draft = saved == null ? null : ContinuousScannerState.fromDraft(saved);
-  if (catalogError != null) {
+  ContinuousScannerState? draft;
+  try {
+    final saved = recoveredDispatch == null ? await service.loadDraft() : null;
+    draft = saved == null ? null : ContinuousScannerState.fromDraft(saved);
+  } catch (error, stackTrace) {
+    AppLogger.record(LogEvent.draftRestore, LogCategory.lifecycle,
+        LogOutcome.failed, level: LogLevel.warning, error: error, stackTrace: stackTrace);
+    service.hasPendingSubmission = true;
+    replayAlert = 'Saved scanner data needs reconciliation. Your files have been preserved.';
+  }
+  if (service.hasPendingOutwardDispatch) {
+    draft = (draft ?? const ContinuousScannerState()).copyWith(scanMode: ScanMode.outward);
+  }
+  if (recoveredDispatch != null) {
+    draft = ContinuousScannerState(
+        scanMode: ScanMode.outward,
+        isSaving: true,
+        lastAlert: ScanAlert(type: AlertType.success,
+            message: 'Dispatch ${recoveredDispatch.id} confirmed and saved! Export from dispatch history.'));
+  }
+  final alertMessage = catalogError?.message ?? replayAlert;
+  if (alertMessage != null) {
     draft = (draft ?? const ContinuousScannerState()).copyWith(
       lastAlert:
-          ScanAlert(type: AlertType.warning, message: catalogError.message),
+          ScanAlert(type: AlertType.warning, message: alertMessage),
     );
   }
   if (client.auth.currentUser?.id != operator.id) return null;
@@ -241,7 +272,15 @@ Future<Widget?> _buildDashboard(SupabaseClient client) async {
           ),
         ),
         BlocProvider(
-            create: (_) => ContinuousScannerCubit(service, draft: draft)),
+            create: (_) {
+              final cubit = ContinuousScannerCubit(service, draft: draft);
+              if (recoveredDispatch != null) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  unawaited(cubit.finishRecoveredDispatch());
+                });
+              }
+              return cubit;
+            }),
         BlocProvider(create: (_) => PartyCubit(service)),
       ],
       child: MainNavigationScreen(

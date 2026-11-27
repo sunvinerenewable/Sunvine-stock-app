@@ -138,10 +138,11 @@ class AppLogger {
       final result = await op.run(action);
       record(event, category, LogOutcome.success, operation: op, timed: true);
       return result;
-    } catch (error) {
+    } catch (error, stackTrace) {
       record(event, category,
           error is TimeoutException ? LogOutcome.timeout : LogOutcome.failed,
-          level: LogLevel.error, operation: op, error: error, timed: true);
+          level: LogLevel.error, operation: op, error: error,
+          stackTrace: stackTrace, timed: true);
       rethrow;
     }
   }
@@ -172,10 +173,14 @@ class AppLogger {
             _ => 'permission_denied',
           },
         '42883' || 'PGRST202' => 'rpc_not_available',
+        'P0001' => 'business_rule_violation',
         _ => 'database_request_failed',
       };
     }
     if (error is FlutterError) return 'flutter_framework_error';
+    if (error is TypeError) return 'runtime_type_error';
+    if (error is FormatException) return 'response_format_error';
+    if (error is FileSystemException) return 'local_storage_error';
     return 'unexpected_error';
   }
 
@@ -186,6 +191,7 @@ class AppLogger {
     LogLevel level = LogLevel.debug,
     LogOperation? operation,
     Object? error,
+    StackTrace? stackTrace,
     bool timed = false,
     int? cooldown,
     int? held,
@@ -202,6 +208,10 @@ class AppLogger {
       final code = errorCode(error);
       final databaseCode = error is PostgrestException ? error.code : null;
       final elapsed = timed ? op?.elapsedMs : null;
+      final stackFrames = stackTrace == null ? const <String>[] :
+          RegExp(r'package:sunvine_scanner/[\w/]+\.dart:\d+(?::\d+)?')
+              .allMatches(stackTrace.toString())
+              .take(6).map((match) => match.group(0)!).toList();
       final entry = <String, Object>{
         'v': 1,
         'ts': DateTime.now().toUtc().toIso8601String(),
@@ -214,8 +224,9 @@ class AppLogger {
         if (op?.parent != null) 'parent_id': 'o-${op!.parent!.id}',
         if (elapsed != null) 'elapsed_ms': elapsed,
         if (code != null) 'error_code': code,
+        if (stackFrames.isNotEmpty) 'stack_frames': stackFrames,
         if (databaseCode != null &&
-            RegExp(r'^(?:[0-9][0-9A-Z]{4}|PGRST[0-9]{3})$')
+            RegExp(r'^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$')
                 .hasMatch(databaseCode))
           'database_code': databaseCode,
         if (cooldown != null) 'cooldown': cooldown,

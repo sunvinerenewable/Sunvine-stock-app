@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sunvine_scanner/core/feedback/sound_feedback_service.dart';
@@ -157,15 +158,19 @@ class StockSubmission {
       if (_host.isClosed) return false;
       final msg = e is ScopedStockException
           ? e.message
-          : e is ArgumentError
-              ? e.message.toString()
-              : (e is PostgrestException &&
-                      e.code == '23505' &&
-                      (e.message.contains('inventory_stock_serial_normalized_key') ||
-                          e.message.contains('inventory_stock_brand_serial_normalized_key') ||
-                          e.message.contains('inventory_stock_brand_serial_raw_key')))
-                  ? 'A serial in this tray already exists in database. Remove it and retry.'
-                  : 'Could not save the inward batch. Check connection and retry.';
+          : e is InwardCatalogException
+              ? e.message
+              : e is ArgumentError
+                  ? e.message.toString()
+                  : e is PostgrestException
+                      ? (e.code == '23505'
+                          ? 'A serial in this tray already exists in database. Remove it and retry.'
+                          : e.message)
+                      : (e.toString().contains('SocketException') ||
+                              e.toString().contains('TimeoutException') ||
+                              e.toString().contains('ClientException'))
+                          ? 'Could not save the inward batch. Check connection and retry.'
+                          : 'Could not save the inward batch: $e';
       _host.emit(_host.state.copyWith(
         isSaving: false,
         lastAlert: ScanAlert(
@@ -209,13 +214,27 @@ class StockSubmission {
             .padRight(3, 'X')
             .substring(0, 3)
         : 'CUS';
-    final randSuffix = (now.millisecondsSinceEpoch % 900 + 100).toString();
+    final random = Random.secure();
+    final randSuffix =
+        List.generate(12, (_) => random.nextInt(16).toRadixString(16)).join();
     return 'DSP-$dateStr-$partyClean-$randSuffix';
   }
 
   Future<void> beginOutwardSave() async {
+    if (_host.state.isSaving) return;
+    if (_host.supabaseService.hasPendingSubmission &&
+        _host.state.scanMode == ScanMode.outward) {
+      await _recoverOutward();
+      return;
+    }
     if (_host.state.stagingItems.isEmpty ||
         _host.state.scanMode != ScanMode.outward) {
+      return;
+    }
+    if (_host.state.hasVerifyingItems) {
+      _host.alert(AlertType.warning,
+          'Items are still verifying against inventory. Please wait a moment.');
+      await _host.soundService.playErrorWarning();
       return;
     }
     if (_host.state.hasProvisionalItems) {
@@ -246,6 +265,43 @@ class StockSubmission {
     ));
   }
 
+  Future<void> _recoverOutward() async {
+    _host.emit(_host.state.copyWith(isSaving: true));
+    try {
+      await _host.supabaseService.replayPendingSubmission();
+      final receipt = _host.supabaseService.recoveredDispatch;
+      if (receipt == null) return;
+      if (_host.isClosed) return;
+      _emitDispatchSuccess(receipt, recovered: true);
+      await _host.draftWrite;
+      await _host.supabaseService.acknowledgeDispatch();
+    } catch (error) {
+      if (!_host.isClosed) {
+        _host.alert(AlertType.warning, _host.supabaseService.hasPendingSubmission
+            ? const DispatchConfirmationPending().message
+            : error.toString());
+      }
+    } finally {
+      if (!_host.isClosed) _host.emit(_host.state.copyWith(isSaving: false));
+    }
+  }
+
+  void _emitDispatchSuccess(DispatchSessionModel session, {bool recovered = false}) {
+    _host.lastScannedTime.clear();
+    _host.emit(_host.state.copyWith(
+      isSaving: true,
+      stagingItems: [],
+      challanNo: '',
+      vehicleNo: '',
+      remarks: '',
+      outwardDispatchCode: '',
+      existingTodayDispatches: [],
+      showOutwardSummaryModal: false,
+      lastAlert: ScanAlert(type: AlertType.success,
+          message: 'Dispatch ${session.id} confirmed and saved!${recovered ? ' Export from dispatch history.' : ''}'),
+    ));
+  }
+
   void closeOutwardSummaryModal() {
     if (!_host.isClosed && _host.state.showOutwardSummaryModal) {
       _host.emit(_host.state.copyWith(showOutwardSummaryModal: false));
@@ -258,8 +314,19 @@ class StockSubmission {
     required bool mergeWithPrevious,
     String? remarks,
   }) async {
+    if (_host.state.isSaving) return;
+    if (_host.supabaseService.hasPendingSubmission) {
+      await _recoverOutward();
+      return;
+    }
     if (_host.state.stagingItems.isEmpty ||
         _host.state.scanMode != ScanMode.outward) {
+      return;
+    }
+    if (_host.state.hasVerifyingItems) {
+      _host.alert(AlertType.warning,
+          'Items are still verifying against inventory. Please wait a moment.');
+      await _host.soundService.playErrorWarning();
       return;
     }
     if (customerName != null && customerName.trim().isNotEmpty) {
@@ -288,10 +355,16 @@ class StockSubmission {
     final finalRemarks = (remarks ?? batch.remarks).trim();
     if (!_host.supabaseService.hasPendingSubmission &&
         batch.stagingItems.any((item) => BarcodeVerification.isWebLink(
-            (item['rawSerial'] ?? item['serialRaw'] ?? '') as String))) {
+            (item['rawSerial'] ?? item['serialRaw'] ?? '').toString()))) {
       _host.emit(batch.copyWith(isSaving: false));
       _host.alert(AlertType.warning,
           'Remove the web link from the tray before saving.');
+      return;
+    }
+    if (batch.stagingItems.any((i) => i['status'] == 'VERIFYING')) {
+      _host.emit(batch.copyWith(isSaving: false));
+      _host.alert(AlertType.warning,
+          'Items are still verifying against inventory. Please wait a moment.');
       return;
     }
     var committed = false;
@@ -303,41 +376,31 @@ class StockSubmission {
       if (!await _host.draftWrite) {
         await _host.supabaseService.saveDraft(batch.toDraft());
       }
-      final session = await AppLogger.measure(
-          LogEvent.dispatchSave,
-          LogCategory.database,
-          () => _host.supabaseService.commitOutwardDispatch(
-                partyName: batch.customerName.trim().isEmpty
-                    ? 'General Customer'
-                    : batch.customerName.trim(),
-                challanNo: batch.challanNo.trim().isEmpty
-                    ? null
-                    : batch.challanNo.trim(),
-                vehicleNo: batch.vehicleNo.trim().isEmpty
-                    ? null
-                    : batch.vehicleNo.trim(),
-                sessionId: sessionId,
-                remarks: finalRemarks.isNotEmpty ? finalRemarks : null,
-                items: batch.stagingItems,
-              ));
+      final session = await _host.supabaseService.commitOutwardDispatch(
+        partyName: batch.customerName.trim().isEmpty
+            ? 'General Customer'
+            : batch.customerName.trim(),
+        challanNo: batch.challanNo.trim().isEmpty
+            ? null
+            : batch.challanNo.trim(),
+        vehicleNo: batch.vehicleNo.trim().isEmpty
+            ? null
+            : batch.vehicleNo.trim(),
+        sessionId: sessionId,
+        remarks: finalRemarks.isNotEmpty ? finalRemarks : null,
+        items: batch.stagingItems,
+      );
       committed = true;
-      _host.lastScannedTime.clear();
-      unawaited(_host.soundService.playBatchSaved());
-
-      // Instantly acknowledge successful dispatch
-      _host.emit(_host.state.copyWith(
-        isSaving: false,
-        stagingItems: [],
-        challanNo: '',
-        vehicleNo: '',
-        remarks: '',
-        existingTodayDispatches: [],
-        showOutwardSummaryModal: false,
-        lastAlert: ScanAlert(
-          type: AlertType.success,
-          message: '🎉 Dispatch $sessionId confirmed and saved!',
-        ),
-      ));
+      AppLogger.record(LogEvent.dispatchSave, LogCategory.database,
+          LogOutcome.success, level: LogLevel.info);
+      if (_host.isClosed) return;
+      _emitDispatchSuccess(session);
+      await _host.draftWrite;
+      await _host.supabaseService.acknowledgeDispatch();
+      unawaited(_host.soundService.playBatchSaved().catchError((Object error) {
+        AppLogger.record(LogEvent.feedbackSound, LogCategory.ui,
+            LogOutcome.failed, error: error);
+      }));
 
       // Asynchronously generate and share Excel without keeping UI locked
       if (exportExcel) {
@@ -346,10 +409,10 @@ class StockSubmission {
             final previous = batch.existingTodayDispatches.take(
               mergeWithPrevious ? batch.existingTodayDispatches.length : 0,
             );
-            final sessionIds = [
+            final sessionIds = {
               for (final prior in previous) prior.id,
               session.id
-            ];
+            }.toList();
             final items =
                 await _host.supabaseService.getDispatchItemsForSessions(sessionIds);
             final expected = previous.fold<int>(
@@ -374,22 +437,38 @@ class StockSubmission {
             AppLogger.record(LogEvent.dispatchExport, LogCategory.ui,
                 LogOutcome.failed,
                 level: LogLevel.error, error: excelErr);
+            if (!_host.isClosed) {
+              _host.alert(AlertType.warning, 'Dispatch ${session.id} saved. Retry Excel from dispatch history.');
+            }
           }
         }());
       }
-    } catch (e) {
+    } catch (e, st) {
+      final confirmationPending = !committed && _host.supabaseService.hasPendingSubmission;
       AppLogger.record(LogEvent.dispatchSave, LogCategory.database,
-          LogOutcome.failed,
-          level: LogLevel.error, error: e);
-      await _host.soundService.playSaveError();
-      _host.alert(
-        AlertType.error,
-        committed
-            ? 'Dispatch saved. The Excel export could not be completed.'
-            : e is ScopedStockException
-                ? e.message
-                : 'Dispatch could not be confirmed. Check stock and connection before retrying.',
-      );
+          committed ? LogOutcome.success :
+              confirmationPending ? LogOutcome.provisional : LogOutcome.failed,
+          level: confirmationPending || committed ? LogLevel.warning : LogLevel.error,
+          error: confirmationPending ? null : e, stackTrace: st);
+      if (_host.isClosed) return;
+      if (confirmationPending) {
+        _host.alert(AlertType.warning, const DispatchConfirmationPending().message);
+        return;
+      }
+      final msg = committed
+          ? 'Dispatch saved. Local acknowledgement needs attention.'
+          : e is ScopedStockException
+              ? e.message
+              : e is PostgrestException
+                  ? e.message
+                  : (e is ArgumentError || e is StateError)
+                      ? e.toString().replaceFirst('StateError: ', '').replaceFirst('Bad state: ', '')
+                      : (e.toString().contains('SocketException') ||
+                              e.toString().contains('TimeoutException') ||
+                              e.toString().contains('ClientException'))
+                          ? 'Dispatch could not be confirmed. Check stock and connection before retrying.'
+                          : 'Dispatch could not be confirmed: $e';
+      _host.alert(committed ? AlertType.warning : AlertType.error, msg);
     } finally {
       if (!_host.isClosed) _host.emit(_host.state.copyWith(isSaving: false));
     }

@@ -77,4 +77,25 @@ void main() {
     expect(output.single, contains('frameworkError'));
     expect(output.single, isNot(contains('sensitive barcode')));
   });
+
+  test('postgrest P0001 business rule exception records code and error type', () async {
+    final completion = Completer<String>();
+    AppLogger.capture(completion.complete, () {
+      AppLogger.record(
+        LogEvent.databaseRpc,
+        LogCategory.database,
+        LogOutcome.failed,
+        level: LogLevel.error,
+        error: const PostgrestException(
+          message: 'Serial 001 is already DISPATCHED.',
+          code: 'P0001',
+        ),
+      );
+    }, verbose: false);
+    final line = await completion.future;
+    final event = jsonDecode(line.substring('SUNVINE_EVENT '.length))
+        as Map<String, dynamic>;
+    expect(event['error_code'], 'business_rule_violation');
+    expect(event['database_code'], 'P0001');
+  });
 }

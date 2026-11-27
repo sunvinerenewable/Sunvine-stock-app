@@ -22,6 +22,11 @@ class InwardCatalogException extends ScopedStockException {
   const InwardCatalogException(super.message);
 }
 
+class DispatchConfirmationPending extends ScopedStockException {
+  const DispatchConfirmationPending()
+      : super('Dispatch confirmation pending. Retry confirmation to check whether it was saved.');
+}
+
 class SupabaseService {
   SupabaseService({required this.operatorId}) {
     _pendingStore = PendingSubmissionStore(
@@ -34,6 +39,7 @@ class SupabaseService {
   late final PendingSubmissionStore _pendingStore;
 
   bool get hasPendingSubmission => _pendingStore.hasPendingSubmission;
+  bool get hasPendingOutwardDispatch => _pendingStore.hasPendingOutwardDispatch;
   set hasPendingSubmission(bool val) =>
       _pendingStore.hasPendingSubmission = val;
 
@@ -41,6 +47,10 @@ class SupabaseService {
 
   Future<void> saveDraft(Map<String, dynamic> draft) =>
       _pendingStore.saveDraft(draft);
+
+  DispatchSessionModel? get recoveredDispatch => _pendingStore.recoveredDispatch;
+
+  Future<void> acknowledgeDispatch() => _pendingStore.acknowledgeDispatch();
 
   SupabaseClient get _authenticatedClient {
     final client = _client;
@@ -163,33 +173,68 @@ class SupabaseService {
     String? sessionId,
     String? remarks,
   }) async {
+    final dispatchItems = <Map<String, dynamic>>[];
+    for (final item in items) {
+      final serial = item['verifiedStockSerial'] ??
+          item['rawSerial'] ?? item['serialRaw'];
+      final brand = item['brand'];
+      if (serial is! String || serial.trim().isEmpty ||
+          brand is! String || brand.trim().isEmpty ||
+          item['status'] == 'VERIFYING' || item['status'] == 'PROVISIONAL') {
+        throw const ScopedStockException(
+            'Every dispatch item must be verified before saving.');
+      }
+      dispatchItems.add({'serial_raw': serial, 'brand': brand});
+    }
     final result = await _submit('commit_scoped_outward_dispatch', {
       'p_party_name': partyName,
       'p_challan_no': challanNo,
       'p_vehicle_no': vehicleNo,
       'p_session_id': sessionId,
       'p_remarks': remarks,
-      'p_items': items.map((item) => {
-            'serial_raw': item['verifiedStockSerial'] ??
-                item['rawSerial'] ??
-                item['serialRaw'],
-            'brand': item['brand'],
-          }).toList(),
+      'p_items': dispatchItems,
     });
-    return DispatchSessionModel.fromJson(result);
+    return DispatchSessionModel.fromReceipt(result,
+        expectedCount: items.length, expectedSessionId: sessionId);
   }
 
   Future<String> _findParty(String name, List<String> types) async {
-    final rows = await _authenticatedClient
+    final clean = name.trim();
+    if (clean.isEmpty) {
+      throw const ScopedStockException('Select or enter a valid supplier name.');
+    }
+    final client = _authenticatedClient;
+    final rows = await client
         .from(SupabaseConfig.tableParties)
         .select('id')
-        .eq('name', name.trim())
+        .ilike('name', clean)
         .inFilter('type', types)
-        .limit(2);
-    if (rows.length != 1) {
-      throw StateError('Select a unique supplier.');
+        .limit(5);
+    if (rows.isNotEmpty) {
+      return rows.first['id'] as String;
     }
-    return rows.single['id'] as String;
+    try {
+      final inserted = await client
+          .from(SupabaseConfig.tableParties)
+          .insert({
+            'name': clean,
+            'type': types.isNotEmpty ? types.first : 'SUPPLIER',
+          })
+          .select('id')
+          .single();
+      return inserted['id'] as String;
+    } catch (_) {
+      final retryRows = await client
+          .from(SupabaseConfig.tableParties)
+          .select('id')
+          .ilike('name', clean)
+          .inFilter('type', types)
+          .limit(1);
+      if (retryRows.isNotEmpty) {
+        return retryRows.first['id'] as String;
+      }
+      throw const ScopedStockException('Select a valid supplier from the directory.');
+    }
   }
 
   Future<String> updateReturn({

@@ -224,3 +224,23 @@ The S24 remains on build 16. No 20-trial production-artifact camera P50/P95 or p
 ### Handoff checkpoint
 
 The user stopped verification and assigned remaining tests to Antigravity, then explicitly authorized committing and pushing the optimization and reports. Do not infer permission to publish an APK or force a production update from that Git authorization. No further device testing was performed during Git handoff. Docker staging services, the loopback gateway and the disposable 4 KB emulator may remain running; inspect current state before starting or stopping anything. All local evidence, fixture projects, credentials and signed APKs under build/production-verification are ignored and must not be added to Git. The final production decision is still NO-GO pending the recorded acceptance gates.
+
+## 13. Production Build 16 Update & Issue Audit (27 Nov 2026)
+
+### 1. Build 16 Startup Blocker Resolution
+- **Symptom:** Physical Galaxy S24 (`RZGYA0LA25E`) launched into an unhandled error screen: *"Stock could not be opened. Check your connection and retry."*
+- **Root Cause:** A prior outward dispatch failure generated PostgreSQL exception `P0001` (*Serial ... is not found in inward inventory*). `PendingSubmissionStore.submit()` whitelist did not include `P0001`, leaving `scanner-<operatorId>-.json` stuck on disk. On restart, `_buildDashboard` invoked `replayPendingSubmission()`, which re-threw `P0001` unhandled, crashing dashboard initialization.
+- **Code Fix:**
+  - `lib/data/services/pending_submission_store.dart`: Added `'P0001'` to terminal error codes that delete the pending file and mapped it to `ScopedStockException`.
+  - `lib/main.dart`: `_buildDashboard` wrapped replay in defensive error handling (captures `ScopedStockException` as scanner alerts and logs warnings instead of failing dashboard init).
+  - `lib/core/logging/app_logger.dart`: SQLSTATE regex updated to `r'^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$'` to properly log `P0001` as `business_rule_violation`.
+- **Verification on Device:** Rebuilt `versionCode 16` (`36,283,992 bytes`), user locally signed via `sign-local.ps1`, installed on `RZGYA0LA25E` with `adb install -r`. App cold-started in 1445 ms directly into the live Stock Dashboard (`5 DCR Subsidy`, `0 Inverters`, `Scanner` dock active).
+
+### 2. Multi-Serial QR Inward/Outward & Retry Audit
+- **Scenario:** 12-serial master QR scanned for inward receipt, then same QR scanned for outward dispatch with 7 panels selected. Outward failed with *"Serial ... is not found in inward inventory"*, and retrying displayed prior dispatches for the customer without completing outward.
+- **Root Causes Identified:**
+  1. **Race Condition in Outward Verification:** Multi-serial QR intake unpacks 12 items into staging tray with `'brand': 'Checking...'` and `'status': 'VERIFYING'`, verified 3-at-a-time. `beginOutwardSave` and `confirmAndExecuteOutwardDispatch` check `hasProvisionalItems` but NOT `hasVerifyingItems`. Tapping Dispatch before verification finishes sends `'brand': 'Checking...'` to Supabase, triggering `P0001` ("Serial ... is not found in inward inventory").
+  2. **Exact vs Normalized String Match in SQL:** `commit_outward_dispatch_core` calculates `v_norm` but performs `SELECT ... WHERE serial_raw = v_item->>'serial_raw' AND brand = v_item->>'brand'`. Any case or whitespace mismatch between QR scan and inward record causes a false negative.
+  3. **Amber History Banner on Retry:** Opening outward summary queries `getExistingDispatchesForPartyToday()`. Any prior dispatch today displays the `"Party has X dispatch(es) today / Multiple Dispatches Today!"` merge banner, which is an informational UI feature, not a server rejection.
+  4. **Retry ID Conflict on Modified Payload:** If an operator edits items or details after an error, sending a different payload with the same `p_client_event_id` triggers `RAISE EXCEPTION 'Retry ID already used for another dispatch' USING ERRCODE='22023'`.
+

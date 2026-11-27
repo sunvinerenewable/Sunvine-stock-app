@@ -185,6 +185,8 @@ Widget buildScannerBody({
   required Widget outwardConfig,
 }) {
   final batchLocked = state.isSaving || state.showMergeDialog;
+  final confirmationPending = state.scanMode == ScanMode.outward &&
+      cubit.hasPendingOutwardDispatch;
 
   return SingleChildScrollView(
     padding: const EdgeInsets.only(
@@ -543,7 +545,7 @@ Widget buildScannerBody({
             ),
             onPressed: batchLocked ||
                     state.isReading ||
-                    state.stagingItems.isEmpty
+                    (state.stagingItems.isEmpty && !confirmationPending)
                 ? null
                 : state.scanMode == ScanMode.inward
                     ? cubit.saveInwardBatch
@@ -557,7 +559,9 @@ Widget buildScannerBody({
                   )
                 : const Icon(LucideIcons.save, size: 20),
             label: Text(
-              state.scanMode == ScanMode.inward
+              confirmationPending
+                  ? 'Retry dispatch confirmation'
+                  : state.scanMode == ScanMode.inward
                   ? 'Save Inward Batch (${state.stagingItems.length} Items) to Supabase'
                   : 'Save & Complete Dispatch (${state.stagingItems.length} Items)',
               style: const TextStyle(
