@@ -41,6 +41,14 @@ android {
             applicationIdSuffix = if (benchmarkTarget) ".benchmark" else ".dev"
         }
     }
+
+    packaging {
+        jniLibs {
+            // Keep every ABI while reducing the private APK download size.
+            // Android extracts these unchanged libraries during installation.
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
