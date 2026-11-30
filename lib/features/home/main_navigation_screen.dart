@@ -16,6 +16,7 @@ import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
 import 'package:sunvine_scanner/data/models/dispatch_session_model.dart';
 import 'package:sunvine_scanner/data/services/excel_export_service.dart';
+import 'package:sunvine_scanner/data/services/shorebird_service.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
 import 'package:sunvine_scanner/features/dashboard/stock_dashboard_view.dart';
 import 'package:sunvine_scanner/features/scanner/continuous_scanner_view.dart';
@@ -184,6 +185,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   bool get _supportsAppUpdate => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   static const _updateChannel = MethodChannel('sunvine/app-update');
   final _updateProgress = ValueNotifier<int?>(null);
+  final _shorebirdService = ShorebirdService();
+  int? _installedBuild;
   bool _checkingUpdate = false;
   DateTime? _lastUpdateCheck;
   int _activeTab = 0;
@@ -194,9 +197,25 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   RealtimeChannel? _realtimeSubscription;
   late final AppLifecycleListener _lifecycleListener;
 
+  String get _versionDisplay {
+    final buildLabel =
+        _installedBuild != null ? 'v1.0.1+$_installedBuild' : 'v1.0.1';
+    return '$buildLabel · ${_shorebirdService.patchLabel}';
+  }
+
   @override
   void initState() {
     super.initState();
+    unawaited(_shorebirdService.init().then((_) {
+      if (mounted) setState(() {});
+    }));
+    if (_supportsAppUpdate) {
+      _updateChannel.invokeMethod<int>('installedBuild').then((build) {
+        if (mounted && build != null) {
+          setState(() => _installedBuild = build);
+        }
+      });
+    }
     if (_supportsAppUpdate && widget.catalogClient != null) {
       _updateChannel.setMethodCallHandler((call) async {
         if (mounted && call.method == 'updateProgress') {
@@ -209,11 +228,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     _lifecycleListener = AppLifecycleListener(onResume: () {
       unawaited(_checkAccountStatus());
       unawaited(_checkAppUpdate());
+      unawaited(_shorebirdService.checkForUpdatesInBackground());
     });
     _setupAccountWatchdog();
     unawaited(_checkAccountStatus());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_checkAppUpdate());
+      if (mounted) {
+        unawaited(_checkAppUpdate());
+        unawaited(_shorebirdService.checkForUpdatesInBackground());
+      }
     });
   }
 
@@ -303,6 +326,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     try {
       final installed =
           await _updateChannel.invokeMethod<int>('installedBuild');
+      if (installed != null && mounted) {
+        setState(() => _installedBuild = installed);
+      }
       if (installed == null) {
         AppLogger.record(LogEvent.appUpdateCheck, LogCategory.lifecycle,
             LogOutcome.unavailable,
@@ -694,72 +720,118 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       backgroundColor: AppTheme.surfaceLight,
       drawer: Drawer(
         child: SafeArea(
-          child: ListView(
+          child: Column(
             children: [
-              if (_supportsAppUpdate && widget.catalogClient != null)
-                ListTile(
-                  leading: const Icon(Icons.system_update),
-                  title: const Text('Check for Updates'),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    unawaited(_checkAppUpdate(manual: true));
-                  },
-                ),
-              if (_supportsAppUpdate && kDebugMode)
-                ListTile(
-                  leading: const Icon(Icons.system_update),
-                  title: const Text('Preview update popup'),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    unawaited(_showUpdateDialog(999, preview: true));
-                  },
-                ),
-              if (widget.adminClient != null)
-                ListTile(
-                    leading: const Icon(Icons.manage_accounts),
-                    title: const Text('User Management'),
-                    onTap: () {
-                      final nav = Navigator.of(context);
-                      nav.pop();
-                      nav.push(MaterialPageRoute<void>(
-                          builder: (_) => UserManagementScreen(
-                              client: widget.adminClient!)));
-                    }),
-              if (_canViewStock)
-                ListTile(
-                  leading: const Icon(LucideIcons.boxes),
-                  title: const Text('Stock & Series Explorer'),
-                  onTap: () {
-                    final nav = Navigator.of(context);
-                    final cubit = context.read<DashboardCubit>();
-                    nav.pop();
-                    nav.push(MaterialPageRoute<void>(
-                      builder: (_) => StockExplorerScreen(
-                        dashboardCubit: cubit,
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    if (_supportsAppUpdate && widget.catalogClient != null)
+                      ListTile(
+                        leading: const Icon(Icons.system_update),
+                        title: const Text('Check for Updates'),
+                        subtitle: _shorebirdService.isAvailable
+                            ? Text(_shorebirdService.patchLabel)
+                            : null,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          unawaited(_checkAppUpdate(manual: true));
+                          unawaited(
+                              _shorebirdService.checkForUpdatesInBackground());
+                        },
                       ),
-                    ));
-                  },
+                    if (_supportsAppUpdate && kDebugMode)
+                      ListTile(
+                        leading: const Icon(Icons.system_update),
+                        title: const Text('Preview update popup'),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          unawaited(_showUpdateDialog(999, preview: true));
+                        },
+                      ),
+                    if (widget.adminClient != null)
+                      ListTile(
+                          leading: const Icon(Icons.manage_accounts),
+                          title: const Text('User Management'),
+                          onTap: () {
+                            final nav = Navigator.of(context);
+                            nav.pop();
+                            nav.push(MaterialPageRoute<void>(
+                                builder: (_) => UserManagementScreen(
+                                    client: widget.adminClient!)));
+                          }),
+                    if (_canViewStock)
+                      ListTile(
+                        leading: const Icon(LucideIcons.boxes),
+                        title: const Text('Stock & Series Explorer'),
+                        onTap: () {
+                          final nav = Navigator.of(context);
+                          final cubit = context.read<DashboardCubit>();
+                          nav.pop();
+                          nav.push(MaterialPageRoute<void>(
+                            builder: (_) => StockExplorerScreen(
+                              dashboardCubit: cubit,
+                            ),
+                          ));
+                        },
+                      ),
+                    ListTile(
+                      leading: const Icon(Icons.menu_book_outlined),
+                      title: const Text('Scanner Manual'),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        navigator.push<void>(MaterialPageRoute(
+                          builder: (_) => const ScannerManualPage(),
+                        ));
+                      },
+                    ),
+                    if (widget.onSignOut != null)
+                      ListTile(
+                        leading: const Icon(Icons.logout),
+                        title: const Text('Sign out'),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          widget.onSignOut!();
+                        },
+                      ),
+                  ],
                 ),
-              ListTile(
-                leading: const Icon(Icons.menu_book_outlined),
-                title: const Text('Scanner Manual'),
-                onTap: () {
-                  final navigator = Navigator.of(context);
-                  navigator.pop();
-                  navigator.push<void>(MaterialPageRoute(
-                    builder: (_) => const ScannerManualPage(),
-                  ));
-                },
               ),
-              if (widget.onSignOut != null)
-                ListTile(
-                  leading: const Icon(Icons.logout),
-                  title: const Text('Sign out'),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    widget.onSignOut!();
-                  },
+              const Divider(height: 1),
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Sunvine Scanner Bridge',
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.textDark,
+                                    ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _versionDisplay,
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: AppTheme.textMuted,
+                                      fontSize: 11,
+                                    ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),

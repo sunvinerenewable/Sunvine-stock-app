@@ -37,6 +37,7 @@ dependencies:
   material_ui: ^1.11.1
   intl: ^0.20.3
   lucide_icons_flutter: ^4.0.3
+  shorebird_code_push: ^2.0.7
 
 dev_dependencies:
   flutter_test:
@@ -51,3 +52,4 @@ flutter:
     - android/app/src/main/res/drawable-nodpi/sunvine_launcher_foreground.png
     - assets/sounds/
     - android/app/src/main/assets/master_stock_template.xlsx
+    - shorebird.yaml
