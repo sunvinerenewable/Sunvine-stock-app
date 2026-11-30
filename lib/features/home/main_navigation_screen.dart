@@ -25,6 +25,143 @@ import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 import 'package:sunvine_scanner/shared/widgets/app_dropdown.dart';
 import 'package:sunvine_scanner/shared/widgets/app_toast.dart';
 
+enum UpdateDialogOutcome { later, updated, dismissed }
+
+Future<UpdateDialogOutcome> showAppUpdateDialog(
+  BuildContext context,
+  int build, {
+  bool preview = false,
+  Future<String?> Function()? download,
+  ValueNotifier<int?>? updateProgress,
+}) async {
+  var busy = false;
+  var retryInstall = false;
+  var lastResult = '';
+  var status = 'Build $build is available to install.';
+  final outcome = await showDialog<UpdateDialogOutcome>(
+    context: context,
+    barrierDismissible: !busy,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setState) => PopScope(
+        canPop: !busy,
+        child: AlertDialog(
+          title: const Text('Update available'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(preview ? '$status This is a preview.' : status),
+              if (busy)
+                ValueListenableBuilder<int?>(
+                  valueListenable: updateProgress ?? ValueNotifier<int?>(null),
+                  builder: (context, progress, _) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(height: 12),
+                      LinearProgressIndicator(
+                        value: progress == null ? null : progress / 100,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(progress == null
+                          ? 'Preparing update…'
+                          : progress == 100
+                              ? 'Verifying APK and opening installer…'
+                              : '$progress%'),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            if (preview)
+              TextButton(
+                onPressed: () => Navigator.pop(
+                    dialogContext, UpdateDialogOutcome.dismissed),
+                child: const Text('Close preview'),
+              )
+            else ...[
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => Navigator.pop(
+                        dialogContext, UpdateDialogOutcome.later),
+                child: const Text('Later'),
+              ),
+              TextButton(
+                onPressed: busy || download == null
+                    ? null
+                    : () async {
+                        try {
+                          final cubit = context.read<ContinuousScannerCubit?>();
+                          if (cubit != null && cubit.state.isSaving) {
+                            setState(() {
+                              status =
+                                  'Stock submission in progress. Please wait.';
+                            });
+                            return;
+                          }
+                        } catch (_) {}
+
+                        if (updateProgress != null) {
+                          updateProgress.value = null;
+                        }
+                        setState(() => busy = true);
+                        var message =
+                            'Could not prepare the update. Try again.';
+                        try {
+                          final result = await download();
+                          if (result == 'current' || result == 'installed') {
+                            if (dialogContext.mounted) {
+                              Navigator.of(dialogContext)
+                                  .pop(UpdateDialogOutcome.updated);
+                            }
+                            return;
+                          }
+                          lastResult = result ?? '';
+                          retryInstall = result == 'permission' ||
+                              result == 'cancelled' ||
+                              result == 'installer_error' ||
+                              result == 'installer_opened';
+                          message = switch (result) {
+                            'permission' =>
+                              'Allow "Install unknown apps" for Sunvine Scanner to continue.',
+                            'cancelled' =>
+                              'Installation was cancelled. Your verified download is ready to install.',
+                            'installer_error' =>
+                              'Android could not complete installation. Try installing again.',
+                            'installer_opened' =>
+                              'Confirm the update in the Android installer.',
+                            _ => message,
+                          };
+                        } on PlatformException catch (error) {
+                          message = error.message ?? message;
+                        } catch (_) {
+                          // Keep the update dialog available for retry.
+                        }
+                        if (!dialogContext.mounted) return;
+                        setState(() {
+                          busy = false;
+                          status = message;
+                        });
+                      },
+                child: Text(busy
+                    ? 'Updating…'
+                    : retryInstall
+                        ? (lastResult == 'permission'
+                            ? 'Grant permission'
+                            : 'Install update')
+                        : 'Update now'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+  return outcome ??
+      (preview ? UpdateDialogOutcome.dismissed : UpdateDialogOutcome.later);
+}
+
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({
     super.key,
@@ -80,6 +217,57 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     });
   }
 
+  int? _sessionDeferredVersion;
+  DateTime? _sessionDeferredUntil;
+
+  Future<bool> _isVersionDeferred(int version) async {
+    final now = DateTime.now();
+    if (_sessionDeferredVersion == version &&
+        _sessionDeferredUntil != null &&
+        now.isBefore(_sessionDeferredUntil!)) {
+      return true;
+    }
+    try {
+      final isDeferred = await _updateChannel.invokeMethod<bool>('isDeferred', {
+        'version': version,
+      });
+      return isDeferred == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _deferUpdate(int version) async {
+    final until = DateTime.now().add(const Duration(hours: 24));
+    _sessionDeferredVersion = version;
+    _sessionDeferredUntil = until;
+    try {
+      await _updateChannel.invokeMethod<bool>('rememberDeferred', {
+        'version': version,
+        'until': until.millisecondsSinceEpoch,
+      });
+    } catch (_) {
+      // In-memory deferral remains active for session.
+    }
+  }
+
+  bool _isSafeToPromptUpdate() {
+    if (!mounted) return false;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return false;
+    if (_activeTab != 0) return false;
+    try {
+      final cubit = context.read<ContinuousScannerCubit?>();
+      if (cubit != null) {
+        final state = cubit.state;
+        if (state.isSaving || state.isReading || state.stagingItems.isNotEmpty) {
+          return false;
+        }
+      }
+    } catch (_) {}
+    return true;
+  }
+
   Future<void> _checkAppUpdate({bool manual = false}) async {
     if (!_supportsAppUpdate) return;
     final client = widget.catalogClient;
@@ -103,6 +291,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           LogEvent.appUpdateCheck, LogCategory.lifecycle, LogOutcome.ignored);
       return;
     }
+    if (!manual && !_isSafeToPromptUpdate()) {
+      AppLogger.record(
+          LogEvent.appUpdateCheck, LogCategory.lifecycle, LogOutcome.ignored);
+      return;
+    }
     _lastUpdateCheck = now;
     _checkingUpdate = true;
     final operation = AppLogger.operation();
@@ -119,7 +312,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         }
         return;
       }
-      var build = await _updateChannel.invokeMethod<int>('requiredBuild') ?? 0;
+
       int? latestBuild;
       try {
         final response = await client.functions.invoke('scanner-update',
@@ -143,43 +336,50 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       }
       if (!sessionIsCurrent()) return;
 
-      if (latestBuild != null && latestBuild != build) {
-        build = latestBuild;
-        try {
-          final saved =
-              await _updateChannel.invokeMethod<bool>('rememberRequired', {
-            'version': build,
-          });
-          if (saved != true) {
-            AppLogger.record(LogEvent.appUpdateCache, LogCategory.lifecycle,
-                LogOutcome.failed,
-                level: LogLevel.warning, operation: operation);
-          }
-        } catch (error) {
-          AppLogger.record(
-              LogEvent.appUpdateCache, LogCategory.lifecycle, LogOutcome.failed,
-              level: LogLevel.warning, operation: operation, error: error);
-        }
-      }
-      if (!mounted || !sessionIsCurrent()) return;
-      AppLogger.record(LogEvent.appUpdateCheck, LogCategory.lifecycle,
-          latestBuild == null ? LogOutcome.fallback : LogOutcome.success,
-          operation: operation,
-          timed: true,
-          installedBuild: installed,
-          requiredBuild: build);
-      if (build <= installed) {
-        if (manual) {
-          if (latestBuild == null) {
-            AppToast.error(context, 'Could not check for updates. Try again.');
-          } else {
-            AppToast.success(context, 'You are up to date.');
-          }
+      if (latestBuild == null) {
+        AppLogger.record(LogEvent.appUpdateCheck, LogCategory.lifecycle,
+            LogOutcome.fallback,
+            operation: operation,
+            timed: true,
+            installedBuild: installed);
+        if (manual && mounted && sessionIsCurrent()) {
+          AppToast.error(context, 'Could not check for updates. Try again.');
         }
         return;
       }
 
-      await _showUpdateDialog(build, download: () async {
+      AppLogger.record(LogEvent.appUpdateCheck, LogCategory.lifecycle,
+          LogOutcome.success,
+          operation: operation,
+          timed: true,
+          installedBuild: installed,
+          requiredBuild: latestBuild);
+
+      if (latestBuild <= installed) {
+        if (manual && mounted && sessionIsCurrent()) {
+          AppToast.success(context, 'You are up to date.');
+        }
+        return;
+      }
+
+      if (!manual && await _isVersionDeferred(latestBuild)) {
+        AppLogger.record(LogEvent.appUpdateCheck, LogCategory.lifecycle,
+            LogOutcome.ignored,
+            operation: operation);
+        return;
+      }
+
+      if (!manual && !_isSafeToPromptUpdate()) {
+        return;
+      }
+
+      try {
+        await _updateChannel.invokeMethod<bool>('rememberRequired', {
+          'version': latestBuild,
+        });
+      } catch (_) {}
+
+      final outcome = await _showUpdateDialog(latestBuild, download: () async {
         final latest = await client.functions.invoke('scanner-update',
             body: {'action': 'check'}).timeout(const Duration(seconds: 12));
         final data = latest.data;
@@ -210,6 +410,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         });
         return result;
       });
+
+      if (outcome == UpdateDialogOutcome.later) {
+        await _deferUpdate(latestBuild);
+      }
     } catch (error) {
       AppLogger.record(
           LogEvent.appUpdateCheck, LogCategory.lifecycle, LogOutcome.failed,
@@ -225,90 +429,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     }
   }
 
-  Future<void> _showUpdateDialog(int build, {
+  Future<UpdateDialogOutcome> _showUpdateDialog(int build, {
     bool preview = false,
     Future<String?> Function()? download,
-  }) async {
-    var busy = false;
-    var retryInstall = false;
-    var lastResult = '';
-    var status = 'Download and install build $build to continue.';
-    await showDialog<void>(
-        context: context,
-        barrierDismissible: preview,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setState) => PopScope(
-            canPop: preview,
-            child: AlertDialog(
-              title: const Text('Update required'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(preview ? '$status This is a preview.' : status),
-                  if (busy)
-                    ValueListenableBuilder<int?>(
-                      valueListenable: _updateProgress,
-                      builder: (context, progress, _) => Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(height: 12),
-                          LinearProgressIndicator(
-                            value: progress == null ? null : progress / 100,
-                          ),
-                          Text(progress == null ? 'Preparing update…'
-                              : progress == 100 ? 'Verifying APK and opening installer…' : '$progress%'),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-              actions: [
-                if (preview)
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Close preview'),
-                  ),
-                TextButton(
-                  onPressed: busy || download == null ? null : () async {
-                    _updateProgress.value = null;
-                    setState(() => busy = true);
-                    var message = 'Could not prepare the update. Try again.';
-                    try {
-                      final result = await download();
-                      if (result == 'current' || result == 'installed') {
-                        if (context.mounted) Navigator.of(context).pop();
-                        return;
-                      }
-                      lastResult = result ?? '';
-                      retryInstall = result == 'permission' ||
-                          result == 'cancelled' ||
-                          result == 'installer_error' ||
-                          result == 'installer_opened';
-                      message = switch (result) {
-                        'permission' => 'Allow "Install unknown apps" for Sunvine Scanner to continue.',
-                        'cancelled' => 'Installation was cancelled. Your verified download is ready to install.',
-                        'installer_error' => 'Android could not complete installation. Try installing again.',
-                        'installer_opened' => 'Confirm the update in the Android installer.',
-                        _ => message,
-                      };
-                    } on PlatformException catch (error) {
-                      message = error.message ?? message;
-                    } catch (_) {
-                      // Keep the update dialog available for retry.
-                    }
-                    if (!context.mounted) return;
-                    setState(() {
-                      busy = false;
-                      status = message;
-                    });
-                  },
-                  child: Text(busy ? 'Updating…' : retryInstall ? (lastResult == 'permission' ? 'Grant permission' : 'Install update') : 'Download update'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+  }) {
+    return showAppUpdateDialog(
+      context,
+      build,
+      preview: preview,
+      download: download,
+      updateProgress: _updateProgress,
+    );
   }
 
   void _setupAccountWatchdog() {

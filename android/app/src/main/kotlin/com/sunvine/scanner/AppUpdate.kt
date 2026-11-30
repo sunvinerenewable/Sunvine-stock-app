@@ -29,22 +29,67 @@ internal class AppUpdate(private val activity: MainActivity, private val channel
     private val build get() = PackageInfoCompat.getLongVersionCode(installed)
     private var pendingInstall: MethodChannel.Result? = null
 
+    private fun cleanupObsolete() {
+        try {
+            val currentBuild = build
+            val now = System.currentTimeMillis()
+            val editor = preferences.edit()
+            var changed = false
+            val deferredVersion = preferences.getLong("deferred_version", 0)
+            val deferredUntil = preferences.getLong("deferred_until", 0)
+            if (deferredVersion in 1..currentBuild || (deferredUntil in 1..now)) {
+                editor.remove("deferred_version").remove("deferred_until")
+                changed = true
+            }
+            val required = preferences.getLong("required", 0)
+            if (required in 1..currentBuild) {
+                editor.remove("required")
+                changed = true
+                if (!busy.get()) File(directory, "update.apk").delete()
+            }
+            if (changed) editor.apply()
+        } catch (_: Exception) {}
+    }
+
     fun bind() {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "installedBuild" -> result.success(
-                    if (activity.packageName == "com.sunvine.scanner") build else null)
+                "installedBuild" -> {
+                    cleanupObsolete()
+                    result.success(
+                        if (activity.packageName == "com.sunvine.scanner") build else null)
+                }
                 "requiredBuild" -> {
-                    val required = preferences.getLong("required", 0)
-                    if (required <= build) {
-                        preferences.edit().remove("required").apply()
-                        if (!busy.get()) File(directory, "update.apk").delete()
-                    }
-                    result.success(required)
+                    cleanupObsolete()
+                    result.success(preferences.getLong("required", 0))
                 }
                 "rememberRequired" -> {
                     val version = (call.argument<Number>("version") ?: 0).toLong()
                     result.success(preferences.edit().putLong("required", version).commit())
+                }
+                "isDeferred" -> {
+                    cleanupObsolete()
+                    val version = (call.argument<Number>("version") ?: 0).toLong()
+                    val deferredVersion = preferences.getLong("deferred_version", 0)
+                    val deferredUntil = preferences.getLong("deferred_until", 0)
+                    val now = System.currentTimeMillis()
+                    val isDeferred = version > 0 && version == deferredVersion && deferredUntil > now
+                    result.success(isDeferred)
+                }
+                "rememberDeferred" -> {
+                    val version = (call.argument<Number>("version") ?: 0).toLong()
+                    val until = (call.argument<Number>("until") ?: 0).toLong()
+                    val now = System.currentTimeMillis()
+                    if (version > build && until > now) {
+                        result.success(
+                            preferences.edit()
+                                .putLong("deferred_version", version)
+                                .putLong("deferred_until", until)
+                                .commit()
+                        )
+                    } else {
+                        result.success(false)
+                    }
                 }
                 "installUpdate" -> {
                     val url = call.argument<String>("url").orEmpty()
