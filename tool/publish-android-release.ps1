@@ -7,6 +7,18 @@ param(
 $ErrorActionPreference = 'Stop'
 $repository = 'sunvinerenewable/Sunvine-stock-app'
 $certificate = '92ff7d8586f0b30314ad6079f8c0d854516536b3867ec1fe28af6db5d725c407'
+
+$shorebird = Get-Command 'shorebird' -ErrorAction SilentlyContinue
+if (-not $shorebird) {
+    $shorebirdPath = Join-Path $env:USERPROFILE '.shorebird\bin\shorebird.ps1'
+    if (Test-Path -LiteralPath $shorebirdPath -PathType Leaf) {
+        $shorebird = $shorebirdPath
+    } else {
+        throw 'Shorebird CLI not found. Run the Shorebird installer or add it to PATH.'
+    }
+} else {
+    $shorebird = $shorebird.Source
+}
 if (-not $AndroidSdk) { $AndroidSdk = Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
 $buildTools = Join-Path $AndroidSdk 'build-tools/36.0.0'
 $signer = Join-Path $buildTools 'apksigner.bat'
@@ -57,8 +69,12 @@ $tagNames = gh api "repos/$repository/tags?per_page=100" --paginate --jq '.[].na
     $apkDir = 'build/app/outputs/flutter-apk'
     $apk = Join-Path $apkDir "Sunvine-Scanner-$buildCode.apk"
 
-    flutter build apk --release --dart-define-from-file=.env "--build-name=$versionName" "--build-number=$buildCode"
-    if ($LASTEXITCODE -ne 0) { throw 'Flutter release build failed.' }
+    Write-Host "Updating pubspec.yaml version to $versionName+$buildCode..."
+    (Get-Content pubspec.yaml) -replace '^version:\s*.+$', "version: $versionName+$buildCode" | Set-Content pubspec.yaml
+
+    Write-Host "Building Shorebird release APK ($versionName+$buildCode)..."
+    & $shorebird release android --artifact=apk --flutter-version=3.50.1 -- --dart-define-from-file=.env
+    if ($LASTEXITCODE -ne 0) { throw 'Shorebird release build failed.' }
     & $signer sign --ks $keystore --ks-key-alias sunvine --out $apk (Join-Path $apkDir 'app-release.apk')
     if ($LASTEXITCODE -ne 0) { throw 'APK signing failed.' }
     $signature = & $signer verify --print-certs $apk
