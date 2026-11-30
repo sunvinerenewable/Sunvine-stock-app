@@ -42,7 +42,7 @@ try {
     }
 
     Write-Host "Building and registering Shorebird base release for Android ($fullVersion)..."
-    & $shorebird release android --artifact=apk -- --dart-define-from-file=.env
+    & $shorebird release android --artifact=apk --flutter-version=3.50.1 -- --dart-define-from-file=.env
     if ($LASTEXITCODE -ne 0) {
         throw 'Shorebird release command failed.'
     }

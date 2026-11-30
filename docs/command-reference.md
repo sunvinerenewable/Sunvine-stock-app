@@ -160,8 +160,8 @@ Shorebird delivers instant Dart and UI updates silently to warehouse devices wit
 | Purpose | NPM Shortcut | Tool Script | Original Shorebird CLI Command |
 | --- | --- | --- | --- |
 | **Verify setup** | `npm run app:patch -- -DryRun` | `node tool/publish-android-patch.mjs -DryRun` | `shorebird doctor` |
-| **Publish OTA patch** | `npm run app:patch` | `node tool/publish-android-patch.mjs` | `shorebird patch android --release-version 1.0.1+19 -- --dart-define-from-file=.env` |
-| **Build base release** | `npm run app:release` | `node tool/publish-android-shorebird-release.mjs` | `shorebird release android --artifact=apk -- --dart-define-from-file=.env` |
+| **Publish OTA patch** | `npm run app:patch` | `node tool/publish-android-patch.mjs` | `shorebird patch android --release-version 1.0.1+19 --flutter-version=3.50.1 -- --dart-define-from-file=.env` |
+| **Build base release** | `npm run app:release` | `node tool/publish-android-shorebird-release.mjs` | `shorebird release android --artifact=apk --flutter-version=3.50.1 -- --dart-define-from-file=.env` |
 | **Preview patch** | - | - | `shorebird preview` |
 | **List releases** | - | - | `shorebird releases list` |
 | **List patches** | - | - | `shorebird patches list` |
