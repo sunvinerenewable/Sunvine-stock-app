@@ -381,5 +381,68 @@ void main() {
       expect(corrected.hasInwardSpecification, isFalse);
       expect(corrected.stagingItems.single['rawSerial'], '00AbC');
     });
+
+    test('BrandService.brandsFor includes BOTH productType for both PANEL and INVERTER', () {
+      final catalog = BrandService();
+      final previous = [...catalog.brandsFor('PANEL'), ...catalog.brandsFor('INVERTER')];
+      const dualBrand = BrandModel(
+        id: 'dual-1',
+        name: 'Dual Brand Solar',
+        productType: 'BOTH',
+        dcrWattages: ['550W'],
+        nonDcrWattages: ['5kW'],
+        isActive: true,
+      );
+      catalog.setCachedBrands([...previous, dualBrand]);
+      addTearDown(() => catalog.setCachedBrands(previous));
+
+      expect(catalog.brandsFor('PANEL').any((b) => b.name == 'Dual Brand Solar'), isTrue);
+      expect(catalog.brandsFor('INVERTER').any((b) => b.name == 'Dual Brand Solar'), isTrue);
+    });
+
+    test('Switching inward sub-batch keeps staging items itemType and dcrType in sync', () async {
+      final mock = MockSupabaseService();
+      final cubit = ContinuousScannerCubit(mock);
+      cubit.setBrand('Waaree');
+      cubit.setWattageOrCap('540W');
+
+      await cubit.processBarcode('TEST_PANEL_SERIAL_01');
+      expect(cubit.state.stagingItems.length, 1);
+      expect(cubit.state.stagingItems.first['itemType'], 'PANEL');
+      expect(cubit.state.stagingItems.first['dcrType'], 'DCR');
+
+      // Switch to Inverter sub-batch: items in tray sync to INVERTER
+      cubit.setInwardSubBatch(InwardSubBatch.inverter);
+      expect(cubit.state.inwardSubBatch, InwardSubBatch.inverter);
+      expect(cubit.state.stagingItems.first['itemType'], 'INVERTER');
+      expect(cubit.state.stagingItems.first['dcrType'], 'NON_DCR');
+      expect(cubit.state.inverterCount, 1);
+      expect(cubit.state.panelCount, 0);
+    });
+
+    test('Inverter decimal capacity parses correctly to wattageWp without 10x error', () async {
+      final catalog = BrandService();
+      const invBrand = BrandModel(
+        id: 'vsole-1',
+        name: 'Vsole',
+        productType: 'INVERTER',
+        defaultCapacity: '3.3kW',
+        nonDcrWattages: ['3.3kW', '5kW'],
+        isActive: true,
+      );
+      catalog.setCachedBrands([invBrand]);
+
+      final mock = MockSupabaseService();
+      final cubit = ContinuousScannerCubit(mock);
+      cubit.setInwardSubBatch(InwardSubBatch.inverter);
+      cubit.setBrand('Vsole');
+      cubit.setWattageOrCap('3.3kW');
+
+      await cubit.processBarcode('VSOLE_INV_01');
+      expect(cubit.state.stagingItems.length, 1);
+      final item = cubit.state.stagingItems.first;
+      expect(item['wattageWp'], 3300);
+      expect(item['itemType'], 'INVERTER');
+    });
   });
 }

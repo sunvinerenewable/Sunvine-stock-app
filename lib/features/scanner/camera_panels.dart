@@ -242,8 +242,21 @@ Widget buildLatestScannedCard({
   final brand = item['brand'] as String? ?? '';
   final watt = item['wattageOrCapacity'] as String? ?? '';
   final dcr = item['dcrType'] as String? ?? '';
+  final isPanel = (item['itemType'] as String? ?? 'PANEL') == 'PANEL';
   final isProvisional = item['status'] == 'PROVISIONAL';
   final isVerifying = item['status'] == 'VERIFYING';
+
+  final details = <String>[];
+  if (brand.isNotEmpty) details.add(brand);
+  if (watt.isNotEmpty) details.add(watt);
+  if (isPanel && dcr.isNotEmpty) details.add('($dcr)');
+  final subtitleText = isVerifying
+      ? 'Verifying with inventory...'
+      : isProvisional
+          ? 'Provisional (offline scan)'
+          : details.isEmpty
+              ? (isPanel ? 'Panel' : 'Inverter')
+              : details.join(' · ');
 
   return Container(
     padding: const EdgeInsets.all(12),
@@ -303,11 +316,7 @@ Widget buildLatestScannedCard({
               ),
               const SizedBox(height: 3),
               Text(
-                isVerifying
-                    ? 'Verifying with inventory...'
-                    : isProvisional
-                        ? 'Provisional (offline scan)'
-                        : '$brand · $watt ($dcr)',
+                subtitleText,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.7),
                   fontSize: 11,

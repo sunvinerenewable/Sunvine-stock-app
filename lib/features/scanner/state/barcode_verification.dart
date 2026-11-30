@@ -204,10 +204,7 @@ class BarcodeVerification {
     final feedback = ScanFeedback();
     final isPanel = _host.state.productType != 'INVERTER';
     final dcr = isPanel ? _host.state.dcrType : 'NON_DCR';
-    final capacity = int.tryParse(
-          _host.state.wattageOrCap.replaceAll(RegExp(r'[^0-9]'), ''),
-        ) ??
-        550;
+    final watts = _host.state.inwardWatts ?? (isPanel ? 550 : 5000);
 
     for (final e in toCheck) {
       final raw = e['raw']!;
@@ -223,7 +220,7 @@ class BarcodeVerification {
           'itemType': isPanel ? 'PANEL' : 'INVERTER',
           'brand': _host.state.brand,
           'wattageOrCapacity': _host.state.wattageOrCap,
-          'wattageWp': isPanel ? capacity : capacity * 1000,
+          'wattageWp': watts,
           'dcrType': dcr,
           'scannedAt': DateTime.now().toIso8601String(),
           'status': 'VERIFYING',
@@ -233,10 +230,10 @@ class BarcodeVerification {
           'id': norm,
           'rawSerial': raw,
           'serialNormalized': norm,
-          'itemType': 'PANEL',
+          'itemType': '',
           'brand': 'Checking...',
           'wattageOrCapacity': '',
-          'dcrType': 'DCR',
+          'dcrType': '',
           'scannedAt': DateTime.now().toIso8601String(),
           'status': 'VERIFYING',
         });
@@ -314,10 +311,7 @@ class BarcodeVerification {
 
     final isPanel = _host.state.productType != 'INVERTER';
     final dcr = isPanel ? _host.state.dcrType : 'NON_DCR';
-    final capacity = int.tryParse(
-          _host.state.wattageOrCap.replaceAll(RegExp(r'[^0-9]'), ''),
-        ) ??
-        550;
+    final watts = _host.state.inwardWatts ?? (isPanel ? 550 : 5000);
 
     final item = _host.state.scanMode == ScanMode.inward
         ? {
@@ -327,7 +321,7 @@ class BarcodeVerification {
             'itemType': isPanel ? 'PANEL' : 'INVERTER',
             'brand': _host.state.brand,
             'wattageOrCapacity': _host.state.wattageOrCap,
-            'wattageWp': isPanel ? capacity : capacity * 1000,
+            'wattageWp': watts,
             'dcrType': dcr,
             'scannedAt': DateTime.now().toIso8601String(),
             'status': 'VERIFYING',
@@ -336,10 +330,10 @@ class BarcodeVerification {
             'id': norm,
             'rawSerial': raw,
             'serialNormalized': norm,
-            'itemType': 'PANEL',
+            'itemType': '',
             'brand': 'Checking...',
             'wattageOrCapacity': '',
-            'dcrType': 'DCR',
+            'dcrType': '',
             'scannedAt': DateTime.now().toIso8601String(),
             'status': 'VERIFYING',
           };

@@ -22,7 +22,7 @@ class BrandService {
   List<BrandModel> brandsFor(String productType) => _cachedBrands
       .where((brand) =>
           brand.productType == productType ||
-          (productType == 'INVERTER' && brand.productType == 'BOTH'))
+          brand.productType == 'BOTH')
       .toList();
 
   BrandModel? getBrandByName(String name, {required String productType}) =>

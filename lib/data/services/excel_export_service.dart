@@ -317,7 +317,9 @@ class ExcelExportService {
           TextCellValue(item.itemType),
           TextCellValue(item.brand),
           TextCellValue(item.wattageOrCapacity),
-          TextCellValue(item.dcrType),
+          TextCellValue(item.itemType == 'INVERTER'
+              ? 'N/A'
+              : item.dcrType.replaceAll('_', '-')),
           TextCellValue(item.scannedAt.toLocal().toString().split('.').first),
         ],
         [
@@ -512,7 +514,9 @@ class ExcelExportService {
           TextCellValue(item['itemType']?.toString() ?? 'PANEL'),
           TextCellValue(item['brand']?.toString() ?? ''),
           TextCellValue(item['wattageOrCapacity']?.toString() ?? ''),
-          TextCellValue(item['itemType'] == 'INVERTER' ? 'INVERTER' : (item['dcrType']?.toString().replaceAll('_', '-') ?? '')),
+          TextCellValue(item['itemType'] == 'INVERTER'
+              ? 'N/A'
+              : (item['dcrType']?.toString().replaceAll('_', '-') ?? '')),
           TextCellValue(item['scannedAt']?.toString() ?? ''),
         ],
         [

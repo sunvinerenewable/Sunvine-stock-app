@@ -149,6 +149,20 @@ class StagingTrayList extends StatelessWidget {
                 final brand = item['brand'] as String? ?? '';
                 final watt = item['wattageOrCapacity'] as String? ?? '';
                 final dcr = item['dcrType'] as String? ?? 'DCR';
+                final isPanel =
+                    (item['itemType'] as String? ?? 'PANEL') == 'PANEL';
+
+                final details = <String>[];
+                if (brand.isNotEmpty) details.add(brand);
+                if (watt.isNotEmpty) details.add(watt);
+                if (isPanel && dcr.isNotEmpty) details.add('($dcr)');
+                final subtitleText = isVerifying
+                    ? 'Verifying stock...'
+                    : provisional
+                        ? 'Provisional · verify online'
+                        : details.isEmpty
+                            ? (isPanel ? 'Panel' : 'Inverter')
+                            : details.join(' · ');
 
                 return Dismissible(
                   key: ValueKey(id),
@@ -200,11 +214,7 @@ class StagingTrayList extends StatelessWidget {
                       ),
                     ),
                     subtitle: Text(
-                      isVerifying
-                          ? 'Verifying stock...'
-                          : provisional
-                              ? 'Provisional · verify online'
-                              : '$brand · $watt ($dcr)',
+                      subtitleText,
                       style: TextStyle(
                         fontSize: 10,
                         color: isVerifying

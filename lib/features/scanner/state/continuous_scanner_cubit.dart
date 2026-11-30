@@ -171,6 +171,12 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
       }
     }
 
+    final updatedItems = state.stagingItems.map((item) => {
+      ...item,
+      'itemType': inverter ? 'INVERTER' : 'PANEL',
+      'dcrType': sub == InwardSubBatch.dcrPallet ? 'DCR' : 'NON_DCR',
+    }).toList();
+
     emit(state.copyWith(
       inwardSubBatch: sub,
       productType: inverter ? 'INVERTER' : 'PANEL',
@@ -178,6 +184,7 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
       brand: changedProduct ? '' : state.brand,
       wattageOrCap: changedProduct ? '' : state.wattageOrCap,
       palletCapacity: inverter ? 50 : 36,
+      stagingItems: updatedItems,
     ));
   }
 
