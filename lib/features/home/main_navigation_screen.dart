@@ -198,9 +198,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   late final AppLifecycleListener _lifecycleListener;
 
   String get _versionDisplay {
-    final buildLabel =
-        _installedBuild != null ? 'v1.0.1+$_installedBuild' : 'v1.0.1';
-    return '$buildLabel · ${_shorebirdService.patchLabel}';
+    final patch = _shorebirdService.currentPatch;
+    final versionStr = _installedBuild != null ? 'v1.0.2+$_installedBuild' : 'v1.0.2';
+    if (patch != null) {
+      return '$versionStr · patch $patch';
+    }
+    return versionStr;
   }
 
   @override
@@ -801,33 +804,26 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               const Divider(height: 1),
               Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Sunvine Scanner Bridge',
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppTheme.textDark,
-                                    ),
+                    Text(
+                      _versionDisplay,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppTheme.textMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _versionDisplay,
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: AppTheme.textMuted,
-                                      fontSize: 11,
-                                    ),
+                    ),
+                    Text(
+                      'made with ♥ by shubhhh',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppTheme.textMuted,
+                            fontSize: 11,
+                            fontStyle: FontStyle.italic,
                           ),
-                        ],
-                      ),
                     ),
                   ],
                 ),
