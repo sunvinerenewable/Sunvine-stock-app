@@ -4,16 +4,18 @@ Run these blocks in normal Windows PowerShell. Paths assume the checkout is at `
 
 ## Development and build shortcuts
 
-Run from the repository root. Flutter output streams live to the terminal, and the dev run supports hot reload and hot restart.
+Run from the repository root. Commands can be run via `npm run <script>` or directly via `node tool/...`. Flutter output streams live to the terminal, and the dev run supports hot reload and hot restart.
 
-| Command | Action |
-| --- | --- |
-| `node tool/android-app.mjs dev` | In an interactive terminal, launch the only authorized Android device or choose among several with Up/Down and Enter. Samsung `RZGYA0LA25E` is highlighted when connected and is the default in non-interactive runs. The debug build installs alongside the release app with the `com.sunvine.scanner.dev` package ID. |
-| `node tool/android-app.mjs dev -- -d <device-id>` | Launch on the selected device. Get its ID with `flutter devices`. |
-| `node tool/android-app.mjs prod` | Build the production-mode APK at `build/app/outputs/flutter-apk/app-release.apk`. |
-| `node tool/android-app.mjs sign` | Sign the last release build with the original Sunvine key, verify the signature, and check ZIP alignment. |
-| `node tool/android-app.mjs install` | Install the signed APK for the current version on the connected Android device, retaining existing app data. |
-| `node tool/android-app.mjs logs` | Stream logs from the running production app. Open it on the device first. Use Ctrl+C to stop and rerun after an app restart. |
+| NPM Shortcut | Direct Command | Action |
+| --- | --- | --- |
+| `npm run app:dev` | `node tool/android-app.mjs dev` | In an interactive terminal, launch the only authorized Android device or choose among several with Up/Down and Enter. Samsung `RZGYA0LA25E` is highlighted when connected. |
+| `npm run app:prod` | `node tool/android-app.mjs prod` | Build the production-mode APK at `build/app/outputs/flutter-apk/app-release.apk`. |
+| `npm run app:sign` | `node tool/android-app.mjs sign` | Sign the last release build with the original Sunvine key, verify the signature, and check ZIP alignment. |
+| `npm run app:install` | `node tool/android-app.mjs install` | Install the signed APK for the current version on the connected Android device, retaining existing app data. |
+| `npm run app:logs` | `node tool/android-app.mjs logs` | Stream logs from the running production app. Open it on the device first. Use Ctrl+C to stop. |
+| `npm run app:push` | `node tool/publish-android-release.mjs` | Build, sign, verify, and publish a GitHub release APK with automatic version increment. |
+| `npm run app:release` | `node tool/publish-android-shorebird-release.mjs` | Build and register a Shorebird base release APK for Android with `.env` defines. |
+| `npm run app:patch` | `node tool/publish-android-patch.mjs` | Publish an instant OTA patch to all Shorebird-enabled devices without rebuilding or reinstalling APKs. |
 
 Add `-- -d <device-id>` to the install or logs command if multiple devices are connected.
 
@@ -148,6 +150,54 @@ gh release view "v$version" --repo sunvinerenewable/Sunvine-stock-app --json url
 ```
 
 Share the release link with users who have repo access. Keep the keystore and passwords out of Git.
+
+## Shorebird Over-The-Air (OTA) updates
+
+Shorebird delivers instant Dart and UI updates silently to warehouse devices without building a new APK or requiring operators to click install.
+
+### Command comparison: NPM vs Script vs Original Shorebird CLI
+
+| Purpose | NPM Shortcut | Tool Script | Original Shorebird CLI Command |
+| --- | --- | --- | --- |
+| **Verify setup** | `npm run app:patch -- -DryRun` | `node tool/publish-android-patch.mjs -DryRun` | `shorebird doctor` |
+| **Publish OTA patch** | `npm run app:patch` | `node tool/publish-android-patch.mjs` | `shorebird patch android --release-version 1.0.1+19 -- --dart-define-from-file=.env` |
+| **Build base release** | `npm run app:release` | `node tool/publish-android-shorebird-release.mjs` | `shorebird release android --artifact=apk -- --dart-define-from-file=.env` |
+| **Preview patch** | - | - | `shorebird preview` |
+| **List releases** | - | - | `shorebird releases list` |
+| **List patches** | - | - | `shorebird patches list` |
+| **CLI login** | - | - | `shorebird login` |
+| **Account info** | - | - | `shorebird account` |
+
+### How to push an OTA patch (Daily workflow)
+
+1. Make your Dart or UI changes in the code.
+2. Run analyzer and tests:
+   ```powershell
+   flutter analyze
+   flutter test
+   ```
+3. Push the patch to Shorebird cloud:
+   ```bash
+   npm run app:patch
+   ```
+   *Or via the original CLI:*
+   ```powershell
+   shorebird patch android --release-version 1.0.1+19 -- --dart-define-from-file=.env
+   ```
+4. Devices will silently download the patch on next launch and apply it on restart. The Drawer footer will reflect `v1.0.1+19 · Patch <number> (OTA)`.
+
+### How to build a Shorebird base release (Initial setup)
+
+1. Ensure `.env` is configured.
+2. Build the base release APK:
+   ```bash
+   npm run app:release
+   ```
+   *Or via the original CLI:*
+   ```powershell
+   shorebird release android --artifact=apk -- --dart-define-from-file=.env
+   ```
+3. Install the generated APK (`build/app/outputs/flutter-apk/app-release.apk`) on warehouse phones. Subsequent updates will use `npm run app:patch`.
 
 ## Quick checks
 

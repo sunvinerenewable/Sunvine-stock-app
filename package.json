@@ -8,6 +8,8 @@
     "app:prod": "node tool/android-app.mjs prod",
     "app:sign": "node tool/android-app.mjs sign",
     "app:push": "node tool/publish-android-release.mjs",
+    "app:release": "node tool/publish-android-shorebird-release.mjs",
+    "app:patch": "node tool/publish-android-patch.mjs",
     "app:install": "node tool/android-app.mjs install",
     "app:logs": "node tool/android-app.mjs logs",
     "app:ios:test": "node tool/ios-test.mjs"
