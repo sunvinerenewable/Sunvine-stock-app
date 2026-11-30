@@ -42,7 +42,7 @@ try {
     }
 
     Write-Host "Publishing Shorebird OTA patch for Android ($fullVersion)..."
-    & $shorebird patch android --release-version $fullVersion --flutter-version=3.50.1 -- --dart-define-from-file=.env
+    & $shorebird patch android --release-version $fullVersion --allow-build-flag-diffs -- --dart-define-from-file=.env
     if ($LASTEXITCODE -ne 0) {
         throw 'Shorebird patch command failed.'
     }
