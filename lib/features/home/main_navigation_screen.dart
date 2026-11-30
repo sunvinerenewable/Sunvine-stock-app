@@ -818,7 +818,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                           ),
                     ),
                     Text(
-                      'made with ♥ by shubhhh',
+                      'made with ♥ by shubhhh.',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: AppTheme.textMuted,
                             fontSize: 11,
