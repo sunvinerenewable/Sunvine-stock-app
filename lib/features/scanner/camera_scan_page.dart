@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,7 @@ class _CameraScanPageState extends State<CameraScanPage>
   @override
   void initState() {
     super.initState();
+    WakelockPlus.enable();
     _session = CameraSession(
       camera: _camera,
       cameraOperation: _cameraOperation,
@@ -105,6 +107,7 @@ class _CameraScanPageState extends State<CameraScanPage>
     _session.dispose();
     AppLogger.record(LogEvent.cameraDispose, LogCategory.camera,
         LogOutcome.queued, operation: _cameraOperation);
+    WakelockPlus.disable();
     super.dispose();
   }
 

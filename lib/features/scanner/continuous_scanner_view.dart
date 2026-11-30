@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sunvine_scanner/core/config/supabase_config.dart';
@@ -63,6 +64,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   @override
   void initState() {
     super.initState();
+    WakelockPlus.enable();
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     _watchCatalog();
@@ -101,6 +103,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     _vehicleCtrl.dispose();
     _customerCtrl.dispose();
     _supplierCtrl.dispose();
+    WakelockPlus.disable();
     super.dispose();
   }
 
