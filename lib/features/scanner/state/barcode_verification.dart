@@ -49,7 +49,7 @@ abstract class BarcodeVerificationHost {
 }
 
 class BarcodeVerification {
-  static const int maxQueueDepth = 20;
+  static const int maxQueueDepth = 60;
   static const int maxConcurrentVerifications = 3;
 
   final BarcodeVerificationHost _host;

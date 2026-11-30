@@ -6,6 +6,7 @@ import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
 import 'package:sunvine_scanner/data/models/inventory_item_model.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
+import 'package:sunvine_scanner/features/scanner/state/barcode_verification.dart';
 
 // Mock SupabaseService for unit testing
 class MockSupabaseService extends SupabaseService {
@@ -294,17 +295,25 @@ void main() {
     test('Bounded queue prevents silent dropping by issuing overload warning', () async {
       mockSupabase.lookupDelayMs = 1000; // Hold lookups in flight
 
-      // Push 20 items to fill the queue
-      for (int i = 1; i <= 20; i++) {
+      // Push maxQueueDepth items to fill the queue
+      for (int i = 1; i <= BarcodeVerification.maxQueueDepth; i++) {
         await cubit.processBarcode('QUEUE_ITEM_$i');
       }
-      expect(cubit.state.stagingItems.length, 20);
+      expect(cubit.state.stagingItems.length, BarcodeVerification.maxQueueDepth);
 
-      // Attempt 21st item: queue capacity exceeded
-      await cubit.processBarcode('QUEUE_ITEM_21');
-      expect(cubit.state.stagingItems.length, 20); // Not added
+      // Attempt next item: queue capacity exceeded
+      await cubit.processBarcode('QUEUE_ITEM_${BarcodeVerification.maxQueueDepth + 1}');
+      expect(cubit.state.stagingItems.length, BarcodeVerification.maxQueueDepth); // Not added
       expect(cubit.state.lastAlert?.type, AlertType.warning);
       expect(cubit.state.lastAlert?.message, contains('Verification queue full'));
+    });
+
+    test('Master pallet QR with 36 serials unpacks successfully without queue overload', () async {
+      final serials36 = List.generate(36, (i) => 'WS1026907866${3560 + i}').join('\n');
+      await cubit.processBarcode(serials36);
+
+      expect(cubit.state.stagingItems.length, 36);
+      expect(cubit.state.lastAlert?.type, isNot(AlertType.warning));
     });
 
     test('Two distinct labels under slow network conditions are both staged immediately without blocking', () async {
