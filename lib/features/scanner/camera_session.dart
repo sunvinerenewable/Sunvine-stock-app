@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +13,6 @@ class CameraSession {
     required this.diagnostics,
     required this.isMounted,
     required this.isDialogOpen,
-    required this.onFlashChanged,
     required this.onSubmitBarcode,
   });
 
@@ -23,7 +21,6 @@ class CameraSession {
   final bool diagnostics;
   final bool Function() isMounted;
   final bool Function() isDialogOpen;
-  final void Function(Color? color) onFlashChanged;
   final Future<void> Function(String raw) onSubmitBarcode;
 
   LogOperation? _firstCandidate;
@@ -31,19 +28,18 @@ class CameraSession {
   int _suppressedHeld = 0;
   int _suppressedBusy = 0;
   int _suppressedCooldown = 0;
-  static const _scanGapMs = 1500;
+  static const _scanGapMs = 200;
   static const _labelAbsentMs = 750;
   final Stopwatch _scanClock = Stopwatch()..start();
   final Map<String, int> _lastSeenSubmittedLabels = {};
   int _nextScanAt = 0;
   bool _submittingScan = false;
-  Timer? _flashTimer;
 
   void queue(Future<void> Function() work) {
     _cameraWork = _cameraWork.then((_) => work()).catchError((Object err) {
-      AppLogger.record(LogEvent.cameraError, LogCategory.camera,
-          LogOutcome.failed, level: LogLevel.error,
-          operation: cameraOperation, error: err);
+      AppLogger.record(
+          LogEvent.cameraError, LogCategory.camera, LogOutcome.failed,
+          level: LogLevel.error, operation: cameraOperation, error: err);
     });
   }
 
@@ -60,10 +56,13 @@ class CameraSession {
             AppLogger.record(LogEvent.cameraStart, LogCategory.camera,
                 camera.value.isRunning ? LogOutcome.success : LogOutcome.failed,
                 level: camera.value.isRunning ? LogLevel.info : LogLevel.error,
-                operation: start, timed: true, error: error);
+                operation: start,
+                timed: true,
+                error: error);
             if (camera.value.isRunning) {
               AppLogger.record(LogEvent.cameraRoute, LogCategory.performance,
-                  LogOutcome.success, operation: cameraOperation, timed: true);
+                  LogOutcome.success,
+                  operation: cameraOperation, timed: true);
             }
             _firstCandidate = diagnostics && camera.value.isRunning
                 ? AppLogger.operation(parent: cameraOperation)
@@ -72,27 +71,22 @@ class CameraSession {
         } else {
           if (camera.value.isRunning) {
             await camera.stop();
-            AppLogger.record(LogEvent.cameraStop, LogCategory.camera,
-                LogOutcome.success, operation: cameraOperation);
+            AppLogger.record(
+                LogEvent.cameraStop, LogCategory.camera, LogOutcome.success,
+                operation: cameraOperation);
           }
         }
       });
 
   void flushSuppression() {
     if (_suppressedHeld + _suppressedBusy + _suppressedCooldown == 0) return;
-    AppLogger.record(LogEvent.scanSuppression, LogCategory.scanner,
-        LogOutcome.ignored, operation: cameraOperation,
-        cooldown: _suppressedCooldown, busy: _suppressedBusy,
+    AppLogger.record(
+        LogEvent.scanSuppression, LogCategory.scanner, LogOutcome.ignored,
+        operation: cameraOperation,
+        cooldown: _suppressedCooldown,
+        busy: _suppressedBusy,
         held: _suppressedHeld);
     _suppressedHeld = _suppressedBusy = _suppressedCooldown = 0;
-  }
-
-  void triggerFlash(Color color) {
-    _flashTimer?.cancel();
-    onFlashChanged(color);
-    _flashTimer = Timer(const Duration(milliseconds: 350), () {
-      if (isMounted()) onFlashChanged(null);
-    });
   }
 
   Future<void> onDetect(
@@ -110,8 +104,6 @@ class CameraSession {
     _lastSeenSubmittedLabels.removeWhere(
       (_, lastSeen) => now - lastSeen >= _labelAbsentMs,
     );
-    String? candidate;
-    var heldLabel = false;
 
     final previewSize = capture.size != Size.zero
         ? capture.size
@@ -153,14 +145,15 @@ class CameraSession {
       eligibleBarcodes.sort((a, b) => a.distSq.compareTo(b.distSq));
     }
 
+    // A held label at the aim point must not expose a neighboring candidate.
+    final nearest = eligibleBarcodes.firstOrNull?.clean;
+    final heldLabel = _lastSeenSubmittedLabels.containsKey(nearest);
     for (final item in eligibleBarcodes) {
       if (_lastSeenSubmittedLabels.containsKey(item.clean)) {
         _lastSeenSubmittedLabels[item.clean] = now;
-        heldLabel = true;
-      } else {
-        candidate ??= item.clean;
       }
     }
+    final candidate = heldLabel ? null : nearest;
 
     if (diagnostics) {
       if (now - _suppressionWindow >= 2000) {
@@ -179,16 +172,18 @@ class CameraSession {
     final firstCandidate = _firstCandidate;
     if (firstCandidate != null) {
       AppLogger.record(LogEvent.cameraFirstCandidate, LogCategory.performance,
-          LogOutcome.success, operation: firstCandidate, timed: true);
+          LogOutcome.success,
+          operation: firstCandidate, timed: true);
       _firstCandidate = null;
     }
     final scan = AppLogger.operation(parent: cameraOperation);
-    AppLogger.record(LogEvent.scanCandidate, LogCategory.scanner,
-        LogOutcome.started, operation: scan);
+    AppLogger.record(
+        LogEvent.scanCandidate, LogCategory.scanner, LogOutcome.started,
+        operation: scan);
     _lastSeenSubmittedLabels[candidate] = now;
     _submittingScan = true;
     try {
-      await scan.run(() => onSubmitBarcode(candidate!));
+      await scan.run(() => onSubmitBarcode(candidate));
     } finally {
       _nextScanAt = _scanClock.elapsedMilliseconds + _scanGapMs;
       _submittingScan = false;
@@ -199,15 +194,15 @@ class CameraSession {
     queue(() async {
       if (camera.value.isRunning) {
         await camera.stop();
-        AppLogger.record(LogEvent.cameraStop, LogCategory.camera,
-            LogOutcome.success, operation: cameraOperation);
+        AppLogger.record(
+            LogEvent.cameraStop, LogCategory.camera, LogOutcome.success,
+            operation: cameraOperation);
       }
     });
   }
 
   void dispose() {
     flushSuppression();
-    _flashTimer?.cancel();
     queue(() => camera.dispose());
   }
 }

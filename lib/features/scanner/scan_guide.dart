@@ -3,13 +3,15 @@ import 'package:sunvine_scanner/app/theme.dart';
 
 class ScanGuidePainterWidget extends StatelessWidget {
   final Rect guideRect;
-  final Color? flashColor;
+  final Color flashColor;
+  final double flashStrength;
   final bool isActive;
 
   const ScanGuidePainterWidget({
     super.key,
     required this.guideRect,
     required this.flashColor,
+    required this.flashStrength,
     required this.isActive,
   });
 
@@ -19,6 +21,7 @@ class ScanGuidePainterWidget extends StatelessWidget {
       painter: GuideOverlayPainter(
         guideRect: guideRect,
         flashColor: flashColor,
+        flashStrength: flashStrength,
         isActive: isActive,
       ),
     );
@@ -27,34 +30,32 @@ class ScanGuidePainterWidget extends StatelessWidget {
 
 class GuideOverlayPainter extends CustomPainter {
   final Rect guideRect;
-  final Color? flashColor;
+  final Color flashColor;
+  final double flashStrength;
   final bool isActive;
 
   GuideOverlayPainter({
     required this.guideRect,
     required this.flashColor,
+    required this.flashStrength,
     required this.isActive,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     // 1. Semi-transparent dark mask outside guide rect
-    final screenPath =
-        Path()..addRect(Rect.fromLTWH(0, 0, size.width, size.height));
-    final holePath = Path()
-      ..addRRect(
-          RRect.fromRectAndRadius(guideRect, const Radius.circular(16)));
-    final maskPath =
-        Path.combine(PathOperation.difference, screenPath, holePath);
+    final maskPath = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addRRect(RRect.fromRectAndRadius(guideRect, const Radius.circular(16)));
 
     final dimPaint = Paint()..color = Colors.black.withValues(alpha: 0.52);
     canvas.drawPath(maskPath, dimPaint);
 
     // 2. Corner Brackets (L-shaped)
-    final cornerColor = flashColor ??
-        (isActive
-            ? AppTheme.primaryGreen
-            : Colors.white.withValues(alpha: 0.45));
+    final idleColor =
+        isActive ? AppTheme.primaryGreen : Colors.white.withValues(alpha: 0.45);
+    final cornerColor = Color.lerp(idleColor, flashColor, flashStrength)!;
 
     final cornerPaint = Paint()
       ..color = cornerColor
@@ -89,9 +90,9 @@ class GuideOverlayPainter extends CustomPainter {
         Offset(right, bottom), Offset(right, bottom - arm), cornerPaint);
 
     // 3. Flash glow inside guide on scan
-    if (flashColor != null) {
+    if (flashStrength > 0) {
       final glowPaint = Paint()
-        ..color = flashColor!.withValues(alpha: 0.18)
+        ..color = flashColor.withValues(alpha: 0.18 * flashStrength)
         ..style = PaintingStyle.fill;
       canvas.drawRRect(
         RRect.fromRectAndRadius(guideRect, const Radius.circular(16)),
@@ -104,5 +105,6 @@ class GuideOverlayPainter extends CustomPainter {
   bool shouldRepaint(GuideOverlayPainter old) =>
       old.guideRect != guideRect ||
       old.flashColor != flashColor ||
+      old.flashStrength != flashStrength ||
       old.isActive != isActive;
 }

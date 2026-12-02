@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:collection/collection.dart';
@@ -14,8 +15,6 @@ import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 
-typedef _ScanGuidePainterWidget = ScanGuidePainterWidget;
-
 class CameraScanPage extends StatefulWidget {
   const CameraScanPage({super.key});
 
@@ -24,9 +23,10 @@ class CameraScanPage extends StatefulWidget {
 }
 
 class _CameraScanPageState extends State<CameraScanPage>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late final MobileScannerController _camera = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
+    detectionTimeoutMs: 100,
     facing: CameraFacing.back,
     torchEnabled: false,
     autoStart: false,
@@ -35,7 +35,12 @@ class _CameraScanPageState extends State<CameraScanPage>
   final _cameraOperation = AppLogger.operation();
   final _diagnostics = AppLogger.verbose;
   bool _dialogOpen = false;
-  Color? _flashBorderColor;
+  late final _feedbackFade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+    value: 1,
+  );
+  Color _feedbackColor = Colors.white;
 
   late final CameraSession _session;
 
@@ -49,16 +54,14 @@ class _CameraScanPageState extends State<CameraScanPage>
       diagnostics: _diagnostics,
       isMounted: () => mounted,
       isDialogOpen: () => _dialogOpen,
-      onFlashChanged: (c) {
-        if (mounted) setState(() => _flashBorderColor = c);
-      },
       onSubmitBarcode: (candidate) async {
         final cubit = context.read<ContinuousScannerCubit>();
         await cubit.processBarcode(candidate);
       },
     );
-    AppLogger.record(LogEvent.cameraRoute, LogCategory.camera,
-        LogOutcome.started, operation: _cameraOperation);
+    AppLogger.record(
+        LogEvent.cameraRoute, LogCategory.camera, LogOutcome.started,
+        operation: _cameraOperation);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncCamera();
@@ -68,8 +71,6 @@ class _CameraScanPageState extends State<CameraScanPage>
   void _queue(Future<void> Function() work) => _session.queue(work);
 
   void _syncCamera() => _session.syncCamera();
-
-  void _triggerFlash(Color color) => _session.triggerFlash(color);
 
   Future<void> _onDetect(
     BarcodeCapture capture, {
@@ -105,8 +106,10 @@ class _CameraScanPageState extends State<CameraScanPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _session.dispose();
-    AppLogger.record(LogEvent.cameraDispose, LogCategory.camera,
-        LogOutcome.queued, operation: _cameraOperation);
+    _feedbackFade.dispose();
+    AppLogger.record(
+        LogEvent.cameraDispose, LogCategory.camera, LogOutcome.queued,
+        operation: _cameraOperation);
     WakelockPlus.disable();
     super.dispose();
   }
@@ -256,9 +259,7 @@ class _CameraScanPageState extends State<CameraScanPage>
       );
 
       if (result != null && result.isNotEmpty && mounted) {
-        await context
-            .read<ContinuousScannerCubit>()
-            .processBarcode(result);
+        await context.read<ContinuousScannerCubit>().processBarcode(result);
       }
     } finally {
       _dialogOpen = false;
@@ -267,85 +268,109 @@ class _CameraScanPageState extends State<CameraScanPage>
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<ContinuousScannerCubit, ContinuousScannerState>(
-      listenWhen: (prev, next) => prev.lastAlert != next.lastAlert,
-      listener: (_, state) {
-        final type = state.lastAlert?.type;
-        if (type == AlertType.success) _triggerFlash(AppTheme.primaryGreen);
-        if (type == AlertType.error) _triggerFlash(AppTheme.warningRed);
+    return BlocListener<ContinuousScannerCubit, ContinuousScannerState>(
+      listenWhen: (previous, next) {
+        if (next.lastAlert != null) {
+          return previous.lastAlert != next.lastAlert;
+        }
+        final latest = next.stagingItems.firstOrNull;
+        return latest?['status'] == 'VERIFYING' &&
+            !previous.stagingItems.any((item) => identical(item, latest));
       },
-      builder: (context, state) {
-        final isInward = state.scanMode == ScanMode.inward;
-        final scanned = state.stagingItems.firstOrNull;
-        final latestItem = isInward && scanned != null ? state.inwardItem(scanned) : scanned;
+      listener: (_, state) {
+        _feedbackColor = switch (state.lastAlert?.type) {
+          AlertType.success => AppTheme.primaryGreen,
+          AlertType.error => AppTheme.warningRed,
+          AlertType.warning => Colors.amber,
+          _ => Colors.white,
+        };
+        _feedbackFade.forward(from: 0);
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. Full-screen Camera Viewport
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final size = constraints.biggest;
+                // Android filters out decoded bounds that cross the guide.
+                final guideSide =
+                    math.min(size.width * 0.82, size.height * 0.50);
+                final guideRect = Rect.fromCenter(
+                  center: Offset(size.width / 2, size.height * 0.40),
+                  width: guideSide,
+                  height: guideSide,
+                );
 
-        return Scaffold(
-          backgroundColor: Colors.black,
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              // 1. Full-screen Camera Viewport
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final size = constraints.biggest;
-                  final guideRect = Rect.fromCenter(
-                    center: Offset(size.width / 2, size.height * 0.40),
-                    width: size.width * 0.82,
-                    height: size.height * 0.28,
-                  );
-
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      MobileScanner(
-                        controller: _camera,
-                        fit: BoxFit.cover,
-                        scanWindow: guideRect,
-                        onDetect: (capture) => _onDetect(
-                          capture,
-                          guideRect: guideRect,
-                          widgetSize: size,
-                        ),
-                        errorBuilder: (_, error, __) =>
-                            _buildCameraError(error),
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    MobileScanner(
+                      controller: _camera,
+                      fit: BoxFit.cover,
+                      scanWindow: guideRect,
+                      onDetect: (capture) => _onDetect(
+                        capture,
+                        guideRect: guideRect,
+                        widgetSize: size,
                       ),
-                      // Scan Guide overlay with Dim Mask + Corner Brackets
-                      Positioned.fill(
-                        child: _ScanGuidePainterWidget(
-                          guideRect: guideRect,
-                          flashColor: _flashBorderColor,
-                          isActive: true,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-
-              Positioned.fill(
-                child: SafeArea(
-                  top: false,
-                  bottom: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildTopBar(context, state, isInward),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          child: SingleChildScrollView(
-                            child: _buildBottomPanel(context, state, latestItem),
+                      errorBuilder: (_, error, __) => _buildCameraError(error),
+                    ),
+                    // Scan Guide overlay with Dim Mask + Corner Brackets
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: AnimatedBuilder(
+                          animation: _feedbackFade,
+                          builder: (_, __) => ScanGuidePainterWidget(
+                            guideRect: guideRect,
+                            flashColor: _feedbackColor,
+                            flashStrength: 1 - _feedbackFade.value,
+                            isActive: true,
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                  ],
+                );
+              },
+            ),
+
+            Positioned.fill(
+              child:
+                  BlocBuilder<ContinuousScannerCubit, ContinuousScannerState>(
+                builder: (context, state) {
+                  final isInward = state.scanMode == ScanMode.inward;
+                  final scanned = state.stagingItems.firstOrNull;
+                  final latestItem = isInward && scanned != null
+                      ? state.inwardItem(scanned)
+                      : scanned;
+                  return SafeArea(
+                    top: false,
+                    bottom: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildTopBar(context, state, isInward),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: SingleChildScrollView(
+                              child:
+                                  _buildBottomPanel(context, state, latestItem),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
-            ],
-          ),
-        );
-      },
+            ),
+          ],
+        ),
+      ),
     );
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:sunvine_scanner/core/logging/app_logger.dart';
 import 'package:sunvine_scanner/features/scanner/camera_session.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
@@ -74,6 +75,12 @@ void main() {
     );
 
     await tester.pumpAndSettle();
+
+    final scanner = tester.widget<MobileScanner>(find.byType(MobileScanner));
+    final window = scanner.scanWindow!;
+    expect(window.width, closeTo(window.height, 0.001));
+    expect(window.height, greaterThan(640 * 0.28));
+    expect(scanner.controller!.cameraResolution, isNull);
 
     // 1. Verify Pause and Resume buttons DO NOT EXIST anywhere
     expect(find.text('Pause'), findsNothing);
@@ -196,6 +203,46 @@ void main() {
       width: widgetSize.width * 0.82,
       height: widgetSize.height * 0.28,
     );
+
+    testWidgets('rapid intake waits for the aim to move off a held label',
+        (tester) async {
+      const first = Barcode(
+        rawValue: '000-A',
+        corners: [Offset(360, 512)],
+      );
+      const second = Barcode(
+        rawValue: '000-B',
+        corners: [Offset(440, 512)],
+      );
+      final submitted = <String>[];
+      final session = CameraSession(
+        camera: MobileScannerController(autoStart: false),
+        cameraOperation: AppLogger.operation(),
+        diagnostics: false,
+        isMounted: () => true,
+        isDialogOpen: () => false,
+        onSubmitBarcode: (serial) async => submitted.add(serial),
+      );
+      addTearDown(session.dispose);
+
+      Future<void> detect(List<Barcode> labels) => session.onDetect(
+            BarcodeCapture(barcodes: labels, size: previewSize),
+            guideRect: guideRect,
+            widgetSize: widgetSize,
+          );
+
+      await detect([first]);
+      await detect([second]);
+      expect(submitted, ['000-A']);
+
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 240));
+      });
+      await detect([second, first]);
+      expect(submitted, ['000-A']);
+      await detect([second]);
+      expect(submitted, ['000-A', '000-B']);
+    });
 
     test('accepts barcode centered inside guide rect', () {
       const insideBarcode = Barcode(

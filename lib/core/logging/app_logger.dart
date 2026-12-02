@@ -157,9 +157,19 @@ class AppLogger {
       return 'edge_function_http_${error.status}';
     }
     if (error is MobileScannerException) {
-      return error.errorCode == MobileScannerErrorCode.permissionDenied
-          ? 'camera_permission_denied'
-          : 'camera_plugin_error';
+      return switch (error.errorCode) {
+        MobileScannerErrorCode.permissionDenied => 'camera_permission_denied',
+        MobileScannerErrorCode.controllerAlreadyInitialized =>
+          'camera_already_started',
+        MobileScannerErrorCode.genericError => switch (
+              error.errorDetails?.message) {
+            'Called start() while already started' => 'camera_already_started',
+            'Error occurred when setting up camera!' => 'camera_setup_failed',
+            'No camera found or failed to open camera!' => 'camera_open_failed',
+            _ => 'camera_plugin_error',
+          },
+        _ => 'camera_plugin_error',
+      };
     }
     if (error is PostgrestException) {
       return switch (error.code) {

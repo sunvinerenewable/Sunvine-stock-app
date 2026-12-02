@@ -2,6 +2,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:sunvine_scanner/app/theme.dart';
+import 'package:sunvine_scanner/core/logging/app_logger.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
 
 Widget buildCameraTopBar({
@@ -50,8 +51,7 @@ Widget buildCameraTopBar({
             runSpacing: 2,
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color:
                       isInward ? Colors.blue.shade700 : AppTheme.primaryGreen,
@@ -165,11 +165,13 @@ Widget buildCameraBottomPanel({
           buildEmptyGuidance(state),
         ],
 
-        // Alert banner if present (Duplicate, not in stock, etc.)
-        if (state.lastAlert != null) ...[
-          const SizedBox(height: 10),
-          buildAlertStrip(state.lastAlert!),
-        ],
+        const SizedBox(height: 10),
+        SizedBox(
+          height: MediaQuery.textScalerOf(context).scale(11) * 2.5 + 16,
+          child: state.lastAlert == null
+              ? null
+              : _buildAlertStrip(state.lastAlert!),
+        ),
 
         const SizedBox(height: 12),
 
@@ -379,7 +381,7 @@ Widget buildEmptyGuidance(ContinuousScannerState state) {
   );
 }
 
-Widget buildAlertStrip(ScanAlert alert) {
+Widget _buildAlertStrip(ScanAlert alert) {
   Color bg = const Color(0xFF14532D);
   Color fg = Colors.white;
   IconData icon = LucideIcons.checkCircle;
@@ -399,57 +401,34 @@ Widget buildAlertStrip(ScanAlert alert) {
     cleanText = cleanText.substring(2).trim();
   }
 
-  final parenIdx = cleanText.indexOf('(');
-  String mainText = cleanText;
-  String? subText;
-  if (parenIdx > 0 && cleanText.endsWith(')')) {
-    mainText = cleanText.substring(0, parenIdx).trim();
-    subText = cleanText.substring(parenIdx + 1, cleanText.length - 1).trim();
-  }
-
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-    decoration: BoxDecoration(
-      color: bg.withValues(alpha: 0.85),
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 1),
-          child: Icon(icon, color: fg, size: 15),
-        ),
-        const SizedBox(width: 7),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                mainText,
-                style: TextStyle(
-                  color: fg,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  height: 1.25,
-                ),
+  return Tooltip(
+    message: cleanText,
+    excludeFromSemantics: true,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: bg.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: fg, size: 15),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              cleanText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                height: 1.25,
               ),
-              if (subText != null) ...[
-                const SizedBox(height: 1),
-                Text(
-                  subText,
-                  style: TextStyle(
-                    color: fg.withValues(alpha: 0.8),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -458,6 +437,7 @@ Widget buildCameraError({
   required MobileScannerException error,
   required VoidCallback onRestartCamera,
 }) {
+  final reason = AppLogger.errorCode(error);
   return Center(
     child: Container(
       margin: const EdgeInsets.symmetric(horizontal: 24),
@@ -475,7 +455,7 @@ Widget buildCameraError({
           Text(
             error.errorCode == MobileScannerErrorCode.permissionDenied
                 ? 'Camera permission required'
-                : 'Camera paused (${error.errorCode.name})',
+                : 'Could not open the camera',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 14,
@@ -483,6 +463,15 @@ Widget buildCameraError({
             ),
             textAlign: TextAlign.center,
           ),
+          if (reason != null &&
+              error.errorCode != MobileScannerErrorCode.permissionDenied) ...[
+            const SizedBox(height: 6),
+            Text(
+              reason,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ],
           const SizedBox(height: 14),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
