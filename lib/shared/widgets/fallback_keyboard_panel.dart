@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:sunvine_scanner/app/theme.dart';
 
 class FallbackKeyboardPanel extends StatelessWidget {
   const FallbackKeyboardPanel({
@@ -47,7 +48,16 @@ class FallbackKeyboardPanel extends StatelessWidget {
           color: const Color(0xff202a26),
           child: SafeArea(
             top: false,
-            child: Column(
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: AppTheme.bottomBarClearance(
+                  context,
+                  extra: 6.0,
+                  minClearance: 16.0,
+                ),
+              ),
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final row in rows)
@@ -86,6 +96,7 @@ class FallbackKeyboardPanel extends StatelessWidget {
                   _key('Hide', onDismiss, icon: Icons.keyboard_hide_outlined),
                 ]),
               ],
+            ),
             ),
           ),
         ),

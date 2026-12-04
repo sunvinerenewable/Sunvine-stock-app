@@ -723,6 +723,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       backgroundColor: AppTheme.surfaceLight,
       drawer: Drawer(
         child: SafeArea(
+          minimum: EdgeInsets.only(
+            bottom: AppTheme.bottomBarClearance(
+              context,
+              extra: 8.0,
+              minClearance: 16.0,
+            ),
+          ),
           child: Column(
             children: [
               Expanded(
@@ -890,6 +897,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           ? null
           : SafeArea(
               top: false,
+              minimum: EdgeInsets.only(
+                bottom: AppTheme.bottomBarClearance(
+                  context,
+                  extra: 12.0,
+                  minClearance: 24.0,
+                ),
+              ),
               child: BlocSelector<ContinuousScannerCubit,
                   ContinuousScannerState, int>(
                 selector: (state) => state.stagingItems.length,

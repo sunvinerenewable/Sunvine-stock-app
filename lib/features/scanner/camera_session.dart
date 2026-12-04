@@ -1,4 +1,7 @@
 import 'dart:math';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -7,6 +10,9 @@ import 'package:sunvine_scanner/core/logging/app_logger.dart';
 class CameraSession {
   static Future<void> _cameraWork = Future.value();
 
+  @visibleForTesting
+  static Future<void> flushQueueForTest() => _cameraWork;
+
   CameraSession({
     required this.camera,
     required this.cameraOperation,
@@ -14,14 +20,49 @@ class CameraSession {
     required this.isMounted,
     required this.isDialogOpen,
     required this.onSubmitBarcode,
+    this.onAmbiguityChanged,
+    this.onCreateController,
+    this.onControllerReplaced,
+    this.onCameraStarted,
   });
 
-  final MobileScannerController camera;
+  MobileScannerController camera;
   final LogOperation cameraOperation;
   final bool diagnostics;
   final bool Function() isMounted;
   final bool Function() isDialogOpen;
   final Future<void> Function(String raw) onSubmitBarcode;
+  final void Function(bool ambiguous)? onAmbiguityChanged;
+  final MobileScannerController Function()? onCreateController;
+  final VoidCallback? onControllerReplaced;
+  final VoidCallback? onCameraStarted;
+
+  static const double _ambiguityMarginPx = 28.0;
+  static const MethodChannel _scannerMethodChannel =
+      MethodChannel('dev.steenbakker.mobile_scanner/scanner/method');
+
+  MobileScannerController Function()? _pendingController;
+  bool _needsNativeStop = false;
+
+  bool get _isResumed {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
+
+  Future<void> _stopCamera() async {
+    if (camera.value.isRunning) {
+      _needsNativeStop = true;
+      await camera.stop();
+      _needsNativeStop = false;
+    }
+    if (!_needsNativeStop) return;
+    await MobileScannerPlatform.instance.stop();
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      // The platform stop skips Android if its texture ID is missing.
+      await _scannerMethodChannel.invokeMethod<void>('stop');
+    }
+    _needsNativeStop = false;
+  }
 
   LogOperation? _firstCandidate;
   int _suppressionWindow = 0;
@@ -43,38 +84,59 @@ class CameraSession {
     });
   }
 
+  Future<void> _startCamera({required bool recordRoute}) async {
+    final start = AppLogger.operation(parent: cameraOperation);
+    await camera.start();
+    if (AppLogger.errorCode(camera.value.error) == 'camera_already_started') {
+      _needsNativeStop = true;
+      await _stopCamera();
+      if (!isMounted() || !_isResumed || _pendingController != null) return;
+      final factory = onCreateController;
+      if (factory != null) {
+        await camera.dispose();
+        camera = factory();
+        onControllerReplaced?.call();
+      }
+      if (isMounted() && _isResumed && _pendingController == null) {
+        await camera.start();
+        _needsNativeStop =
+            AppLogger.errorCode(camera.value.error) == 'camera_already_started';
+      }
+    }
+    final error = camera.value.error;
+    AppLogger.record(LogEvent.cameraStart, LogCategory.camera,
+        camera.value.isRunning ? LogOutcome.success : LogOutcome.failed,
+        level: camera.value.isRunning ? LogLevel.info : LogLevel.error,
+        operation: start,
+        timed: true,
+        error: error);
+    if (recordRoute && camera.value.isRunning) {
+      AppLogger.record(
+          LogEvent.cameraRoute, LogCategory.performance, LogOutcome.success,
+          operation: cameraOperation, timed: true);
+    }
+    if (camera.value.isRunning) {
+      onCameraStarted?.call();
+    }
+    _firstCandidate = diagnostics && camera.value.isRunning
+        ? AppLogger.operation(parent: cameraOperation)
+        : null;
+  }
+
   void syncCamera() => queue(() async {
-        if (!isMounted()) return;
-        final lifecycle = WidgetsBinding.instance.lifecycleState;
-        final isResumed =
-            lifecycle == null || lifecycle == AppLifecycleState.resumed;
-        if (isResumed) {
-          if (!camera.value.isRunning) {
-            final start = AppLogger.operation(parent: cameraOperation);
-            await camera.start();
-            final error = camera.value.error;
-            AppLogger.record(LogEvent.cameraStart, LogCategory.camera,
-                camera.value.isRunning ? LogOutcome.success : LogOutcome.failed,
-                level: camera.value.isRunning ? LogLevel.info : LogLevel.error,
-                operation: start,
-                timed: true,
-                error: error);
-            if (camera.value.isRunning) {
-              AppLogger.record(LogEvent.cameraRoute, LogCategory.performance,
-                  LogOutcome.success,
-                  operation: cameraOperation, timed: true);
-            }
-            _firstCandidate = diagnostics && camera.value.isRunning
-                ? AppLogger.operation(parent: cameraOperation)
-                : null;
-          }
-        } else {
-          if (camera.value.isRunning) {
-            await camera.stop();
-            AppLogger.record(
-                LogEvent.cameraStop, LogCategory.camera, LogOutcome.success,
-                operation: cameraOperation);
-          }
+        if (!isMounted() || !_isResumed) return;
+        final replacing = _pendingController != null;
+        if (replacing || _needsNativeStop) await _stopCamera();
+        if (!isMounted() || !_isResumed) return;
+        if (_pendingController != null) {
+          await camera.dispose();
+          if (!isMounted()) return;
+          camera = _pendingController!();
+          _pendingController = null;
+          onControllerReplaced?.call();
+        }
+        if (_isResumed && !camera.value.isRunning) {
+          await _startCamera(recordRoute: !replacing);
         }
       });
 
@@ -89,11 +151,31 @@ class CameraSession {
     _suppressedHeld = _suppressedBusy = _suppressedCooldown = 0;
   }
 
+  void switchController(
+    MobileScannerController Function() createController, {
+    bool syncNow = true,
+  }) {
+    _pendingController = createController;
+    _lastSeenSubmittedLabels.clear();
+    _nextScanAt = 0;
+    onAmbiguityChanged?.call(false);
+    if (syncNow) {
+      syncCamera();
+    }
+  }
+
   Future<void> onDetect(
     BarcodeCapture capture, {
     Rect? guideRect,
     Size? widgetSize,
+    MobileScannerController? sourceController,
   }) async {
+    if (sourceController != null &&
+        (!identical(sourceController, camera) ||
+            _pendingController != null ||
+            !camera.value.isRunning)) {
+      return;
+    }
     if (isDialogOpen()) return;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (!isMounted() ||
@@ -146,13 +228,23 @@ class CameraSession {
     }
 
     // A held label at the aim point must not expose a neighboring candidate.
-    final nearest = eligibleBarcodes.firstOrNull?.clean;
+    final selected = eligibleBarcodes.firstOrNull;
+    final nearest = selected?.clean;
     final heldLabel = _lastSeenSubmittedLabels.containsKey(nearest);
     for (final item in eligibleBarcodes) {
       if (_lastSeenSubmittedLabels.containsKey(item.clean)) {
         _lastSeenSubmittedLabels[item.clean] = now;
       }
     }
+    if (!heldLabel && eligibleBarcodes.length >= 2) {
+      final d1 = sqrt(eligibleBarcodes[0].distSq);
+      final d2 = sqrt(eligibleBarcodes[1].distSq);
+      if ((d2 - d1) < _ambiguityMarginPx) {
+        onAmbiguityChanged?.call(true);
+        return;
+      }
+    }
+    onAmbiguityChanged?.call(false);
     final candidate = heldLabel ? null : nearest;
 
     if (diagnostics) {
@@ -178,13 +270,35 @@ class CameraSession {
     }
     final scan = AppLogger.operation(parent: cameraOperation);
     AppLogger.record(
-        LogEvent.scanCandidate, LogCategory.scanner, LogOutcome.started,
-        operation: scan);
+      LogEvent.scanCandidate,
+      LogCategory.scanner,
+      LogOutcome.started,
+      operation: scan,
+      barcodeFormat: selected?.barcode.format.name,
+      candidateCount: eligibleBarcodes.length,
+      hasCorners: selected?.barcode.corners.isNotEmpty,
+    );
     _lastSeenSubmittedLabels[candidate] = now;
     _submittingScan = true;
+    var scanOutcome = LogOutcome.success;
+    Object? scanError;
     try {
       await scan.run(() => onSubmitBarcode(candidate));
+    } catch (err) {
+      scanOutcome = LogOutcome.failed;
+      scanError = err;
+      rethrow;
     } finally {
+      AppLogger.record(
+        LogEvent.scanCandidate,
+        LogCategory.performance,
+        scanOutcome,
+        level:
+            scanOutcome == LogOutcome.failed ? LogLevel.error : LogLevel.debug,
+        operation: scan,
+        timed: true,
+        error: scanError,
+      );
       _nextScanAt = _scanClock.elapsedMilliseconds + _scanGapMs;
       _submittingScan = false;
     }
@@ -192,18 +306,23 @@ class CameraSession {
 
   void stopCamera() {
     queue(() async {
-      if (camera.value.isRunning) {
-        await camera.stop();
-        AppLogger.record(
-            LogEvent.cameraStop, LogCategory.camera, LogOutcome.success,
-            operation: cameraOperation);
-      }
+      if (!camera.value.isRunning && !_needsNativeStop) return;
+      await _stopCamera();
+      AppLogger.record(
+          LogEvent.cameraStop, LogCategory.camera, LogOutcome.success,
+          operation: cameraOperation);
     });
   }
 
   void dispose() {
     flushSuppression();
-    queue(() => camera.dispose());
+    queue(() async {
+      try {
+        await _stopCamera();
+      } finally {
+        await camera.dispose();
+      }
+    });
   }
 }
 
@@ -217,7 +336,7 @@ bool isBarcodeInGuide({
   BoxFit fit = BoxFit.cover,
 }) {
   if (barcode.corners.isEmpty) {
-    return true;
+    return false;
   }
 
   final center = getBarcodeCenterInWidget(
@@ -227,7 +346,7 @@ bool isBarcodeInGuide({
     fit: fit,
   );
 
-  if (center == null) return true;
+  if (center == null) return false;
 
   // Barcode center must be inside the guide reticle (+8px margin for bracket stroke)
   return guideRect.inflate(8.0).contains(center);

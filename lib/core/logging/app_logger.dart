@@ -211,6 +211,9 @@ class AppLogger {
     int? installedBuild,
     int? requiredBuild,
     bool slow = false,
+    String? barcodeFormat,
+    int? candidateCount,
+    bool? hasCorners,
   }) {
     if (!verbose && level.index < LogLevel.warning.index) return;
     try {
@@ -247,6 +250,9 @@ class AppLogger {
         if (installedBuild != null) 'installed_build': installedBuild,
         if (requiredBuild != null) 'required_build': requiredBuild,
         if (slow) 'slow': true,
+        if (barcodeFormat != null) 'barcode_format': barcodeFormat,
+        if (candidateCount != null) 'candidate_count': candidateCount,
+        if (hasCorners != null) 'has_corners': hasCorners,
       };
       final sink = Zone.current[#sunvineSink] as void Function(String)? ??
           debugPrintSynchronously;

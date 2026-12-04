@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 class AppTheme {
@@ -9,6 +11,19 @@ class AppTheme {
   static const Color textMuted = Color(0xFF64748B);
   static const Color cardBorder = Color(0xFFE2E8F0);
   static const Color warningRed = Color(0xFFE11D48);
+
+  /// Clears system navigation bars (gesture pill, 2-button, or 3-button)
+  /// even when `MediaQuery.padding.bottom` is consumed or reported as zero.
+  static double bottomBarClearance(
+    BuildContext context, {
+    double extra = 16.0,
+    double minClearance = 28.0,
+  }) {
+    final media = MediaQuery.of(context);
+    final systemBottom =
+        math.max(media.viewPadding.bottom, media.padding.bottom);
+    return math.max(systemBottom + extra, minClearance);
+  }
 
   static ThemeData get lightTheme {
     return ThemeData(

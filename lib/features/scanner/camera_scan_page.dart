@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -18,22 +22,61 @@ import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 class CameraScanPage extends StatefulWidget {
   const CameraScanPage({super.key});
 
+  @visibleForTesting
+  static void resetPreferencesForTest() {
+    _CameraScanPageState._cachedSymbologyMode = null;
+    _CameraScanPageState._cachedGuideOrientation = null;
+  }
+
   @override
   State<CameraScanPage> createState() => _CameraScanPageState();
 }
 
 class _CameraScanPageState extends State<CameraScanPage>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
-  late final MobileScannerController _camera = MobileScannerController(
-    detectionSpeed: DetectionSpeed.normal,
-    detectionTimeoutMs: 100,
-    facing: CameraFacing.back,
-    torchEnabled: false,
-    autoStart: false,
-  );
+  static const _linear1DFormats = <BarcodeFormat>[
+    BarcodeFormat.code128,
+    BarcodeFormat.code39,
+    BarcodeFormat.code93,
+    BarcodeFormat.codabar,
+    BarcodeFormat.ean13,
+    BarcodeFormat.ean8,
+    BarcodeFormat.itf,
+    BarcodeFormat.upcA,
+    BarcodeFormat.upcE,
+  ];
+  static const _prefsFileName = 'scanner_camera_prefs.json';
+  static ScannerSymbologyMode? _cachedSymbologyMode;
+  static GuideOrientation? _cachedGuideOrientation;
+
+  ScannerSymbologyMode _symbologyMode =
+      _cachedSymbologyMode ?? ScannerSymbologyMode.linear1D;
+  GuideOrientation _guideOrientation =
+      _cachedGuideOrientation ?? GuideOrientation.vertical;
+  bool _userChangedMode = false;
+  bool _userChangedOrientation = false;
+  bool _preferencesReady = false;
+  double _zoomScale = 0.0;
+  double _pinchBaseZoom = 0.0;
+
+  MobileScannerController _createController(
+    ScannerSymbologyMode mode, {
+    bool torchEnabled = false,
+  }) =>
+      MobileScannerController(
+        detectionSpeed: DetectionSpeed.normal,
+        detectionTimeoutMs: 100,
+        facing: CameraFacing.back,
+        torchEnabled: torchEnabled,
+        autoStart: false,
+        formats: mode == ScannerSymbologyMode.qrCode
+            ? const <BarcodeFormat>[BarcodeFormat.qrCode]
+            : _linear1DFormats,
+      );
 
   final _cameraOperation = AppLogger.operation();
   final _diagnostics = AppLogger.verbose;
+  final ValueNotifier<bool> _ambiguousTarget = ValueNotifier<bool>(false);
   bool _dialogOpen = false;
   late final _feedbackFade = AnimationController(
     vsync: this,
@@ -47,13 +90,27 @@ class _CameraScanPageState extends State<CameraScanPage>
   @override
   void initState() {
     super.initState();
-    WakelockPlus.enable();
+    unawaited(WakelockPlus.enable().catchError((_) {}));
     _session = CameraSession(
-      camera: _camera,
+      camera: _createController(_symbologyMode),
       cameraOperation: _cameraOperation,
       diagnostics: _diagnostics,
       isMounted: () => mounted,
       isDialogOpen: () => _dialogOpen,
+      onAmbiguityChanged: (ambiguous) {
+        if (mounted && _ambiguousTarget.value != ambiguous) {
+          _ambiguousTarget.value = ambiguous;
+        }
+      },
+      onCreateController: () => _createController(_symbologyMode),
+      onControllerReplaced: () {
+        if (mounted) setState(() {});
+      },
+      onCameraStarted: () {
+        if (_zoomScale > 0.01) {
+          unawaited(_session.camera.setZoomScale(_zoomScale).catchError((_) {}));
+        }
+      },
       onSubmitBarcode: (candidate) async {
         final cubit = context.read<ContinuousScannerCubit>();
         await cubit.processBarcode(candidate);
@@ -63,24 +120,128 @@ class _CameraScanPageState extends State<CameraScanPage>
         LogEvent.cameraRoute, LogCategory.camera, LogOutcome.started,
         operation: _cameraOperation);
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await _loadCameraPrefs();
+      _preferencesReady = true;
       if (mounted) _syncCamera();
     });
   }
 
+  Future<void> _loadCameraPrefs() async {
+    if (_cachedSymbologyMode != null && _cachedGuideOrientation != null) {
+      return;
+    }
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final file = File('${dir.path}/$_prefsFileName');
+      if (!await file.exists()) return;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map<String, dynamic> || !mounted) return;
+      final savedMode = decoded['mode'] == 'qr'
+          ? ScannerSymbologyMode.qrCode
+          : ScannerSymbologyMode.linear1D;
+      final savedOrientation = decoded['oneDOrientation'] == 'horizontal'
+          ? GuideOrientation.horizontal
+          : GuideOrientation.vertical;
+      _cachedSymbologyMode ??= savedMode;
+      _cachedGuideOrientation ??= savedOrientation;
+
+      if (!_userChangedOrientation && savedOrientation != _guideOrientation) {
+        setState(() => _guideOrientation = savedOrientation);
+      }
+      if (!_userChangedMode && savedMode != _symbologyMode) {
+        _applySymbologyMode(savedMode, persist: false, syncNow: false);
+      }
+    } catch (_) {
+      // Best-effort local preference restore.
+    }
+  }
+
+  Future<void> _saveCameraPrefs() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final file = File('${dir.path}/$_prefsFileName');
+      await file.writeAsString(jsonEncode({
+        'mode': _symbologyMode == ScannerSymbologyMode.qrCode ? 'qr' : '1d',
+        'oneDOrientation': _guideOrientation == GuideOrientation.horizontal
+            ? 'horizontal'
+            : 'vertical',
+      }));
+    } catch (_) {
+      // Best-effort local preference persistence.
+    }
+  }
+
+  void _applySymbologyMode(
+    ScannerSymbologyMode nextMode, {
+    bool persist = true,
+    bool syncNow = true,
+  }) {
+    if (nextMode == _symbologyMode) return;
+    final keepTorch = _session.camera.value.torchState == TorchState.on;
+    setState(() {
+      _symbologyMode = nextMode;
+    });
+    _cachedSymbologyMode = nextMode;
+    if (persist) {
+      _userChangedMode = true;
+      _saveCameraPrefs();
+    }
+    _session.switchController(
+      () => _createController(nextMode, torchEnabled: keepTorch),
+      syncNow: syncNow,
+    );
+  }
+
+  Future<void> _setZoomScale(double nextZoom) async {
+    final clamped = nextZoom.clamp(0.0, 1.0);
+    if ((clamped - _zoomScale).abs() < 0.01) return;
+    setState(() => _zoomScale = clamped);
+    try {
+      await _session.camera.setZoomScale(clamped);
+    } catch (_) {}
+  }
+
+  void _cycleZoom() {
+    if (_zoomScale < 0.20) {
+      _setZoomScale(0.25);
+    } else if (_zoomScale < 0.45) {
+      _setZoomScale(0.50);
+    } else {
+      _setZoomScale(0.0);
+    }
+  }
+
+  void _toggleGuideOrientation() {
+    final next = _guideOrientation == GuideOrientation.vertical
+        ? GuideOrientation.horizontal
+        : GuideOrientation.vertical;
+    setState(() {
+      _guideOrientation = next;
+    });
+    _cachedGuideOrientation = next;
+    _userChangedOrientation = true;
+    _saveCameraPrefs();
+  }
+
   void _queue(Future<void> Function() work) => _session.queue(work);
 
-  void _syncCamera() => _session.syncCamera();
+  void _syncCamera() {
+    if (_preferencesReady) _session.syncCamera();
+  }
 
   Future<void> _onDetect(
     BarcodeCapture capture, {
     Rect? guideRect,
     Size? widgetSize,
+    required MobileScannerController sourceController,
   }) =>
       _session.onDetect(
         capture,
         guideRect: guideRect,
         widgetSize: widgetSize,
+        sourceController: sourceController,
       );
 
   @override
@@ -106,11 +267,12 @@ class _CameraScanPageState extends State<CameraScanPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _session.dispose();
+    _ambiguousTarget.dispose();
     _feedbackFade.dispose();
     AppLogger.record(
         LogEvent.cameraDispose, LogCategory.camera, LogOutcome.queued,
         operation: _cameraOperation);
-    WakelockPlus.disable();
+    WakelockPlus.disable().catchError((_) {});
     super.dispose();
   }
 
@@ -295,26 +457,57 @@ class _CameraScanPageState extends State<CameraScanPage>
             LayoutBuilder(
               builder: (context, constraints) {
                 final size = constraints.biggest;
-                // Android filters out decoded bounds that cross the guide.
-                final guideSide =
-                    math.min(size.width * 0.82, size.height * 0.50);
-                final guideRect = Rect.fromCenter(
-                  center: Offset(size.width / 2, size.height * 0.40),
-                  width: guideSide,
-                  height: guideSide,
-                );
+                final topSafe = MediaQuery.paddingOf(context).top + 112.0;
+                final bottomSafe =
+                    AppTheme.bottomBarClearance(context) + 128.0;
+                final availH =
+                    math.max(180.0, size.height - topSafe - bottomSafe);
+                final centerY = topSafe + availH / 2;
+                final Rect guideRect;
+                if (_symbologyMode == ScannerSymbologyMode.qrCode) {
+                  final guideSide =
+                      math.min(size.width * 0.78, availH * 0.84);
+                  guideRect = Rect.fromCenter(
+                    center: Offset(size.width / 2, centerY),
+                    width: guideSide,
+                    height: guideSide,
+                  );
+                } else if (_guideOrientation == GuideOrientation.horizontal) {
+                  guideRect = Rect.fromCenter(
+                    center: Offset(size.width / 2, centerY),
+                    width: math.min(size.width * 0.88, 420.0),
+                    height: math.min(availH * 0.46, 160.0),
+                  );
+                } else {
+                  guideRect = Rect.fromCenter(
+                    center: Offset(size.width / 2, centerY),
+                    width: math.min(size.width * 0.42, 185.0),
+                    height: math.min(availH * 0.88, 390.0),
+                  );
+                }
+                final controller = _session.camera;
 
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
+                return GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onScaleStart: (_) => _pinchBaseZoom = _zoomScale,
+                  onScaleUpdate: (details) {
+                    if (details.pointerCount < 2) return;
+                    _setZoomScale(
+                        _pinchBaseZoom + (details.scale - 1.0) * 0.45);
+                  },
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
                     MobileScanner(
-                      controller: _camera,
+                      key: ObjectKey(controller),
+                      controller: controller,
                       fit: BoxFit.cover,
-                      scanWindow: guideRect,
+                      scanWindow: guideRect.inflate(16.0),
                       onDetect: (capture) => _onDetect(
                         capture,
                         guideRect: guideRect,
                         widgetSize: size,
+                        sourceController: controller,
                       ),
                       errorBuilder: (_, error, __) => _buildCameraError(error),
                     ),
@@ -332,7 +525,52 @@ class _CameraScanPageState extends State<CameraScanPage>
                         ),
                       ),
                     ),
+                    Positioned(
+                      top: guideRect.bottom + 12,
+                      left: 24,
+                      right: 24,
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _ambiguousTarget,
+                        builder: (_, ambiguous, __) {
+                          if (!ambiguous) return const SizedBox.shrink();
+                          return Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade900
+                                    .withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: Colors.amber.shade300
+                                      .withValues(alpha: 0.6),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(LucideIcons.scanLine,
+                                      color: Colors.white, size: 15),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Center one barcode',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ],
+                  ),
                 );
               },
             ),
@@ -381,8 +619,14 @@ class _CameraScanPageState extends State<CameraScanPage>
         context: context,
         state: state,
         isInward: isInward,
-        camera: _camera,
+        camera: _session.camera,
         onQueue: _queue,
+        symbologyMode: _symbologyMode,
+        guideOrientation: _guideOrientation,
+        zoomScale: _zoomScale,
+        onSymbologyChanged: _applySymbologyMode,
+        onToggleGuideOrientation: _toggleGuideOrientation,
+        onCycleZoom: _cycleZoom,
       );
 
   // ─── Bottom Frosted Panel ─────────────────────────────────────────────────
@@ -392,6 +636,7 @@ class _CameraScanPageState extends State<CameraScanPage>
         context: context,
         state: state,
         latestItem: latestItem,
+        symbologyMode: _symbologyMode,
         onOpenManualEntry: _openManualEntry,
         onEditSerial: _editSerial,
         onConfirmDelete: _confirmDelete,

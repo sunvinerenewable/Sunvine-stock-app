@@ -12,11 +12,8 @@ import 'package:sunvine_scanner/features/scanner/camera_scan_page.dart';
 class MockSupabaseService extends SupabaseService {
   MockSupabaseService()
       : super(
-
-
           operatorId: 'test-op',
         );
-
 
   @override
   bool get hasPendingSubmission => false;
@@ -42,15 +39,86 @@ void main() {
             (call) async => null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-            const MethodChannel('xyz.luan/audioplayers'),
+            const MethodChannel('xyz.luan/audioplayers'), (call) async => null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel(
+                'dev.steenbakker.mobile_scanner/scanner/method'),
             (call) async => null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-            const MethodChannel('dev.steenbakker.mobile_scanner/scanner/method'),
+            const MethodChannel(
+                'dev.steenbakker.mobile_scanner/scanner/event'),
             (call) async => null);
   });
 
-  testWidgets('CameraScanPage UI has NO Pause/Resume button and displays Manual and Done filling width',
+  setUp(() {
+    CameraScanPage.resetPreferencesForTest();
+  });
+
+  testWidgets('camera recovery waits for native stop before retrying start',
+      (tester) async {
+    const channel =
+        MethodChannel('dev.steenbakker.mobile_scanner/scanner/method');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const events =
+        MethodChannel('dev.steenbakker.mobile_scanner/scanner/event');
+    messenger.setMockMethodCallHandler(events, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(events, null));
+    final operations = <String>[];
+    var stopAllowed = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'request':
+          return true;
+        case 'start':
+          operations.add('start');
+          if (operations.length == 1) {
+            throw PlatformException(
+                code: 'MobileScanner',
+                message: 'Called start() while already started');
+          }
+          return <String, Object>{'textureId': 1};
+        case 'stop':
+          operations.add('stop');
+          if (!stopAllowed) throw PlatformException(code: 'stop_failed');
+          return null;
+        default:
+          return null;
+      }
+    });
+    addTearDown(() =>
+        messenger.setMockMethodCallHandler(channel, (call) async => null));
+
+    final session = CameraSession(
+      camera: MobileScannerController(autoStart: false),
+      cameraOperation: AppLogger.operation(),
+      diagnostics: false,
+      isMounted: () => true,
+      isDialogOpen: () => false,
+      onSubmitBarcode: (_) async {},
+    );
+    try {
+      session.syncCamera();
+      await tester.pumpAndSettle();
+      expect(operations, ['start', 'stop']);
+      expect(session.camera.value.isRunning, isFalse);
+
+      stopAllowed = true;
+      session.syncCamera();
+      await tester.pumpAndSettle();
+      expect(operations, ['start', 'stop', 'stop', 'start']);
+      expect(session.camera.value.isRunning, isTrue);
+    } finally {
+      session.dispose();
+      await CameraSession.flushQueueForTest();
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets(
+      'CameraScanPage opens in 1D tall guide mode and switches between 1D, horizontal 1D, and QR',
       (WidgetTester tester) async {
     // Test on narrow 320dp screen width with large text scale
     tester.view.physicalSize = const Size(320 * 2.0, 640 * 2.0);
@@ -78,11 +146,16 @@ void main() {
 
     final scanner = tester.widget<MobileScanner>(find.byType(MobileScanner));
     final window = scanner.scanWindow!;
-    expect(window.width, closeTo(window.height, 0.001));
+    expect(window.height, greaterThan(window.width));
     expect(window.height, greaterThan(640 * 0.28));
     expect(scanner.controller!.cameraResolution, isNull);
+    expect(scanner.controller!.formats, contains(BarcodeFormat.code128));
+    expect(scanner.controller!.formats, isNot(contains(BarcodeFormat.qrCode)));
 
-    // 1. Verify Pause and Resume buttons DO NOT EXIST anywhere
+    // 1. Verify mode switch & rotate button exist, and NO Pause/Resume buttons
+    expect(find.text('1D Barcode'), findsOneWidget);
+    expect(find.text('QR Code'), findsOneWidget);
+    expect(find.byTooltip('Rotate guide to horizontal'), findsOneWidget);
     expect(find.text('Pause'), findsNothing);
     expect(find.text('Resume'), findsNothing);
     expect(find.text('Paused (Idle timeout)'), findsNothing);
@@ -92,6 +165,23 @@ void main() {
     expect(find.text('Manual'), findsOneWidget);
     expect(find.textContaining('Done'), findsOneWidget);
 
+    // 3. Rotate 1D guide to horizontal
+    await tester.tap(find.byTooltip('Rotate guide to horizontal'));
+    await tester.pumpAndSettle();
+    final rotatedWindow =
+        tester.widget<MobileScanner>(find.byType(MobileScanner)).scanWindow!;
+    expect(rotatedWindow.width, greaterThan(rotatedWindow.height));
+
+    // 4. Switch to QR Code mode -> square guide and qrCode format only
+    await tester.tap(find.text('QR Code'));
+    await tester.pump();
+    await CameraSession.flushQueueForTest();
+    await tester.pumpAndSettle();
+    final qrScanner = tester.widget<MobileScanner>(find.byType(MobileScanner));
+    final qrWindow = qrScanner.scanWindow!;
+    expect(qrWindow.width, closeTo(qrWindow.height, 0.001));
+    expect(qrScanner.controller!.formats, [BarcodeFormat.qrCode]);
+
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -99,7 +189,8 @@ void main() {
     });
   });
 
-  testWidgets('Leaving camera idle for 90 seconds does not pause or show paused overlay',
+  testWidgets(
+      'Leaving camera idle for 90 seconds does not pause or show paused overlay',
       (WidgetTester tester) async {
     final mockSupabase = MockSupabaseService();
     final cubit = ContinuousScannerCubit(mockSupabase);
@@ -127,7 +218,8 @@ void main() {
     cubit.close();
   });
 
-  testWidgets('Opening and canceling Manual dialog keeps tray unchanged and restores view without restarting camera',
+  testWidgets(
+      'Opening and canceling Manual dialog keeps tray unchanged and restores view without restarting camera',
       (WidgetTester tester) async {
     final mockSupabase = MockSupabaseService();
     final cubit = ContinuousScannerCubit(mockSupabase);
@@ -302,6 +394,153 @@ void main() {
         previewSize: previewSize,
       );
       expect(inGuide, isFalse);
+    });
+
+    test('rejects barcode when corner geometry is missing', () {
+      const missingCornersBarcode = Barcode(
+        rawValue: 'SN-NO-CORNERS',
+        corners: [],
+      );
+
+      final inGuide = isBarcodeInGuide(
+        barcode: missingCornersBarcode,
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+        previewSize: previewSize,
+      );
+      expect(inGuide, isFalse);
+    });
+
+    testWidgets(
+        'two similarly centered barcodes trigger ambiguity without submitting',
+        (tester) async {
+      const left = Barcode(
+        rawValue: '000-LEFT',
+        corners: [Offset(350, 512)],
+      );
+      const right = Barcode(
+        rawValue: '000-RIGHT',
+        corners: [Offset(370, 512)],
+      );
+      final submitted = <String>[];
+      var isAmbiguous = false;
+      final session = CameraSession(
+        camera: MobileScannerController(autoStart: false),
+        cameraOperation: AppLogger.operation(),
+        diagnostics: false,
+        isMounted: () => true,
+        isDialogOpen: () => false,
+        onAmbiguityChanged: (ambiguous) => isAmbiguous = ambiguous,
+        onSubmitBarcode: (serial) async => submitted.add(serial),
+      );
+      addTearDown(session.dispose);
+
+      await session.onDetect(
+        const BarcodeCapture(barcodes: [left, right], size: previewSize),
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+      );
+
+      expect(submitted, isEmpty);
+      expect(isAmbiguous, isTrue);
+    });
+  });
+
+  group('CameraScanPage layout and 1D/QR flow', () {
+    for (final entry in <String, double>{
+      'gesture nav (24dp)': 24.0,
+      '3-button nav (48dp)': 48.0,
+      'zero inset (0dp)': 0.0,
+    }.entries) {
+      testWidgets(
+          'Manual and Done clear bottom nav bar and do not collide (${entry.key})',
+          (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(320 * 2.0, 640 * 2.0);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final mockSupabase = MockSupabaseService();
+        final cubit = ContinuousScannerCubit(mockSupabase);
+        addTearDown(cubit.close);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: const Size(320, 640),
+                viewPadding: EdgeInsets.only(bottom: entry.value),
+                textScaler: const TextScaler.linear(1.3),
+              ),
+              child: BlocProvider<ContinuousScannerCubit>.value(
+                value: cubit,
+                child: const CameraScanPage(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final manualRect = tester.getRect(find.text('Manual'));
+        final doneRect = tester.getRect(find.textContaining('Done'));
+        final guidanceRect = tester
+            .getRect(find.text('Point camera at 1D barcode inside the guide'));
+
+        // Buttons do not overlap each other horizontally
+        expect(manualRect.right, lessThan(doneRect.left));
+
+        // Buttons sit above the system bottom navigation bar
+        expect(manualRect.bottom, lessThanOrEqualTo(640.0 - entry.value));
+        expect(doneRect.bottom, lessThanOrEqualTo(640.0 - entry.value));
+
+        // No dead 44px alert gap above buttons when lastAlert is null
+        expect(doneRect.top - guidanceRect.bottom, lessThan(42.0));
+      });
+    }
+
+    testWidgets(
+        'Switching 1D Barcode <-> QR Code keeps rotate slot stable and preserves zoom',
+        (WidgetTester tester) async {
+      final mockSupabase = MockSupabaseService();
+      final cubit = ContinuousScannerCubit(mockSupabase);
+      addTearDown(cubit.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider<ContinuousScannerCubit>.value(
+            value: cubit,
+            child: const CameraScanPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final initialRotateX =
+          tester.getCenter(find.byTooltip('Rotate guide to horizontal')).dx;
+      final initialZoomX = tester.getCenter(find.text('1x')).dx;
+
+      // Cycle zoom to 1.5x before switching mode
+      await tester.tap(find.text('1x'));
+      await tester.pumpAndSettle();
+      expect(find.text('1.5x'), findsOneWidget);
+
+      // Switch to QR Code
+      await tester.tap(find.text('QR Code'));
+      await tester.pumpAndSettle();
+
+      // Zoom is preserved and both rotate & zoom buttons stayed in place
+      expect(find.text('1.5x'), findsOneWidget);
+      expect(
+        tester.getCenter(find.byTooltip('Square guide for QR')).dx,
+        closeTo(initialRotateX, 1.0),
+      );
+      expect(tester.getCenter(find.text('1.5x')).dx, closeTo(initialZoomX, 1.0));
+      expect(
+        find.text('Point camera at QR code inside the guide'),
+        findsOneWidget,
+      );
     });
   });
 }

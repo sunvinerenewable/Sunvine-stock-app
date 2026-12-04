@@ -176,4 +176,48 @@ void main() {
     expect(dismissed, isTrue);
     expect(tester.takeException(), isNull);
   });
+
+  for (final entry in <String, double>{
+    'gesture nav (24dp)': 24.0,
+    '3-button nav (48dp)': 48.0,
+    'zero inset (0dp)': 0.0,
+  }.entries) {
+    testWidgets(
+      'MainNavigationScreen BottomNavDock clears system bottom navigation bar (${entry.key})',
+      (tester) async {
+        final service = MockSupabaseService();
+        final scanner = ContinuousScannerCubit(service);
+        final party = PartyCubit(service);
+        final dashboard = _LayoutDashboardCubit(service);
+        addTearDown(scanner.close);
+        addTearDown(party.close);
+        addTearDown(dashboard.close);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: const Size(360, 780),
+                viewPadding: EdgeInsets.only(bottom: entry.value),
+              ),
+              child: MultiBlocProvider(
+                providers: [
+                  RepositoryProvider<SupabaseService>.value(value: service),
+                  BlocProvider.value(value: scanner),
+                  BlocProvider.value(value: party),
+                  BlocProvider<DashboardCubit>.value(value: dashboard),
+                ],
+                child: const MainNavigationScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final dockRect = tester.getRect(find.byType(BottomNavDock));
+        expect(dockRect.bottom, lessThanOrEqualTo(780.0 - entry.value - 12.0));
+        expect(dockRect.bottom, lessThanOrEqualTo(780.0 - 24.0));
+      },
+    );
+  }
 }
