@@ -23,7 +23,7 @@ class _SplashScreenState extends State<SplashScreen>
   static const _mark = AssetImage(
     'android/app/src/main/res/drawable-nodpi/sunvine_launcher_foreground.png',
   );
-  static const _background = Color(0xFFEAF7DD);
+  static const _background = Color(0xFFF2F2F7);
 
   late final _motion = AnimationController(
     vsync: this,
@@ -63,8 +63,10 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF000000) : _background;
     return ColoredBox(
-      color: _background,
+      color: bg,
       child: Center(
         child: Semantics(
           label: 'Sunvine Scanner is starting',

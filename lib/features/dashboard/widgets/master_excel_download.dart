@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/data/services/excel_export_service.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
 import 'package:sunvine_scanner/shared/widgets/app_toast.dart';
@@ -63,12 +64,29 @@ class _MasterExcelDownloadState extends State<MasterExcelDownload> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: OutlinedButton.icon(
-            onPressed: _busy ? null : _download,
-            icon: const Icon(Icons.download),
-            label:
-                Text(_busy ? 'Preparing workbook…' : 'Download Master Excel')),
-      );
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: colors.bgCell,
+          foregroundColor: colors.accentText,
+          side: BorderSide(color: colors.accentBorder, width: 1.2),
+        ),
+        onPressed: _busy ? null : _download,
+        icon: _busy
+            ? SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: colors.accentText,
+                ),
+              )
+            : const Icon(Icons.download, size: 18),
+        label: Text(_busy ? 'Preparing workbook…' : 'Download Master Excel'),
+      ),
+    );
+  }
 }

@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -9,225 +11,220 @@ enum ScannerSymbologyMode { linear1D, qrCode }
 
 enum GuideOrientation { vertical, horizontal }
 
+Widget _buildGlassCircle({
+  required BuildContext context,
+  required Widget child,
+  Color? fillColor,
+  BorderSide? borderSide,
+}) {
+  final highContrast = MediaQuery.highContrastOf(context);
+  final bg = fillColor ??
+      (highContrast
+          ? const Color(0xFF1C1C1E)
+          : Colors.black.withValues(alpha: 0.42));
+  final border = borderSide ??
+      BorderSide(
+        color: Colors.white.withValues(alpha: highContrast ? 0.35 : 0.16),
+      );
+  return ClipOval(
+    child: BackdropFilter(
+      enabled: !highContrast,
+      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: bg,
+          shape: BoxShape.circle,
+          border: Border.fromBorderSide(border),
+        ),
+        child: child,
+      ),
+    ),
+  );
+}
+
+Widget _buildGlassCapsule({
+  required BuildContext context,
+  required Widget child,
+  EdgeInsetsGeometry? padding,
+  Color? fillColor,
+  double radius = 24,
+}) {
+  final highContrast = MediaQuery.highContrastOf(context);
+  final borderRadius = BorderRadius.circular(radius);
+  return ClipRRect(
+    borderRadius: borderRadius,
+    child: BackdropFilter(
+      enabled: !highContrast,
+      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: fillColor ??
+              (highContrast
+                  ? const Color(0xFF1C1C1E)
+                  : Colors.black.withValues(alpha: 0.42)),
+          borderRadius: borderRadius,
+          border: Border.all(
+            color: Colors.white.withValues(alpha: highContrast ? 0.35 : 0.16),
+          ),
+        ),
+        child: child,
+      ),
+    ),
+  );
+}
+
 Widget buildCameraTopBar({
   required BuildContext context,
   required ContinuousScannerState state,
   required bool isInward,
   required MobileScannerController camera,
   required void Function(Future<void> Function() work) onQueue,
-  required ScannerSymbologyMode symbologyMode,
-  required GuideOrientation guideOrientation,
-  required double zoomScale,
-  required ValueChanged<ScannerSymbologyMode> onSymbologyChanged,
-  required VoidCallback onToggleGuideOrientation,
-  required VoidCallback onCycleZoom,
 }) {
+  final modeAccent =
+      isInward ? AppColors.dark.inwardText : AppColors.dark.accentText;
+
   return Container(
     padding: EdgeInsets.only(
-      top: MediaQuery.of(context).padding.top + 6,
-      left: 12,
-      right: 12,
-      bottom: 12,
+      top: MediaQuery.paddingOf(context).top + 8,
+      left: 14,
+      right: 14,
+      bottom: 16,
     ),
     decoration: BoxDecoration(
       gradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          Colors.black.withValues(alpha: 0.75),
-          Colors.black.withValues(alpha: 0.35),
+          Colors.black.withValues(alpha: 0.65),
+          Colors.black.withValues(alpha: 0.25),
           Colors.transparent,
         ],
       ),
     ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
+    child: Row(
       children: [
-        Row(
-          children: [
-            // Exit button
-        IconButton(
-          style: IconButton.styleFrom(
-            backgroundColor: Colors.black.withValues(alpha: 0.5),
-            foregroundColor: Colors.white,
-            minimumSize: const Size(40, 40),
+        // Close camera button (44x44 frosted circle)
+        _buildGlassCircle(
+          context: context,
+          child: IconButton(
+            tooltip: 'Close camera',
+            style: IconButton.styleFrom(
+              foregroundColor: Colors.white,
+              minimumSize: const Size(44, 44),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            icon: const Icon(LucideIcons.x, size: 20),
+            onPressed: () => Navigator.pop(context),
           ),
-          icon: const Icon(LucideIcons.x, size: 20),
-          onPressed: () => Navigator.pop(context),
         ),
-        const SizedBox(width: 6),
-        // Mode pill & count (Flex-friendly for narrow screens)
+        const SizedBox(width: 8),
+
+        // Unified floating status pill (mode dot + label + count)
         Expanded(
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            runSpacing: 2,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color:
-                      isInward ? Colors.blue.shade700 : AppTheme.primaryGreen,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  isInward ? '↙ INWARD' : '↗ OUTWARD',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ),
-              Text(
-                '${state.stagingItems.length} scanned',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.9),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 6),
-        // Torch button
-        ValueListenableBuilder<MobileScannerState>(
-          valueListenable: camera,
-          builder: (_, camState, __) {
-            final torchOn = camState.torchState == TorchState.on;
-            return IconButton(
-              style: IconButton.styleFrom(
-                backgroundColor: torchOn
-                    ? Colors.amber
-                    : Colors.black.withValues(alpha: 0.5),
-                foregroundColor: torchOn ? Colors.black : Colors.white,
-                minimumSize: const Size(38, 38),
-              ),
-              icon: const Icon(LucideIcons.flashlight, size: 17),
-              onPressed: camState.torchState == TorchState.unavailable
-                  ? null
-                  : () => onQueue(camera.toggleTorch),
-            );
-          },
-        ),
-        const SizedBox(width: 4),
-        // Flip camera
-        IconButton(
-          style: IconButton.styleFrom(
-            backgroundColor: Colors.black.withValues(alpha: 0.5),
-            foregroundColor: Colors.white,
-            minimumSize: const Size(38, 38),
-          ),
-          icon: const Icon(LucideIcons.refreshCw, size: 17),
-          onPressed: () => onQueue(camera.switchCamera),
-        ),
-      ],
-    ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.18),
-                  ),
-                ),
+          child: Center(
+            child: _buildGlassCapsule(
+              context: context,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: _SymbologyChip(
-                        label: '1D Barcode',
-                        selected:
-                            symbologyMode == ScannerSymbologyMode.linear1D,
-                        onTap: () =>
-                            onSymbologyChanged(ScannerSymbologyMode.linear1D),
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: modeAccent,
+                        shape: BoxShape.circle,
                       ),
                     ),
-                    Expanded(
-                      child: _SymbologyChip(
-                        label: 'QR Code',
-                        selected: symbologyMode == ScannerSymbologyMode.qrCode,
-                        onTap: () =>
-                            onSymbologyChanged(ScannerSymbologyMode.qrCode),
+                    const SizedBox(width: 7),
+                    Icon(
+                      isInward
+                          ? LucideIcons.arrowDownLeft
+                          : LucideIcons.arrowUpRight,
+                      size: 13,
+                      color: modeAccent,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      isInward ? 'Inward' : 'Outward',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Container(
+                        width: 1,
+                        height: 12,
+                        color: Colors.white.withValues(alpha: 0.22),
+                      ),
+                    ),
+                    Text(
+                      '${state.stagingItems.length} scanned',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.90),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            AnimatedOpacity(
-              duration: const Duration(milliseconds: 140),
-              opacity: symbologyMode == ScannerSymbologyMode.linear1D ? 1.0 : 0.35,
+          ),
+        ),
+
+        const SizedBox(width: 8),
+
+        // Torch toggle
+        ValueListenableBuilder<MobileScannerState>(
+          valueListenable: camera,
+          builder: (_, camState, __) {
+            final torchOn = camState.torchState == TorchState.on;
+            return _buildGlassCircle(
+              context: context,
+              fillColor: torchOn ? const Color(0xFFFBBF24) : null,
+              borderSide: torchOn
+                  ? const BorderSide(color: Color(0xFFFDE68A))
+                  : null,
               child: IconButton(
+                tooltip: torchOn ? 'Turn off flashlight' : 'Turn on flashlight',
                 style: IconButton.styleFrom(
-                  backgroundColor: Colors.black.withValues(alpha: 0.55),
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: Colors.black.withValues(alpha: 0.35),
-                  disabledForegroundColor: Colors.white54,
-                  minimumSize: const Size(36, 36),
-                  padding: EdgeInsets.zero,
-                  side: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.18),
-                  ),
+                  foregroundColor:
+                      torchOn ? const Color(0xFF0F172A) : Colors.white,
+                  disabledForegroundColor: Colors.white38,
+                  minimumSize: const Size(44, 44),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                tooltip: symbologyMode == ScannerSymbologyMode.linear1D
-                    ? (guideOrientation == GuideOrientation.vertical
-                        ? 'Rotate guide to horizontal'
-                        : 'Rotate guide to vertical')
-                    : 'Square guide for QR',
-                icon: Icon(
-                  guideOrientation == GuideOrientation.vertical
-                      ? LucideIcons.rotateCw
-                      : LucideIcons.rotateCcw,
-                  size: 16,
-                ),
-                onPressed: symbologyMode == ScannerSymbologyMode.linear1D
-                    ? onToggleGuideOrientation
-                    : null,
+                icon: const Icon(LucideIcons.flashlight, size: 18),
+                onPressed: camState.torchState == TorchState.unavailable
+                    ? null
+                    : () => onQueue(camera.toggleTorch),
               ),
+            );
+          },
+        ),
+        const SizedBox(width: 8),
+
+        // Flip camera
+        _buildGlassCircle(
+          context: context,
+          child: IconButton(
+            tooltip: 'Switch camera',
+            style: IconButton.styleFrom(
+              foregroundColor: Colors.white,
+              minimumSize: const Size(44, 44),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: 56,
-              height: 36,
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  backgroundColor: zoomScale > 0.02
-                      ? AppTheme.primaryGreen.withValues(alpha: 0.85)
-                      : Colors.black.withValues(alpha: 0.55),
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                  minimumSize: Size.zero,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    side: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.18),
-                    ),
-                  ),
-                ),
-                onPressed: onCycleZoom,
-                child: Text(
-                  zoomScale >= 0.45
-                      ? '2x'
-                      : zoomScale >= 0.20
-                          ? '1.5x'
-                          : '1x',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-          ],
+            icon: const Icon(LucideIcons.refreshCw, size: 18),
+            onPressed: () => onQueue(camera.switchCamera),
+          ),
         ),
       ],
     ),
@@ -247,14 +244,20 @@ class _SymbologyChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        constraints: const BoxConstraints(minHeight: 38),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: selected ? AppTheme.primaryGreen : Colors.transparent,
+          color: selected ? Colors.white : Colors.transparent,
           borderRadius: BorderRadius.circular(20),
         ),
         child: FittedBox(
@@ -263,10 +266,11 @@ class _SymbologyChip extends StatelessWidget {
             label,
             maxLines: 1,
             style: TextStyle(
-              color:
-                  selected ? Colors.white : Colors.white.withValues(alpha: 0.78),
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected
+                  ? const Color(0xFF0F172A)
+                  : Colors.white.withValues(alpha: 0.85),
+              fontSize: 13,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
         ),
@@ -280,33 +284,36 @@ Widget buildCameraBottomPanel({
   required ContinuousScannerState state,
   required Map<String, dynamic>? latestItem,
   required ScannerSymbologyMode symbologyMode,
+  required GuideOrientation guideOrientation,
+  required double zoomScale,
+  required ValueChanged<ScannerSymbologyMode> onSymbologyChanged,
+  required VoidCallback onToggleGuideOrientation,
+  required VoidCallback onCycleZoom,
   required VoidCallback onOpenManualEntry,
   required void Function(Map<String, dynamic> item) onEditSerial,
   required void Function(Map<String, dynamic> item) onConfirmDelete,
 }) {
   final bottomPadding = AppTheme.bottomBarClearance(context);
+  final reduceMotion = MediaQuery.disableAnimationsOf(context);
+  final isLinear1D = symbologyMode == ScannerSymbologyMode.linear1D;
+  final zoomActive = zoomScale > 0.02;
 
   return Container(
     decoration: BoxDecoration(
-      color: const Color(0xFF0F172A).withValues(alpha: 0.92),
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      border: Border(
-        top: BorderSide(
-          color: Colors.white.withValues(alpha: 0.15),
-          width: 1.2,
-        ),
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        stops: const [0.0, 0.38, 1.0],
+        colors: [
+          Colors.transparent,
+          Colors.black.withValues(alpha: 0.62),
+          Colors.black.withValues(alpha: 0.88),
+        ],
       ),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.4),
-          blurRadius: 20,
-          offset: const Offset(0, -6),
-        ),
-      ],
     ),
     padding: EdgeInsets.fromLTRB(
       16,
-      14,
+      28,
       16,
       bottomPadding,
     ),
@@ -314,7 +321,104 @@ Widget buildCameraBottomPanel({
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Latest Item Card or Guidance
+        // 1. Thumb-zone floating mode & viewfinder controls
+        Row(
+          children: [
+            Expanded(
+              child: _buildGlassCapsule(
+                context: context,
+                padding: const EdgeInsets.all(3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _SymbologyChip(
+                        label: '1D Barcode',
+                        selected: isLinear1D,
+                        onTap: () =>
+                            onSymbologyChanged(ScannerSymbologyMode.linear1D),
+                      ),
+                    ),
+                    Expanded(
+                      child: _SymbologyChip(
+                        label: 'QR Code',
+                        selected: !isLinear1D,
+                        onTap: () =>
+                            onSymbologyChanged(ScannerSymbologyMode.qrCode),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            AnimatedOpacity(
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 140),
+              opacity: isLinear1D ? 1.0 : 0.38,
+              child: _buildGlassCircle(
+                context: context,
+                child: IconButton(
+                  style: IconButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white54,
+                    minimumSize: const Size(44, 44),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  tooltip: isLinear1D
+                      ? (guideOrientation == GuideOrientation.vertical
+                          ? 'Rotate guide to horizontal'
+                          : 'Rotate guide to vertical')
+                      : 'Square guide for QR',
+                  icon: Icon(
+                    guideOrientation == GuideOrientation.vertical
+                        ? LucideIcons.rotateCw
+                        : LucideIcons.rotateCcw,
+                    size: 17,
+                  ),
+                  onPressed: isLinear1D ? onToggleGuideOrientation : null,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _buildGlassCapsule(
+              context: context,
+              fillColor: zoomActive ? Colors.white : null,
+              radius: 22,
+              child: SizedBox(
+                width: 52,
+                height: 44,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor:
+                        zoomActive ? const Color(0xFF0F172A) : Colors.white,
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: onCycleZoom,
+                  child: Text(
+                    zoomScale >= 0.45
+                        ? '2x'
+                        : zoomScale >= 0.20
+                            ? '1.5x'
+                            : '1x',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 12),
+
+        // 2. Latest scanned glass card OR bare guidance line (no box-in-box)
         if (latestItem != null) ...[
           buildLatestScannedCard(
             context: context,
@@ -334,54 +438,54 @@ Widget buildCameraBottomPanel({
 
         const SizedBox(height: 12),
 
-        // Action Strip (Manual Entry, Done)
+        // 3. Bottom action row: Frosted Manual + crisp Done capsule
         Row(
           children: [
-            // Manual keyboard input
             Expanded(
               flex: 2,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.3),
+              child: _buildGlassCapsule(
+                context: context,
+                radius: 16,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    minimumSize: const Size(0, 48),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 13,
-                  ),
-                  minimumSize: const Size(0, 48),
-                ),
-                onPressed: onOpenManualEntry,
-                icon: const Icon(LucideIcons.keyboard, size: 18),
-                label: const FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    'Manual',
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  onPressed: onOpenManualEntry,
+                  icon: const Icon(LucideIcons.keyboard, size: 18),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Manual',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
             const SizedBox(width: 12),
-            // Done review (Primary action)
             Expanded(
               flex: 3,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryGreen,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.dark.accentFill,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 13,
+                    horizontal: 14,
+                    vertical: 12,
                   ),
                   minimumSize: const Size(0, 48),
                 ),
@@ -394,8 +498,9 @@ Widget buildCameraBottomPanel({
                     maxLines: 1,
                     softWrap: false,
                     style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -426,7 +531,7 @@ Widget buildLatestScannedCard({
   final details = <String>[];
   if (brand.isNotEmpty) details.add(brand);
   if (watt.isNotEmpty) details.add(watt);
-  if (isPanel && dcr.isNotEmpty) details.add('($dcr)');
+  if (isPanel && dcr.isNotEmpty) details.add(dcr);
   final subtitleText = isVerifying
       ? 'Verifying with inventory...'
       : isProvisional
@@ -435,46 +540,46 @@ Widget buildLatestScannedCard({
               ? (isPanel ? 'Panel' : 'Inverter')
               : details.join(' · ');
 
-  return Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(
-        color: Colors.white.withValues(alpha: 0.12),
-      ),
-    ),
+  final statusColor = isVerifying
+      ? AppColors.dark.inwardText
+      : isProvisional
+          ? AppColors.dark.warning
+          : AppColors.dark.accentText;
+
+  return _buildGlassCapsule(
+    context: context,
+    radius: 16,
+    fillColor: MediaQuery.highContrastOf(context)
+        ? const Color(0xFF1C1C1E)
+        : const Color(0xFF1C1C1E).withValues(alpha: 0.78),
+    padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
     child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // Status indicator avatar
         Container(
-          padding: const EdgeInsets.all(6),
+          width: 30,
+          height: 30,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isVerifying
-                ? Colors.blue.withValues(alpha: 0.2)
-                : isProvisional
-                    ? Colors.amber.withValues(alpha: 0.2)
-                    : AppTheme.primaryGreen.withValues(alpha: 0.2),
+            color: statusColor.withValues(alpha: 0.18),
             shape: BoxShape.circle,
           ),
           child: isVerifying
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
+              ? SizedBox(
+                  width: 15,
+                  height: 15,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: Colors.lightBlueAccent,
+                    color: statusColor,
                   ),
                 )
               : Icon(
                   isProvisional ? LucideIcons.alertTriangle : LucideIcons.check,
-                  color: isProvisional ? Colors.amber : AppTheme.accentLime,
+                  color: statusColor,
                   size: 16,
                 ),
         ),
         const SizedBox(width: 10),
-        // Serial text + Subtitle
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -486,25 +591,24 @@ Widget buildLatestScannedCard({
                   color: Colors.white,
                   fontFamily: 'monospace',
                   fontSize: 13,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 3),
+              const SizedBox(height: 2),
               Text(
                 subtitleText,
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.7),
-                  fontSize: 11,
+                  color: Colors.white.withValues(alpha: 0.75),
+                  fontSize: 12,
                   fontWeight: FontWeight.w500,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 8),
-        // Edit Button (Min 44px target)
         IconButton(
           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           padding: EdgeInsets.zero,
@@ -513,12 +617,11 @@ Widget buildLatestScannedCard({
           tooltip: 'Edit serial',
           onPressed: () => onEditSerial(item),
         ),
-        // Delete Button (Min 44px target)
         IconButton(
           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           padding: EdgeInsets.zero,
           icon: const Icon(LucideIcons.trash2, size: 17),
-          color: AppTheme.warningRed,
+          color: AppColors.dark.danger,
           tooltip: 'Delete scan',
           onPressed: () => onConfirmDelete(item),
         ),
@@ -534,26 +637,25 @@ Widget buildEmptyGuidance(
   final prompt = symbologyMode == ScannerSymbologyMode.qrCode
       ? 'Point camera at QR code inside the guide'
       : 'Point camera at 1D barcode inside the guide';
-  return Container(
-    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: 0.05),
-      borderRadius: BorderRadius.circular(14),
-    ),
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
     child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(LucideIcons.scanLine,
-            color: Colors.white.withValues(alpha: 0.6), size: 18),
-        const SizedBox(width: 8),
+        Icon(
+          LucideIcons.scanLine,
+          color: Colors.white.withValues(alpha: 0.72),
+          size: 16,
+        ),
+        const SizedBox(width: 7),
         Flexible(
           child: Text(
             prompt,
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.75),
+              color: Colors.white.withValues(alpha: 0.82),
               fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ),
@@ -564,7 +666,7 @@ Widget buildEmptyGuidance(
 
 Widget _buildAlertStrip(ScanAlert alert) {
   Color bg = const Color(0xFF14532D);
-  Color fg = Colors.white;
+  const Color fg = Colors.white;
   IconData icon = LucideIcons.checkCircle;
 
   if (alert.type == AlertType.warning) {
@@ -586,24 +688,24 @@ Widget _buildAlertStrip(ScanAlert alert) {
     message: cleanText,
     excludeFromSemantics: true,
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: bg.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(10),
+        color: bg.withValues(alpha: 0.88),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
           Icon(icon, color: fg, size: 15),
-          const SizedBox(width: 7),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               cleanText,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
+              style: const TextStyle(
                 color: fg,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
                 height: 1.25,
               ),
             ),
@@ -624,14 +726,14 @@ Widget buildCameraError({
       margin: const EdgeInsets.symmetric(horizontal: 24),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(18),
+        color: const Color(0xFF1C1C1E).withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Colors.white24),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(LucideIcons.cameraOff, color: Colors.amber, size: 36),
+          Icon(LucideIcons.cameraOff, color: AppColors.dark.warning, size: 36),
           const SizedBox(height: 12),
           Text(
             error.errorCode == MobileScannerErrorCode.permissionDenied
@@ -639,7 +741,7 @@ Widget buildCameraError({
                 : 'Could not open the camera',
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 14,
+              fontSize: 15,
               fontWeight: FontWeight.w700,
             ),
             textAlign: TextAlign.center,
@@ -653,11 +755,12 @@ Widget buildCameraError({
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ],
-          const SizedBox(height: 14),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryGreen,
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.dark.accentFill,
               foregroundColor: Colors.white,
+              minimumSize: const Size(0, 48),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
               ),

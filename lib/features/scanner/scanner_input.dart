@@ -102,68 +102,33 @@ Widget buildCameraLauncher(
   bool batchLocked, {
   required VoidCallback onOpen,
 }) {
-  final isOutward = state.scanMode == ScanMode.outward;
-  final primaryColor =
-      isOutward ? AppTheme.primaryGreen : Colors.blue.shade700;
+  final colors = AppColors.of(context);
 
-  return Container(
-    width: double.infinity,
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: AppTheme.cardBorder),
-      boxShadow: [
-        BoxShadow(
-          color: primaryColor.withValues(alpha: 0.08),
-          blurRadius: 16,
-          offset: const Offset(0, 6),
-        ),
-      ],
-    ),
-    padding: const EdgeInsets.all(14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: primaryColor,
-            foregroundColor: Colors.white,
-            elevation: 2,
-            minimumSize: const Size.fromHeight(52),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-          ),
-          onPressed: batchLocked ? null : onOpen,
-          icon: const Icon(LucideIcons.camera, size: 20),
-          label: const Text(
-            'Open Camera Scanner',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.3,
-            ),
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: colors.accentFill,
+          foregroundColor: Colors.white,
+          minimumSize: const Size.fromHeight(52),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.card),
           ),
         ),
-        const SizedBox(height: 8),
-        const Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(LucideIcons.scanLine, size: 13, color: AppTheme.textMuted),
-            SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                'Full-screen continuous viewfinder with instant feedback',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: AppTheme.textMuted,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
+        onPressed: batchLocked ? null : onOpen,
+        icon: const Icon(LucideIcons.camera, size: 20),
+        label: Text(
+          'Open Camera Scanner',
+          style: AppType.headline(color: Colors.white),
         ),
-      ],
-    ),
+      ),
+      const SizedBox(height: AppSpace.xs),
+      Text(
+        'Full-screen continuous viewfinder with instant feedback',
+        textAlign: TextAlign.center,
+        style: AppType.caption1(color: colors.labelSecondary),
+      ),
+    ],
   );
 }

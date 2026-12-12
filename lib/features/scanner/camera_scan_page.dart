@@ -310,7 +310,7 @@ class _CameraScanPageState extends State<CameraScanPage>
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryGreen,
+                backgroundColor: AppColors.dark.accentFill,
                 foregroundColor: Colors.white,
               ),
               onPressed: () {
@@ -357,7 +357,7 @@ class _CameraScanPageState extends State<CameraScanPage>
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.warningRed,
+                backgroundColor: AppColors.of(ctx).danger,
                 foregroundColor: Colors.white,
               ),
               onPressed: () => Navigator.pop(ctx, true),
@@ -407,7 +407,7 @@ class _CameraScanPageState extends State<CameraScanPage>
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryGreen,
+                backgroundColor: AppColors.dark.accentFill,
                 foregroundColor: Colors.white,
               ),
               onPressed: () {
@@ -441,12 +441,16 @@ class _CameraScanPageState extends State<CameraScanPage>
       },
       listener: (_, state) {
         _feedbackColor = switch (state.lastAlert?.type) {
-          AlertType.success => AppTheme.primaryGreen,
-          AlertType.error => AppTheme.warningRed,
-          AlertType.warning => Colors.amber,
+          AlertType.success => AppColors.dark.accentText,
+          AlertType.error => AppColors.dark.danger,
+          AlertType.warning => AppColors.dark.warning,
           _ => Colors.white,
         };
-        _feedbackFade.forward(from: 0);
+        if (MediaQuery.disableAnimationsOf(context)) {
+          _feedbackFade.value = 1;
+        } else {
+          _feedbackFade.forward(from: 0);
+        }
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -457,9 +461,9 @@ class _CameraScanPageState extends State<CameraScanPage>
             LayoutBuilder(
               builder: (context, constraints) {
                 final size = constraints.biggest;
-                final topSafe = MediaQuery.paddingOf(context).top + 112.0;
+                final topSafe = MediaQuery.paddingOf(context).top + 68.0;
                 final bottomSafe =
-                    AppTheme.bottomBarClearance(context) + 128.0;
+                    AppTheme.bottomBarClearance(context) + 172.0;
                 final availH =
                     math.max(180.0, size.height - topSafe - bottomSafe);
                 final centerY = topSafe + availH / 2;
@@ -621,15 +625,9 @@ class _CameraScanPageState extends State<CameraScanPage>
         isInward: isInward,
         camera: _session.camera,
         onQueue: _queue,
-        symbologyMode: _symbologyMode,
-        guideOrientation: _guideOrientation,
-        zoomScale: _zoomScale,
-        onSymbologyChanged: _applySymbologyMode,
-        onToggleGuideOrientation: _toggleGuideOrientation,
-        onCycleZoom: _cycleZoom,
       );
 
-  // ─── Bottom Frosted Panel ─────────────────────────────────────────────────
+  // ─── Bottom Thumb-Zone Controls ───────────────────────────────────────────
   Widget _buildBottomPanel(BuildContext context, ContinuousScannerState state,
           Map<String, dynamic>? latestItem) =>
       buildCameraBottomPanel(
@@ -637,6 +635,11 @@ class _CameraScanPageState extends State<CameraScanPage>
         state: state,
         latestItem: latestItem,
         symbologyMode: _symbologyMode,
+        guideOrientation: _guideOrientation,
+        zoomScale: _zoomScale,
+        onSymbologyChanged: _applySymbologyMode,
+        onToggleGuideOrientation: _toggleGuideOrientation,
+        onCycleZoom: _cycleZoom,
         onOpenManualEntry: _openManualEntry,
         onEditSerial: _editSerial,
         onConfirmDelete: _confirmDelete,

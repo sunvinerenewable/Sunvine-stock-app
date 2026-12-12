@@ -25,6 +25,7 @@ import 'package:sunvine_scanner/features/home/widgets/bottom_nav_dock.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 import 'package:sunvine_scanner/shared/widgets/app_dropdown.dart';
 import 'package:sunvine_scanner/shared/widgets/app_toast.dart';
+import 'package:sunvine_scanner/shared/widgets/sunvine_logo.dart';
 
 enum UpdateDialogOutcome { later, updated, dismissed }
 
@@ -719,9 +720,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
-      backgroundColor: AppTheme.surfaceLight,
+      backgroundColor: colors.bgGrouped,
+      extendBody: true,
       drawer: Drawer(
+        backgroundColor: colors.bgCell,
         child: SafeArea(
           minimum: EdgeInsets.only(
             bottom: AppTheme.bottomBarClearance(
@@ -796,6 +801,35 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                         ));
                       },
                     ),
+                    const Divider(height: 16, indent: 16, endIndent: 16),
+                    ValueListenableBuilder<ThemeMode>(
+                      valueListenable: appThemeMode,
+                      builder: (context, _, __) {
+                        final isDark =
+                            Theme.of(context).brightness == Brightness.dark;
+                        return ListTile(
+                          leading: Icon(
+                            isDark ? LucideIcons.moon : LucideIcons.sun,
+                          ),
+                          title: const Text('Dark Mode'),
+                          trailing: Switch.adaptive(
+                            value: isDark,
+                            activeTrackColor: colors.accentFill,
+                            inactiveTrackColor: isDark
+                                ? const Color(0xFF3A3A3C)
+                                : const Color(0xFFC7C7CC),
+                            thumbColor: const WidgetStatePropertyAll(
+                              Colors.white,
+                            ),
+                            trackOutlineColor: const WidgetStatePropertyAll(
+                              Colors.transparent,
+                            ),
+                            onChanged: (_) => toggleDarkMode(context),
+                          ),
+                          onTap: () => toggleDarkMode(context),
+                        );
+                      },
+                    ),
                     if (widget.onSignOut != null)
                       ListTile(
                         leading: const Icon(Icons.logout),
@@ -819,7 +853,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     Text(
                       _versionDisplay,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppTheme.textMuted,
+                            color: colors.labelSecondary,
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                           ),
@@ -827,7 +861,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     Text(
                       'made with ♥ by shubhhh.',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppTheme.textMuted,
+                            color: colors.labelSecondary,
                             fontSize: 11,
                             fontStyle: FontStyle.italic,
                           ),
@@ -840,47 +874,48 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         ),
       ),
       appBar: AppBar(
-        toolbarHeight: 68,
+        toolbarHeight: 60,
         elevation: 0,
-        backgroundColor: Colors.white,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Image.asset(
-              'assets/branding/sunvine-logo.png',
-              width: 168,
-              height: 36,
-              alignment: Alignment.centerLeft,
-              fit: BoxFit.contain,
-              semanticLabel: 'Sunvine Renewable Energy',
-            ),
-          ],
+        backgroundColor: Colors.transparent,
+        foregroundColor: colors.label,
+        flexibleSpace: AppGlass(
+          border: Border(
+            bottom: BorderSide(color: colors.separator, width: 0.5),
+          ),
+          child: const SizedBox.expand(),
         ),
+        title: const SunvineLogo(height: 29),
         actions: [
           IconButton(
             tooltip: 'Return or inspection',
-            icon: const Icon(Icons.assignment_return_outlined),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: const Icon(Icons.assignment_return_outlined, size: 22),
+            color: _activeTab == 0 ? colors.label : colors.labelSecondary,
             onPressed: _activeTab == 0 ? _openReturn : null,
           ),
           IconButton(
             tooltip: 'Dispatch history and export',
-            icon: const Icon(Icons.history),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: const Icon(Icons.history, size: 22),
+            color: _exporting ? colors.labelSecondary : colors.label,
             onPressed: _exporting ? null : _openDispatchHistory,
           ),
           IconButton(
             tooltip: 'Refresh Stock',
-            icon: const Icon(LucideIcons.refreshCw, size: 18),
-            color: AppTheme.textDark,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: const Icon(LucideIcons.refreshCw, size: 19),
+            color: colors.label,
             onPressed: () {
-              context.read<DashboardCubit>().loadStockSummary(); _checkAccountStatus();
+              context.read<DashboardCubit>().loadStockSummary();
+              _checkAccountStatus();
             },
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
         ],
       ),
       body: SafeArea(
         top: false,
-        bottom: MediaQuery.viewInsetsOf(context).bottom == 0,
+        bottom: false,
         child: PageView(
           controller: _pageController,
           physics: const NeverScrollableScrollPhysics(),
@@ -915,11 +950,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                       if (idx == _activeTab) return;
                       FocusManager.instance.primaryFocus?.unfocus();
                       setState(() => _activeTab = idx);
-                      _pageController.animateToPage(
-                        idx,
-                        duration: const Duration(milliseconds: 250),
-                        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-                      );
+                      if (reduceMotion) {
+                        _pageController.jumpToPage(idx);
+                      } else {
+                        _pageController.animateToPage(
+                          idx,
+                          duration: const Duration(milliseconds: 240),
+                          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                        );
+                      }
                     },
                   );
                 },

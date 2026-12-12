@@ -120,12 +120,15 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
 
     final isSearchable = widget.searchable ?? (items.length > 5);
 
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final selected = await showGeneralDialog<T>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Dismiss Dropdown',
       barrierColor: Colors.black.withValues(alpha: glass ? 0.04 : 0.14),
-      transitionDuration: Duration(milliseconds: glass ? 220 : 140),
+      transitionDuration: reduceMotion
+          ? Duration.zero
+          : Duration(milliseconds: glass ? 220 : 140),
       pageBuilder: (dialogCtx, anim1, anim2) {
         return AnchoredMenuDialog<T>(
           targetOffset: targetOffset,
@@ -166,6 +169,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final selected = _selectedItem;
     final items = _effectiveItems;
     final isInteractive = widget.enabled && items.isNotEmpty;
@@ -174,6 +179,8 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     final platform = Theme.of(context).platform;
     final glass =
         platform == TargetPlatform.iOS || platform == TargetPlatform.android;
+    final effectiveHeight = widget.height < 44 ? 44.0 : widget.height;
+    final radius = BorderRadius.circular(glass ? 14 : AppRadius.control);
 
     return Column(
       crossAxisAlignment:
@@ -190,10 +197,9 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                     widget.label!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textDark,
+                    style: AppType.footnote(
+                      color: colors.label,
+                      weight: FontWeight.w600,
                     ),
                   ),
                 )
@@ -205,54 +211,43 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
               ],
             ],
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 6),
         ],
         Material(
           color: Colors.transparent,
           child: InkWell(
             onTap:
                 isInteractive ? () => _openMenu(context, glass: glass) : null,
-            borderRadius: BorderRadius.circular(glass ? 18 : 9),
+            borderRadius: radius,
             enableFeedback: false,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
               curve: const Cubic(0.23, 1.0, 0.32, 1.0),
-              height: glass && widget.height < 44 ? 44 : widget.height,
+              height: effectiveHeight,
               width: shouldExpand ? double.infinity : null,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: hasValue
-                    ? const Color(0xFFF0FDF4)
-                    : (isInteractive ? Colors.white : AppTheme.surfaceLight),
-                borderRadius: BorderRadius.circular(glass ? 18 : 9),
+                    ? colors.accentTint
+                    : (isInteractive ? colors.bgCell : colors.bgSubtle),
+                borderRadius: radius,
                 border: Border.all(
                   color: _isOpen || hasValue
-                      ? AppTheme.primaryGreen
-                      : const Color(0xFFE2E8F0),
-                  width: _isOpen || hasValue ? 1.2 : 1.0,
+                      ? colors.accentFill
+                      : colors.separator,
+                  width: _isOpen || hasValue ? 1.4 : 1.0,
                 ),
                 boxShadow: _isOpen
                     ? [
                         BoxShadow(
-                          color: AppTheme.primaryGreen.withValues(alpha: 0.12),
+                          color: colors.accentFill.withValues(alpha: 0.14),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
                       ]
-                    : [
-                        BoxShadow(
-                          color:
-                              const Color(0xFF1C1917).withValues(alpha: 0.05),
-                          blurRadius: 2,
-                          offset: const Offset(0, 1),
-                        ),
-                        BoxShadow(
-                          color:
-                              const Color(0xFF1C1917).withValues(alpha: 0.04),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+                    : null,
               ),
               child: Row(
                 mainAxisSize:
@@ -263,21 +258,23 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                 children: [
                   if (widget.prefixIcon != null) ...[
                     widget.prefixIcon!,
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                   ],
                   shouldExpand
                       ? Expanded(
                           child: Text(
                             selected?.label ?? widget.hint ?? 'Select option',
-                            style: TextStyle(
-                              fontSize: glass ? 15 : 13,
+                            style: (glass
+                                    ? AppType.subhead()
+                                    : AppType.footnote())
+                                .copyWith(
                               fontWeight:
-                                  hasValue ? FontWeight.w700 : FontWeight.w500,
+                                  hasValue ? FontWeight.w600 : FontWeight.w400,
                               color: hasValue
-                                  ? AppTheme.darkGreen
+                                  ? colors.accentText
                                   : (isInteractive
-                                      ? const Color(0xFF334155)
-                                      : AppTheme.textMuted),
+                                      ? colors.label
+                                      : colors.labelSecondary),
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -286,50 +283,65 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                       : Flexible(
                           child: Text(
                             selected?.label ?? widget.hint ?? 'Select option',
-                            style: TextStyle(
-                              fontSize: glass ? 15 : 13,
+                            style: (glass
+                                    ? AppType.subhead()
+                                    : AppType.footnote())
+                                .copyWith(
                               fontWeight:
-                                  hasValue ? FontWeight.w700 : FontWeight.w500,
+                                  hasValue ? FontWeight.w600 : FontWeight.w400,
                               color: hasValue
-                                  ? AppTheme.darkGreen
+                                  ? colors.accentText
                                   : (isInteractive
-                                      ? const Color(0xFF334155)
-                                      : AppTheme.textMuted),
+                                      ? colors.label
+                                      : colors.labelSecondary),
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                   if (hasValue && widget.allowClear) ...[
-                    const SizedBox(width: 5),
-                    GestureDetector(
-                      onTap: () => widget.onChanged?.call(null),
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryGreen.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          LucideIcons.x,
-                          size: 10,
-                          color: AppTheme.darkGreen,
+                    const SizedBox(width: 4),
+                    Semantics(
+                      button: true,
+                      label: 'Clear selection',
+                      child: GestureDetector(
+                        onTap: () => widget.onChanged?.call(null),
+                        behavior: HitTestBehavior.opaque,
+                        child: ConstrainedBox(
+                          constraints:
+                              const BoxConstraints(minWidth: 32, minHeight: 32),
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color:
+                                    colors.accentFill.withValues(alpha: 0.14),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                LucideIcons.x,
+                                size: 12,
+                                color: colors.accentText,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ],
-                  const SizedBox(width: 5),
+                  const SizedBox(width: 4),
                   AnimatedRotation(
                     turns: _isOpen ? 0.5 : 0.0,
-                    duration: const Duration(milliseconds: 200),
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 200),
                     curve: const Cubic(0.23, 1.0, 0.32, 1.0),
                     child: Icon(
                       LucideIcons.chevronDown,
-                      size: 13,
+                      size: 16,
                       color: _isOpen || hasValue
-                          ? AppTheme.darkGreen
-                          : const Color(0xFF64748B),
+                          ? colors.accentText
+                          : colors.labelSecondary,
                     ),
                   ),
                 ],

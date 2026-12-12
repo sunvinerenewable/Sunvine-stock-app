@@ -1,6 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/app/theme.dart';
+import 'package:sunvine_scanner/shared/widgets/ios_patterns.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 
 class InwardBatchSummarySheet extends StatefulWidget {
@@ -55,58 +56,62 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+    final colors = AppColors.of(context);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final bottomPadding = bottomInset > 0
+        ? bottomInset + 16
+        : AppTheme.bottomBarClearance(context, extra: 16, minClearance: 24);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 4, 20, bottomPadding),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header Row
             Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryGreen.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
+                    color: colors.accentTint,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(LucideIcons.packageCheck,
-                      color: AppTheme.primaryGreen, size: 24),
+                  child: Icon(LucideIcons.packageCheck,
+                      color: colors.accentText, size: 22),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Review Inward Batch',
                         style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.textDark,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: colors.label,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         widget.batchCode,
-                        style: const TextStyle(
-                          fontSize: 12,
+                        style: serialTextStyle(
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryGreen,
+                          color: colors.accentText,
                         ),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(LucideIcons.x,
-                      size: 18, color: AppTheme.textMuted),
-                  onPressed: widget.onDismiss,
-                  splashRadius: 18,
+                  tooltip: 'Close',
+                  constraints:
+                      const BoxConstraints(minWidth: 44, minHeight: 44),
+                  icon: Icon(LucideIcons.x,
+                      size: 20, color: colors.labelSecondary),
+                  onPressed: widget.isSaving ? null : widget.onDismiss,
                 ),
               ],
             ),
@@ -116,43 +121,66 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppTheme.surfaceLight,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.cardBorder),
+                color: colors.bgSubtle,
+                borderRadius: BorderRadius.circular(AppRadius.control),
+                border: Border.all(color: colors.separator),
               ),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _summaryRow('Total Items Scanned', '${widget.totalCount}',
-                      isHighlight: true),
+                  IosLabeledRow(
+                    label: 'Total Items Scanned',
+                    value: '${widget.totalCount}',
+                    highlight: true,
+                  ),
                   if (widget.panelCount > 0) ...[
                     const SizedBox(height: 6),
-                    _summaryRow('Solar Panels', '${widget.panelCount}'),
+                    IosLabeledRow(
+                      label: 'Solar Panels',
+                      value: '${widget.panelCount}',
+                    ),
                   ],
                   if (widget.inverterCount > 0) ...[
                     const SizedBox(height: 6),
-                    _summaryRow('Inverters', '${widget.inverterCount}'),
+                    IosLabeledRow(
+                      label: 'Inverters',
+                      value: '${widget.inverterCount}',
+                    ),
                   ],
-                  const Divider(height: 16, color: AppTheme.cardBorder),
-                  _summaryRow(
-                    'Supplier',
-                    widget.supplierName.isEmpty
+                  Divider(height: 16, thickness: 0.5, color: colors.separator),
+                  IosLabeledRow(
+                    label: 'Supplier',
+                    value: widget.supplierName.isEmpty
                         ? 'Direct Inward'
                         : widget.supplierName,
                   ),
                   const SizedBox(height: 6),
-                  _summaryRow('Brand', widget.brand),
-                  _summaryRow('Wattage / capacity', widget.wattageOrCapacity),
+                  IosLabeledRow(label: 'Brand', value: widget.brand),
+                  const SizedBox(height: 6),
+                  IosLabeledRow(
+                    label: 'Wattage / capacity',
+                    value: widget.wattageOrCapacity,
+                  ),
                   if (widget.productType == 'PANEL') ...[
                     const SizedBox(height: 6),
-                    _summaryRow('Classification', widget.dcrType),
+                    IosLabeledRow(
+                      label: 'Classification',
+                      value: widget.dcrType,
+                    ),
                   ],
                   if (widget.challanNo.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    _summaryRow('Challan / PO', widget.challanNo),
+                    IosLabeledRow(
+                      label: 'Challan / PO',
+                      value: widget.challanNo,
+                    ),
                   ],
                   if (widget.vehicleNo.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    _summaryRow('Vehicle No', widget.vehicleNo),
+                    IosLabeledRow(
+                      label: 'Vehicle No',
+                      value: widget.vehicleNo,
+                    ),
                   ],
                 ],
               ),
@@ -162,59 +190,63 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
             // Optional Remarks Field
             TextField(
               controller: _remarksController,
+              style: TextStyle(fontSize: 14, color: colors.label),
               decoration: InputDecoration(
                 suffixIcon: const ScannerKeyboardButton(),
                 suffixIconConstraints: const BoxConstraints(),
                 labelText: 'Batch Notes / Remarks (Optional)',
                 hintText: 'e.g. Received in good condition, pallet 2 of 4',
                 labelStyle:
-                    const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                hintStyle: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+                    TextStyle(fontSize: 13, color: colors.labelSecondary),
+                hintStyle:
+                    TextStyle(fontSize: 13, color: colors.labelSecondary),
                 contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 filled: true,
-                fillColor: AppTheme.surfaceLight,
+                fillColor: colors.bgSubtle,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.separator),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.separator),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.accentFill, width: 1.5),
                 ),
               ),
               maxLines: 2,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
 
             // Excel Export Checkbox
             InkWell(
               onTap: () => setState(() => _exportExcel = !_exportExcel),
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+              borderRadius: BorderRadius.circular(AppRadius.chip),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
                 child: Row(
                   children: [
-                    SizedBox(
-                      height: 24,
-                      width: 24,
-                      child: Checkbox(
-                        value: _exportExcel,
-                        onChanged: (val) =>
-                            setState(() => _exportExcel = val ?? true),
-                        activeColor: AppTheme.primaryGreen,
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(4)),
+                    Checkbox(
+                      value: _exportExcel,
+                      onChanged: (val) =>
+                          setState(() => _exportExcel = val ?? true),
+                      activeColor: colors.accentFill,
+                      checkColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    const Expanded(
+                    const SizedBox(width: 4),
+                    Expanded(
                       child: Text(
                         'Generate & Share Inward Excel (.xlsx)',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.textDark,
+                          color: colors.label,
                         ),
                       ),
                     ),
@@ -222,7 +254,7 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                 ),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
 
             // Action Buttons
             Row(
@@ -231,54 +263,58 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
                   child: OutlinedButton(
                     onPressed: widget.isSaving ? null : widget.onDismiss,
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      side: const BorderSide(color: AppTheme.cardBorder),
+                      minimumSize: const Size(0, 50),
+                      side: BorderSide(color: colors.separator),
+                      foregroundColor: colors.label,
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
+                        borderRadius: BorderRadius.circular(AppRadius.control),
+                      ),
                     ),
                     child: const Text(
                       'Cancel',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.textMuted),
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   flex: 2,
-                  child: ElevatedButton(
+                  child: FilledButton(
                     onPressed: widget.isSaving
                         ? null
                         : () => widget.onConfirm(
                               exportExcel: _exportExcel,
                               remarks: _remarksController.text.trim(),
                             ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryGreen,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 50),
+                      backgroundColor: colors.accentFill,
                       foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
+                        borderRadius: BorderRadius.circular(AppRadius.control),
+                      ),
                     ),
                     child: widget.isSaving
                         ? const SizedBox(
                             height: 18,
                             width: 18,
                             child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(LucideIcons.check, size: 16),
+                              Icon(LucideIcons.check, size: 17),
                               SizedBox(width: 6),
                               Text(
                                 'Save Inward Batch',
                                 style: TextStyle(
-                                    fontSize: 13, fontWeight: FontWeight.w800),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ],
                           ),
@@ -289,32 +325,6 @@ class _InwardBatchSummarySheetState extends State<InwardBatchSummarySheet> {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _summaryRow(String label, String value, {bool isHighlight = false}) {
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      spacing: 8,
-      runSpacing: 4,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: isHighlight ? 13 : 11,
-            fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w500,
-            color: isHighlight ? AppTheme.textDark : AppTheme.textMuted,
-          ),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: isHighlight ? 14 : 11,
-            fontWeight: FontWeight.w700,
-            color: isHighlight ? AppTheme.primaryGreen : AppTheme.textDark,
-          ),
-        ),
-      ],
     );
   }
 }

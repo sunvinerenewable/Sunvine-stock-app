@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 
 class BottomNavDock extends StatelessWidget {
@@ -16,11 +16,15 @@ class BottomNavDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final dockRadius = BorderRadius.circular(AppRadius.dock);
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isCompact = constraints.maxWidth < 390;
         final dashboardLabel = isCompact ? 'Dashboard' : 'Stock Dashboard';
-        final scannerLabel = isCompact ? 'Scanner' : 'Continuous Scanner';
+        final scannerLabel = isCompact ? 'Scanner' : 'Batch Scanner';
 
         return Align(
           alignment: Alignment.bottomCenter,
@@ -32,88 +36,64 @@ class BottomNavDock extends StatelessWidget {
               left: isCompact ? 14 : 20,
               right: isCompact ? 14 : 20,
             ),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 58),
+            child: AppGlass(
+              borderRadius: dockRadius,
+              showShadow: true,
               padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(34),
-                border: Border.all(
-                  color: Colors.black.withValues(alpha: 0.12),
-                  width: 1.5,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.10),
-                    blurRadius: 28,
-                    offset: const Offset(0, 10),
-                  ),
-                  BoxShadow(
-                    color: AppTheme.primaryGreen.withValues(alpha: 0.06),
-                    blurRadius: 14,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: LayoutBuilder(
-                builder: (context, boxConstraints) {
-                  final totalWidth = boxConstraints.maxWidth;
-                  final pillWidth = totalWidth / 2;
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 50),
+                child: LayoutBuilder(
+                  builder: (context, boxConstraints) {
+                    final totalWidth = boxConstraints.maxWidth;
+                    final pillWidth = totalWidth / 2;
 
-                  return Stack(
-                    children: [
-                      // Smooth sliding green active capsule
-                      AnimatedPositioned(
-                        left: activeIndex == 0 ? 0 : pillWidth,
-                        top: 0,
-                        bottom: 0,
-                        width: pillWidth,
-                        duration: const Duration(milliseconds: 250),
-                        curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryGreen,
-                            borderRadius: BorderRadius.circular(26),
-                            border: Border.all(
-                              color: AppTheme.darkGreen,
-                              width: 1.2,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppTheme.primaryGreen
-                                    .withValues(alpha: 0.38),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
+                    return Stack(
+                      children: [
+                        AnimatedPositioned(
+                          left: activeIndex == 0 ? 0 : pillWidth,
+                          top: 0,
+                          bottom: 0,
+                          width: pillWidth,
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 240),
+                          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: colors.accentFill,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.dockPill,
                               ),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                      // Interactive tab buttons
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _NavButton(
-                              label: dashboardLabel,
-                              icon: LucideIcons.layoutDashboard,
-                              isSelected: activeIndex == 0,
-                              onTap: () => onIndexChanged(0),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _NavButton(
+                                label: dashboardLabel,
+                                icon: LucideIcons.layoutDashboard,
+                                isSelected: activeIndex == 0,
+                                reduceMotion: reduceMotion,
+                                onTap: () => onIndexChanged(0),
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            child: _NavButton(
-                              label: scannerLabel,
-                              icon: LucideIcons.scanLine,
-                              isSelected: activeIndex == 1,
-                              badgeCount: stagingCount,
-                              onTap: () => onIndexChanged(1),
+                            Expanded(
+                              child: _NavButton(
+                                label: scannerLabel,
+                                icon: LucideIcons.scanLine,
+                                isSelected: activeIndex == 1,
+                                badgeCount: stagingCount,
+                                reduceMotion: reduceMotion,
+                                onTap: () => onIndexChanged(1),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  );
-                },
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -128,6 +108,7 @@ class _NavButton extends StatelessWidget {
   final IconData icon;
   final bool isSelected;
   final int badgeCount;
+  final bool reduceMotion;
   final VoidCallback onTap;
 
   const _NavButton({
@@ -135,83 +116,102 @@ class _NavButton extends StatelessWidget {
     required this.icon,
     required this.isSelected,
     this.badgeCount = 0,
+    required this.reduceMotion,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        enableFeedback: false,
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(26),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
+    final colors = AppColors.of(context);
+    final duration =
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: badgeCount > 0 ? '$label, $badgeCount scanned items' : label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          enableFeedback: false,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadius.dockPill),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+            child: ExcludeSemantics(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(
-                      end: isSelected ? Colors.white : AppTheme.textMuted,
-                    ),
-                    duration: const Duration(milliseconds: 200),
-                    builder: (_, color, __) =>
-                        Icon(icon, size: 18, color: color),
-                  ),
-                  if (badgeCount > 0)
-                    Positioned(
-                      top: -6,
-                      right: -10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 5, vertical: 1.5),
-                        decoration: BoxDecoration(
-                          color: Colors.amber,
-                          borderRadius: BorderRadius.circular(10),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.2),
-                              blurRadius: 4,
-                            ),
-                          ],
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      TweenAnimationBuilder<Color?>(
+                        tween: ColorTween(
+                          end:
+                              isSelected ? Colors.white : colors.labelSecondary,
                         ),
-                        child: Text(
-                          '$badgeCount',
-                          style: const TextStyle(
-                            color: Colors.black,
-                            fontSize: 9,
-                            fontWeight: FontWeight.w900,
+                        duration: duration,
+                        builder: (_, color, __) =>
+                            Icon(icon, size: 19, color: color),
+                      ),
+                      if (badgeCount > 0)
+                        Positioned(
+                          top: -8,
+                          right: -12,
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 18),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.danger,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isSelected
+                                    ? colors.accentFill
+                                    : colors.bgCell,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Text(
+                              '$badgeCount',
+                              textAlign: TextAlign.center,
+                              style: AppType.caption2(
+                                color: Colors.white,
+                                weight: FontWeight.w700,
+                                tabular: true,
+                              ),
+                            ),
                           ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: TweenAnimationBuilder<Color?>(
+                      tween: ColorTween(
+                        end: isSelected ? Colors.white : colors.labelSecondary,
+                      ),
+                      duration: duration,
+                      builder: (_, color, __) => Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.footnote(
+                          color: color,
+                          weight: isSelected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                         ),
                       ),
                     ),
+                  ),
                 ],
               ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(
-                    end: isSelected ? Colors.white : AppTheme.textMuted,
-                  ),
-                  duration: const Duration(milliseconds: 200),
-                  builder: (_, color, __) => Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 12,
-                      fontWeight:
-                          isSelected ? FontWeight.w800 : FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

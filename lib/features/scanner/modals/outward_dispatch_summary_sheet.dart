@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/data/models/dispatch_session_model.dart';
 import 'package:sunvine_scanner/features/scanner/modals/dispatch_summary_fields.dart';
@@ -66,6 +66,11 @@ class _OutwardDispatchSummarySheetState
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final bottomPadding = bottomInset > 0
+        ? bottomInset + 16
+        : AppTheme.bottomBarClearance(context, extra: 16, minClearance: 24);
     final hasPriorToday = widget.existingTodayDispatches.isNotEmpty;
     int priorPanels = 0;
     int priorInverters = 0;
@@ -74,179 +79,183 @@ class _OutwardDispatchSummarySheetState
       priorInverters += s.totalInverters;
     }
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 4, 20, bottomPadding),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header Row
             Row(
               children: [
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppTheme.darkGreen.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
+                    color: colors.accentTint,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(LucideIcons.truck,
-                       color: AppTheme.darkGreen, size: 24),
+                  child: Icon(LucideIcons.truck,
+                      color: colors.accentText, size: 22),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Confirm Outward Sale',
                         style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.textDark,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: colors.label,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         widget.dispatchCode,
-                        style: const TextStyle(
-                          fontSize: 12,
+                        style: serialTextStyle(
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryGreen,
+                          color: colors.accentText,
                         ),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(LucideIcons.x,
-                      size: 18, color: AppTheme.textMuted),
-                  onPressed: widget.onDismiss,
-                  splashRadius: 18,
+                  tooltip: 'Close',
+                  constraints:
+                      const BoxConstraints(minWidth: 44, minHeight: 44),
+                  icon: Icon(LucideIcons.x,
+                      size: 20, color: colors.labelSecondary),
+                  onPressed: widget.isSaving ? null : widget.onDismiss,
                 ),
               ],
             ),
             const SizedBox(height: 16),
 
-            // Customer Name Field (Editable in review)
-            _buildCustomerField(),
+            buildCustomerField(context, _customerController),
             const SizedBox(height: 12),
 
-            // Summary Stats Box
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppTheme.surfaceLight,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.cardBorder),
+                color: colors.bgSubtle,
+                borderRadius: BorderRadius.circular(AppRadius.control),
+                border: Border.all(color: colors.separator),
               ),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _summaryRow(
+                  buildSummaryRow(
+                    context,
                     'Total Dispatch Items',
                     '${widget.totalCount}',
                     isHighlight: true,
                   ),
                   if (widget.panelCount > 0) ...[
                     const SizedBox(height: 6),
-                    _summaryRow('Solar Panels', '${widget.panelCount}'),
+                    buildSummaryRow(
+                        context, 'Solar Panels', '${widget.panelCount}'),
                   ],
                   if (widget.inverterCount > 0) ...[
                     const SizedBox(height: 6),
-                    _summaryRow('Inverters', '${widget.inverterCount}'),
+                    buildSummaryRow(
+                        context, 'Inverters', '${widget.inverterCount}'),
                   ],
                   if (widget.challanNo.isNotEmpty) ...[
-                    const Divider(height: 14, color: AppTheme.cardBorder),
-                    _summaryRow('Challan / Inv No', widget.challanNo),
+                    Divider(height: 14, color: colors.separator),
+                    buildSummaryRow(
+                        context, 'Challan / Inv No', widget.challanNo),
                   ],
                   if (widget.vehicleNo.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    _summaryRow('Vehicle No', widget.vehicleNo),
+                    buildSummaryRow(context, 'Vehicle No', widget.vehicleNo),
                   ],
                 ],
               ),
             ),
             const SizedBox(height: 12),
 
-            // Same-Day Merge Option (if previous dispatches today)
             if (hasPriorToday) ...[
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.amber.shade200),
+                  color: colors.warningTint,
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  border: Border.all(color: colors.warningBorder),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(LucideIcons.alertTriangle,
-                            color: Colors.amber, size: 16),
+                        Icon(LucideIcons.alertTriangle,
+                            color: colors.warning, size: 17),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
                             'Party has ${widget.existingTodayDispatches.length} dispatch(es) today',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w700,
-                              color: Colors.amber.shade900,
+                              color: colors.warning,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     Text(
                       'Earlier today: $priorPanels panels, $priorInverters inverters dispatched.',
-                      style:
-                          TextStyle(fontSize: 10, color: Colors.amber.shade800),
+                      style: TextStyle(fontSize: 12, color: colors.warning),
                     ),
-                    const SizedBox(height: 8),
-                    _buildMergeOption(),
+                    const SizedBox(height: 4),
+                    buildMergeOption(
+                      context,
+                      mergeWithPrevious: _mergeWithPrevious,
+                      onChanged: (val) =>
+                          setState(() => _mergeWithPrevious = val ?? false),
+                    ),
                   ],
                 ),
               ),
               const SizedBox(height: 12),
             ],
 
-            // Optional Remarks
-            _buildRemarksField(),
-            const SizedBox(height: 12),
+            buildRemarksField(context, _remarksController),
+            const SizedBox(height: 8),
+            buildExportOption(
+              context,
+              exportExcel: _exportExcel,
+              onChanged: (val) => setState(() => _exportExcel = val ?? true),
+            ),
+            const SizedBox(height: 16),
 
-            // Excel Generation Toggle
-            _buildExportOption(),
-            const SizedBox(height: 18),
-
-            // Actions
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton(
                     onPressed: widget.isSaving ? null : widget.onDismiss,
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      side: const BorderSide(color: AppTheme.cardBorder),
+                      minimumSize: const Size(0, 50),
+                      side: BorderSide(color: colors.separator),
+                      foregroundColor: colors.label,
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
+                        borderRadius: BorderRadius.circular(AppRadius.control),
+                      ),
                     ),
                     child: const Text(
                       'Cancel',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.textMuted),
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   flex: 2,
-                  child: ElevatedButton(
+                  child: FilledButton(
                     onPressed: widget.isSaving
                         ? null
                         : () {
@@ -263,30 +272,34 @@ class _OutwardDispatchSummarySheetState
                               remarks: _remarksController.text.trim(),
                             );
                           },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryGreen,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 50),
+                      backgroundColor: colors.accentFill,
                       foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
+                        borderRadius: BorderRadius.circular(AppRadius.control),
+                      ),
                     ),
                     child: widget.isSaving
                         ? const SizedBox(
                             height: 18,
                             width: 18,
                             child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(LucideIcons.check, size: 16),
+                              Icon(LucideIcons.check, size: 17),
                               SizedBox(width: 6),
                               Text(
                                 'Confirm & Dispatch',
                                 style: TextStyle(
-                                    fontSize: 13, fontWeight: FontWeight.w800),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ],
                           ),
@@ -299,17 +312,4 @@ class _OutwardDispatchSummarySheetState
       ),
     );
   }
-
-  Widget _buildCustomerField() => buildCustomerField(_customerController);
-  Widget _buildRemarksField() => buildRemarksField(_remarksController);
-  Widget _buildMergeOption() => buildMergeOption(
-        mergeWithPrevious: _mergeWithPrevious,
-        onChanged: (val) => setState(() => _mergeWithPrevious = val ?? false),
-      );
-  Widget _buildExportOption() => buildExportOption(
-        exportExcel: _exportExcel,
-        onChanged: (val) => setState(() => _exportExcel = val ?? true),
-      );
-  Widget _summaryRow(String label, String value, {bool isHighlight = false}) =>
-      buildSummaryRow(label, value, isHighlight: isHighlight);
 }

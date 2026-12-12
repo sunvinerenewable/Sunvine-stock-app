@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:sunvine_scanner/app/theme.dart';
 
 class ScanGuidePainterWidget extends StatelessWidget {
   final Rect guideRect;
@@ -43,18 +42,31 @@ class GuideOverlayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. Semi-transparent dark mask outside guide rect
+    const cornerRadius = 22.0;
+    final rrect = RRect.fromRectAndRadius(
+      guideRect,
+      const Radius.circular(cornerRadius),
+    );
+
+    // 1. Soft dark scrim outside the scan window
     final maskPath = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)
-      ..addRRect(RRect.fromRectAndRadius(guideRect, const Radius.circular(16)));
+      ..addRRect(rrect);
 
-    final dimPaint = Paint()..color = Colors.black.withValues(alpha: 0.52);
+    final dimPaint = Paint()..color = Colors.black.withValues(alpha: 0.48);
     canvas.drawPath(maskPath, dimPaint);
 
-    // 2. Corner Brackets (L-shaped)
+    // 2. Subtle hairline frame so the scan boundary stays clear on dark scenes
+    final framePaint = Paint()
+      ..color = Colors.white.withValues(alpha: isActive ? 0.20 : 0.10)
+      ..strokeWidth = 1.0
+      ..style = PaintingStyle.stroke;
+    canvas.drawRRect(rrect, framePaint);
+
+    // 3. Crisp luminous white corner arcs (tints smoothly to flashColor on scan)
     final idleColor =
-        isActive ? AppTheme.primaryGreen : Colors.white.withValues(alpha: 0.45);
+        isActive ? Colors.white : Colors.white.withValues(alpha: 0.45);
     final cornerColor = Color.lerp(idleColor, flashColor, flashStrength)!;
 
     final cornerPaint = Paint()
@@ -67,37 +79,51 @@ class GuideOverlayPainter extends CustomPainter {
     final top = guideRect.top;
     final right = guideRect.right;
     final bottom = guideRect.bottom;
-    const arm = 26.0;
+    const arm = 22.0;
+    const r = cornerRadius;
 
-    // Top-left
-    canvas.drawLine(Offset(left, top + arm), Offset(left, top), cornerPaint);
-    canvas.drawLine(Offset(left, top), Offset(left + arm, top), cornerPaint);
+    final corners = Path()
+      // Top-left
+      ..moveTo(left, top + r + arm)
+      ..lineTo(left, top + r)
+      ..arcToPoint(
+        Offset(left + r, top),
+        radius: const Radius.circular(r),
+      )
+      ..lineTo(left + r + arm, top)
+      // Top-right
+      ..moveTo(right - r - arm, top)
+      ..lineTo(right - r, top)
+      ..arcToPoint(
+        Offset(right, top + r),
+        radius: const Radius.circular(r),
+      )
+      ..lineTo(right, top + r + arm)
+      // Bottom-right
+      ..moveTo(right, bottom - r - arm)
+      ..lineTo(right, bottom - r)
+      ..arcToPoint(
+        Offset(right - r, bottom),
+        radius: const Radius.circular(r),
+      )
+      ..lineTo(right - r - arm, bottom)
+      // Bottom-left
+      ..moveTo(left + r + arm, bottom)
+      ..lineTo(left + r, bottom)
+      ..arcToPoint(
+        Offset(left, bottom - r),
+        radius: const Radius.circular(r),
+      )
+      ..lineTo(left, bottom - r - arm);
 
-    // Top-right
-    canvas.drawLine(Offset(right - arm, top), Offset(right, top), cornerPaint);
-    canvas.drawLine(Offset(right, top), Offset(right, top + arm), cornerPaint);
+    canvas.drawPath(corners, cornerPaint);
 
-    // Bottom-left
-    canvas.drawLine(
-        Offset(left, bottom - arm), Offset(left, bottom), cornerPaint);
-    canvas.drawLine(
-        Offset(left, bottom), Offset(left + arm, bottom), cornerPaint);
-
-    // Bottom-right
-    canvas.drawLine(
-        Offset(right - arm, bottom), Offset(right, bottom), cornerPaint);
-    canvas.drawLine(
-        Offset(right, bottom), Offset(right, bottom - arm), cornerPaint);
-
-    // 3. Flash glow inside guide on scan
+    // 4. Soft flash glow inside guide on scan feedback
     if (flashStrength > 0) {
       final glowPaint = Paint()
-        ..color = flashColor.withValues(alpha: 0.18 * flashStrength)
+        ..color = flashColor.withValues(alpha: 0.16 * flashStrength)
         ..style = PaintingStyle.fill;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(guideRect, const Radius.circular(16)),
-        glowPaint,
-      );
+      canvas.drawRRect(rrect, glowPaint);
     }
   }
 

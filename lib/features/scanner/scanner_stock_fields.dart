@@ -26,55 +26,53 @@ Widget buildDocumentFields({
     String hint,
     ValueChanged<String> onChanged,
   ) {
+    final colors = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.textDark,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: colors.label,
           ),
         ),
-        const SizedBox(height: 5),
+        const SizedBox(height: 6),
         TextFormField(
           controller: controller,
           enabled: !state.isSaving && !state.showMergeDialog,
           onChanged: onChanged,
-          style: const TextStyle(
-            fontSize: 12.5,
+          style: serialTextStyle(
+            fontSize: 13.5,
             fontWeight: FontWeight.w600,
-            fontFamily: 'monospace',
+            color: colors.label,
           ),
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: const TextStyle(
-              fontSize: 11.5,
+            hintStyle: TextStyle(
+              fontSize: 12.5,
               fontFamily: 'sans-serif',
-              color: AppTheme.textMuted,
+              color: colors.labelSecondary,
             ),
             suffixIcon: const ScannerKeyboardButton(),
             suffixIconConstraints: const BoxConstraints(),
             isDense: true,
             contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 10.5),
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             filled: true,
-            fillColor: Colors.white,
+            fillColor: colors.bgSubtle,
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide:
-                  const BorderSide(color: AppTheme.cardBorder, width: 1.2),
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              borderSide: BorderSide(color: colors.separator, width: 1),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide:
-                  const BorderSide(color: AppTheme.cardBorder, width: 1.2),
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              borderSide: BorderSide(color: colors.separator, width: 1),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide:
-                  const BorderSide(color: AppTheme.primaryGreen, width: 1.5),
+              borderRadius: BorderRadius.circular(AppRadius.control),
+              borderSide: BorderSide(color: colors.accentFill, width: 1.5),
             ),
           ),
         ),
@@ -128,26 +126,28 @@ Widget buildInwardConfig({
   required Future<List<PartyModel>>? suppliersFuture,
   required ValueChanged<Future<List<PartyModel>>?> onSuppliersFutureChanged,
 }) {
+  final colors = AppColors.of(context);
   final brands = BrandService().brandsFor(state.productType);
   final brand = BrandService()
       .getBrandByName(state.brand, productType: state.productType);
-  return StockCard(
-    width: double.infinity,
-    shadowOpacity: 0.02,
-    shadowBlurRadius: 10,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'INWARD SUB-BATCH TYPE',
-          style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.8,
-            color: AppTheme.textMuted,
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(left: AppSpace.xxs, bottom: AppSpace.xs),
+        child: Text(
+          'Inward Sub-Batch',
+          style: AppType.footnote(
+            color: colors.labelSecondary,
+            weight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 10),
+      ),
+      StockCard(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
         LayoutBuilder(
           builder: (context, constraints) {
             final isPanel = state.productType == 'PANEL';
@@ -159,7 +159,7 @@ Widget buildInwardConfig({
               (
                 InwardSubBatch.dcrPallet,
                 'DCR Pallet',
-                isCompulsoryNonDcr ? 'Non-DCR Only' : 'Subsidy Approved',
+                isCompulsoryNonDcr ? 'Non-DCR Only' : 'Subsidy',
               ),
               (
                 InwardSubBatch.nonDcrPallet,
@@ -221,11 +221,12 @@ Widget buildInwardConfig({
         LayoutBuilder(
           builder: (context, constraints) {
             final textScale = MediaQuery.textScalerOf(context).scale(11) / 11;
-            final sideBySide = constraints.maxWidth >= 280 * textScale;
+            final sideBySide = constraints.maxWidth >= 320 * textScale;
 
             final brandField = AppDropdown<String>(
               key: ValueKey('brand_${state.productType}_${brand?.name}'),
               label: 'Brand',
+              hint: 'Select brand',
               value: brand?.name,
               options: brands.map((row) => row.name).toList(),
               enabled: brands.isNotEmpty && !state.isSaving && !state.isReading,
@@ -242,6 +243,7 @@ Widget buildInwardConfig({
             final wattField = AppDropdown<String>(
               key: ValueKey('${state.productType}_$currentWattage'),
               label: isInv ? 'Capacity' : 'Watt Pick',
+              hint: isInv ? 'Select kW' : 'Select watt',
               value: currentWattage,
               options: items,
               searchable: false,
@@ -265,9 +267,9 @@ Widget buildInwardConfig({
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(flex: 3, child: brandField),
+                Expanded(child: brandField),
                 const SizedBox(width: 10),
-                Expanded(flex: 2, child: wattField),
+                Expanded(child: wattField),
               ],
             );
           },
@@ -279,8 +281,8 @@ Widget buildInwardConfig({
             brands.isEmpty
                 ? 'No active brands available. Connect to sync the catalog or select another item type.'
                 : 'The selected brand, capacity or pallet type is no longer valid. Select a valid specification before saving.',
-            style: const TextStyle(
-              color: AppTheme.warningRed,
+            style: TextStyle(
+              color: colors.danger,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -317,6 +319,8 @@ Widget buildInwardConfig({
         ),
       ],
     ),
+      ),
+    ],
   );
 }
 
@@ -328,20 +332,18 @@ Widget buildOutwardConfig({
   required TextEditingController challanCtrl,
   required TextEditingController vehicleCtrl,
 }) {
+  final colors = AppColors.of(context);
   return StockCard(
     width: double.infinity,
-    shadowOpacity: 0.02,
-    shadowBlurRadius: 10,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'OUTWARD DISPATCH DETAILS',
+        Text(
+          'Outward Dispatch Details',
           style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.8,
-            color: AppTheme.textMuted,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: colors.labelSecondary,
           ),
         ),
         const SizedBox(height: 10),
@@ -350,47 +352,53 @@ Widget buildOutwardConfig({
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Customer / Party Name *',
               style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.textDark,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: colors.label,
               ),
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 6),
             TextFormField(
               controller: customerCtrl,
               enabled: !state.isSaving && !state.showMergeDialog,
               onChanged: cubit.setCustomerName,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: colors.label,
+              ),
               decoration: InputDecoration(
                 suffixIcon: const ScannerKeyboardButton(),
                 suffixIconConstraints: const BoxConstraints(),
                 hintText: 'Enter customer or company name',
-                hintStyle:
-                    const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                hintStyle: TextStyle(
+                  fontSize: 13,
+                  color: colors.labelSecondary,
+                ),
                 isDense: true,
-                prefixIcon: const Icon(LucideIcons.userCheck,
-                    size: 16, color: AppTheme.textMuted),
+                prefixIcon: Icon(
+                  LucideIcons.userCheck,
+                  size: 17,
+                  color: colors.labelSecondary,
+                ),
                 contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: colors.bgSubtle,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide:
-                      const BorderSide(color: AppTheme.cardBorder, width: 1.2),
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.separator, width: 1),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide:
-                      const BorderSide(color: AppTheme.cardBorder, width: 1.2),
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.separator, width: 1),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                      color: AppTheme.primaryGreen, width: 1.5),
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.accentFill, width: 1.5),
                 ),
               ),
             ),
@@ -440,20 +448,21 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final names = widget.savedSuppliers;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
                 'Supplier Name (Optional)',
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.textDark,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: colors.label,
                 ),
               ),
             ),
@@ -461,10 +470,10 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
               PopupMenuButton<String>(
                 tooltip: 'Select from saved suppliers',
                 elevation: 4,
-                color: Colors.white,
+                color: colors.bgCell,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(11),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  side: BorderSide(color: colors.separator),
                 ),
                 onSelected: (selected) {
                   widget.controller.text = selected;
@@ -474,19 +483,19 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
                   for (final n in names)
                     PopupMenuItem(
                       value: n,
-                      height: 36,
+                      height: 44,
                       child: Row(
                         children: [
-                          const Icon(LucideIcons.truck,
-                              size: 13, color: AppTheme.primaryGreen),
+                          Icon(LucideIcons.truck,
+                              size: 14, color: colors.accentText),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               n,
-                              style: const TextStyle(
-                                fontSize: 13,
+                              style: TextStyle(
+                                fontSize: 13.5,
                                 fontWeight: FontWeight.w600,
-                                color: Color(0xFF334155),
+                                color: colors.label,
                               ),
                             ),
                           ),
@@ -494,20 +503,21 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
                       ),
                     ),
                 ],
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(LucideIcons.history,
-                          size: 11, color: AppTheme.primaryGreen),
-                      SizedBox(width: 3),
+                          size: 12, color: colors.accentText),
+                      const SizedBox(width: 4),
                       Text(
                         'Saved',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: AppTheme.primaryGreen,
+                          color: colors.accentText,
                         ),
                       ),
                     ],
@@ -516,7 +526,7 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
               ),
           ],
         ),
-        const SizedBox(height: 5),
+        const SizedBox(height: 6),
         RawAutocomplete<String>(
           textEditingController: widget.controller,
           focusNode: _focusNode,
@@ -536,24 +546,27 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
               focusNode: focusNode,
               enabled: !widget.state.isSaving && !widget.state.showMergeDialog,
               onChanged: widget.cubit.setSupplierName,
-              style: const TextStyle(
-                fontSize: 12.5,
+              style: TextStyle(
+                fontSize: 13.5,
                 fontWeight: FontWeight.w600,
+                color: colors.label,
               ),
               textCapitalization: TextCapitalization.words,
               decoration: InputDecoration(
                 hintText: names.isEmpty
                     ? 'Enter supplier name (saved automatically)'
-                    : 'Type supplier or choose saved...',
-                hintStyle: const TextStyle(
-                  fontSize: 11.5,
-                  color: AppTheme.textMuted,
+                    : 'Type supplier or choose saved…',
+                hintStyle: TextStyle(
+                  fontSize: 12.5,
+                  color: colors.labelSecondary,
                 ),
-                prefixIcon: const Icon(LucideIcons.truck,
-                    size: 16, color: AppTheme.textMuted),
+                prefixIcon: Icon(LucideIcons.truck,
+                    size: 17, color: colors.labelSecondary),
                 suffixIcon: controller.text.isNotEmpty
                     ? IconButton(
-                        icon: const Icon(LucideIcons.x, size: 14),
+                        tooltip: 'Clear supplier',
+                        icon: Icon(LucideIcons.x,
+                            size: 15, color: colors.labelSecondary),
                         onPressed: () {
                           controller.clear();
                           widget.cubit.setSupplierName('');
@@ -561,14 +574,15 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
                       )
                     : (names.isNotEmpty
                         ? PopupMenuButton<String>(
-                            icon: const Icon(LucideIcons.chevronDown,
-                                size: 16, color: AppTheme.textMuted),
+                            icon: Icon(LucideIcons.chevronDown,
+                                size: 17, color: colors.labelSecondary),
                             tooltip: 'Saved suppliers',
                             elevation: 4,
-                            color: Colors.white,
+                            color: colors.bgCell,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(11),
-                              side: const BorderSide(color: Color(0xFFE2E8F0)),
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.control),
+                              side: BorderSide(color: colors.separator),
                             ),
                             onSelected: (s) {
                               controller.text = s;
@@ -578,12 +592,13 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
                               for (final n in names)
                                 PopupMenuItem(
                                   value: n,
-                                  height: 36,
+                                  height: 44,
                                   child: Text(
                                     n,
-                                    style: const TextStyle(
-                                      fontSize: 13,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w600,
+                                      color: colors.label,
                                     ),
                                   ),
                                 ),
@@ -591,26 +606,23 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
                           )
                         : const ScannerKeyboardButton()),
                 suffixIconConstraints:
-                    const BoxConstraints(minWidth: 32, minHeight: 32),
+                    const BoxConstraints(minWidth: 44, minHeight: 44),
                 isDense: true,
                 contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10.5),
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: colors.bgSubtle,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide:
-                      const BorderSide(color: AppTheme.cardBorder, width: 1.2),
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.separator, width: 1),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide:
-                      const BorderSide(color: AppTheme.cardBorder, width: 1.2),
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.separator, width: 1),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                      color: AppTheme.primaryGreen, width: 1.5),
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.accentFill, width: 1.5),
                 ),
               ),
             );
@@ -620,47 +632,51 @@ class _SupplierComboboxState extends State<_SupplierCombobox> {
               alignment: Alignment.topLeft,
               child: Material(
                 elevation: 6,
-                borderRadius: BorderRadius.circular(11),
+                color: colors.bgCell,
+                borderRadius: BorderRadius.circular(AppRadius.control),
                 child: Container(
                   constraints: const BoxConstraints(
-                    maxHeight: 180,
-                    maxWidth: 300,
+                    maxHeight: 200,
+                    maxWidth: 320,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    color: colors.bgCell,
+                    borderRadius: BorderRadius.circular(AppRadius.control),
+                    border: Border.all(color: colors.separator),
                   ),
                   child: ListView.separated(
                     padding: const EdgeInsets.all(4),
                     shrinkWrap: true,
                     itemCount: options.length,
                     separatorBuilder: (_, __) =>
-                        const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                        Divider(height: 1, color: colors.separator),
                     itemBuilder: (context, index) {
                       final option = options.elementAt(index);
                       return InkWell(
-                        borderRadius: BorderRadius.circular(7),
+                        borderRadius: BorderRadius.circular(8),
                         onTap: () => onSelected(option),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                          child: Row(
-                            children: [
-                              const Icon(LucideIcons.truck,
-                                  size: 13, color: AppTheme.primaryGreen),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  option,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF334155),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 10),
+                            child: Row(
+                              children: [
+                                Icon(LucideIcons.truck,
+                                    size: 14, color: colors.accentText),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    option,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.label,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       );

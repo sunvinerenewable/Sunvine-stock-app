@@ -234,10 +234,14 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               state.productType == 'PANEL' ? state.stagingItems.length : 0;
           final inverters = state.stagingItems.length - panels;
 
-          await showDialog<void>(
+          await showModalBottomSheet<void>(
             context: context,
-            barrierDismissible: false,
-            builder: (dialogContext) => InwardBatchSummarySheet(
+            isScrollControlled: true,
+            showDragHandle: true,
+            isDismissible: false,
+            enableDrag: !state.isSaving,
+            useSafeArea: true,
+            builder: (sheetContext) => InwardBatchSummarySheet(
               batchCode: state.inwardBatchCode,
               supplierName: state.supplierName,
               brand: state.brand,
@@ -252,14 +256,14 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               isSaving: state.isSaving,
               onConfirm: (
                   {required bool exportExcel, required String remarks}) async {
-                Navigator.of(dialogContext).pop();
+                Navigator.of(sheetContext).pop();
                 await cubit.confirmAndSaveInwardBatch(
                   exportExcel: exportExcel,
                   remarks: remarks,
                 );
               },
               onDismiss: () {
-                Navigator.of(dialogContext).pop();
+                Navigator.of(sheetContext).pop();
                 cubit.closeInwardSummaryModal();
               },
             ),
@@ -270,10 +274,14 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
 
         if (state.showOutwardSummaryModal) {
           final cubit = context.read<ContinuousScannerCubit>();
-          await showDialog<void>(
+          await showModalBottomSheet<void>(
             context: context,
-            barrierDismissible: false,
-            builder: (dialogContext) => OutwardDispatchSummarySheet(
+            isScrollControlled: true,
+            showDragHandle: true,
+            isDismissible: false,
+            enableDrag: !state.isSaving,
+            useSafeArea: true,
+            builder: (sheetContext) => OutwardDispatchSummarySheet(
               dispatchCode: state.outwardDispatchCode,
               customerName: state.customerName,
               challanNo: state.challanNo,
@@ -289,7 +297,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                 required bool mergeWithPrevious,
                 required String remarks,
               }) async {
-                Navigator.of(dialogContext).pop();
+                Navigator.of(sheetContext).pop();
                 await cubit.confirmAndExecuteOutwardDispatch(
                   customerName: customerName,
                   exportExcel: exportExcel,
@@ -298,7 +306,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                 );
               },
               onDismiss: () {
-                Navigator.of(dialogContext).pop();
+                Navigator.of(sheetContext).pop();
                 cubit.closeOutwardSummaryModal();
               },
             ),

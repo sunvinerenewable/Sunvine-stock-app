@@ -60,6 +60,7 @@ class _StockDashboardViewState extends State<StockDashboardView>
         }
 
         if (state is DashboardError) {
+          final colors = AppColors.of(context);
           return Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
@@ -69,43 +70,42 @@ class _StockDashboardViewState extends State<StockDashboardView>
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: 0.12),
+                      color: colors.warningTint,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       LucideIcons.alertTriangle,
-                      size: 38,
-                      color: Colors.amber,
+                      size: 36,
+                      color: colors.warning,
                     ),
                   ),
                   const SizedBox(height: 16),
                   Text(
                     'Error: ${state.message}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13,
+                    style: TextStyle(
+                      fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.textDark,
+                      color: colors.label,
                     ),
                   ),
                   const SizedBox(height: 16),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryGreen,
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colors.accentFill,
                       foregroundColor: Colors.white,
-                      elevation: 0,
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24, vertical: 12),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppRadius.control),
                       ),
                     ),
                     onPressed: () =>
                         context.read<DashboardCubit>().loadStockSummary(),
-                    icon: const Icon(LucideIcons.refreshCw, size: 16),
+                    icon: const Icon(LucideIcons.refreshCw, size: 17),
                     label: const Text(
                       'Retry Connection',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                      style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
@@ -115,8 +115,9 @@ class _StockDashboardViewState extends State<StockDashboardView>
         }
 
         if (state is DashboardLoaded) {
+          final colors = AppColors.of(context);
           return RefreshIndicator(
-            color: AppTheme.primaryGreen,
+            color: colors.accentFill,
             onRefresh: () async {
               await context.read<DashboardCubit>().loadStockSummary();
               await _checkPermission();
@@ -125,28 +126,39 @@ class _StockDashboardViewState extends State<StockDashboardView>
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
               ),
-              padding: const EdgeInsets.only(
-                top: 14,
-                left: 16,
-                right: 16,
-                bottom: 16,
+              padding: EdgeInsets.only(
+                top: AppSpace.sm,
+                left: AppSpace.md,
+                right: AppSpace.md,
+                bottom: AppTheme.floatingDockClearance(context),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      left: AppSpace.xxs,
+                      bottom: AppSpace.sm,
+                    ),
+                    child: Text(
+                      'Stock',
+                      style: AppType.largeTitle(color: colors.label),
+                    ),
+                  ),
                   MasterExcelDownload(scope: context.read<SupabaseService>()),
                   if (_canViewStock)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF0F172A),
-                          side: const BorderSide(
-                              color: Color(0xFF0F172A), width: 1.5),
+                          foregroundColor: colors.label,
+                          backgroundColor: colors.bgCell,
+                          side: BorderSide(color: colors.separator, width: 1.2),
                           padding: const EdgeInsets.symmetric(
                               horizontal: 16, vertical: 12),
                           shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12)),
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.control)),
                         ),
                         onPressed: () {
                           Navigator.of(context).push(
@@ -160,7 +172,7 @@ class _StockDashboardViewState extends State<StockDashboardView>
                         icon: const Icon(LucideIcons.boxes, size: 18),
                         label: const Text(
                           'Stock & Series Explorer',
-                          style: TextStyle(fontWeight: FontWeight.bold),
+                          style: TextStyle(fontWeight: FontWeight.w600),
                         ),
                       ),
                     ),
@@ -169,34 +181,37 @@ class _StockDashboardViewState extends State<StockDashboardView>
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
+                        padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
                         decoration: BoxDecoration(
-                          color: Colors.amber.shade50,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.amber.shade200),
+                          color: colors.warningTint,
+                          borderRadius:
+                              BorderRadius.circular(AppRadius.control),
+                          border: Border.all(color: colors.warningBorder),
                         ),
                         child: Row(
                           children: [
                             Icon(LucideIcons.wifiOff,
-                                size: 15, color: Colors.amber.shade900),
+                                size: 16, color: colors.warning),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Offline Mode · Showing cached stock from ${DateFormat('d MMM, h:mm:ss a').format(state.cachedAt!.toLocal())}',
+                                'Offline Mode · Cached stock from ${DateFormat('d MMM, h:mm:ss a').format(state.cachedAt!.toLocal())}',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: Colors.amber.shade900,
+                                  color: colors.warning,
                                 ),
                               ),
                             ),
-                            InkWell(
-                              onTap: () => context
+                            IconButton(
+                              tooltip: 'Retry refresh',
+                              constraints: const BoxConstraints(
+                                  minWidth: 44, minHeight: 44),
+                              onPressed: () => context
                                   .read<DashboardCubit>()
                                   .loadStockSummary(),
-                              child: Icon(LucideIcons.refreshCw,
-                                  size: 14, color: Colors.amber.shade900),
+                              icon: Icon(LucideIcons.refreshCw,
+                                  size: 16, color: colors.warning),
                             ),
                           ],
                         ),
@@ -206,31 +221,37 @@ class _StockDashboardViewState extends State<StockDashboardView>
                   _AnimatedItem(
                     delayMs: 60,
                     child: KpiCard(
-                      title: 'Solar Panels Stock',
+                      title: 'Solar Panels',
                       icon: LucideIcons.zap,
                       heroCount: '${state.availablePanels}',
                       heroUnit: 'in stock',
                       totalInwardCount: '${state.totalPanels}',
                       soldCount: '${state.dispatchedPanels}',
-                      accentColor: AppTheme.primaryGreen,
+                      accentColor: colors.accentText,
                       subDetail: Wrap(
                         spacing: 8,
                         runSpacing: 4,
                         children: [
                           Text(
                             '${state.dcrPanels} DCR Subsidy',
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.darkGreen,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: colors.accentText,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                           Text(
-                            '•  ${state.nonDcrPanels} Non-DCR',
-                            style: const TextStyle(
-                              fontSize: 10.5,
+                            '·  ${state.nonDcrPanels} Non-DCR',
+                            style: TextStyle(
+                              fontSize: 12,
                               fontWeight: FontWeight.w500,
-                              color: AppTheme.textMuted,
+                              color: colors.labelSecondary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ],
@@ -244,13 +265,13 @@ class _StockDashboardViewState extends State<StockDashboardView>
                   _AnimatedItem(
                     delayMs: 140,
                     child: KpiCard(
-                      title: 'Solar Inverters Stock',
+                      title: 'Solar Inverters',
                       icon: LucideIcons.boxes,
                       heroCount: '${state.availableInverters}',
                       heroUnit: 'in stock',
                       totalInwardCount: '${state.totalInverters}',
                       soldCount: '${state.dispatchedInverters}',
-                      accentColor: Colors.blue.shade700,
+                      accentColor: colors.inwardText,
                     ),
                   ),
 

@@ -1,5 +1,8 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/app/theme.dart';
+import 'package:sunvine_scanner/shared/widgets/ios_patterns.dart';
+import 'package:sunvine_scanner/shared/widgets/stock_card.dart';
 
 class BrandMatrixTable extends StatefulWidget {
   final Map<String, dynamic> brandBreakdown;
@@ -15,56 +18,46 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final brands = widget.brandBreakdown.keys.toList();
 
-    return Container(
+    return StockCard(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.cardBorder, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+      shadowOpacity: 0.02,
+      shadowBlurRadius: 8,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Flexible(
+              Flexible(
                 child: Text(
-                  'STOCK BY BRAND & CAPACITY',
+                  'Stock by Brand & Capacity',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                    color: AppTheme.textDark,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colors.label,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppTheme.surfaceLight,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.cardBorder),
+                  color: colors.bgSubtle,
+                  borderRadius: BorderRadius.circular(AppRadius.chip),
+                  border: Border.all(color: colors.separator),
                 ),
                 child: Text(
-                  '${brands.length} Brands',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.textMuted,
+                  '${brands.length} ${brands.length == 1 ? 'Brand' : 'Brands'}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: colors.labelSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
@@ -77,21 +70,17 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
               physics: const BouncingScrollPhysics(),
               child: Row(
                 children: [
-                  _buildFilterChip('ALL', 'All Brands'),
-                  ...brands.map((b) => _buildFilterChip(b, b)),
+                  _buildFilterChip(context, 'ALL', 'All Brands'),
+                  ...brands.map((b) => _buildFilterChip(context, b, b)),
                 ],
               ),
             ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           if (brands.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text(
-                  'No stock records yet. Start scanning inward batches!',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                ),
-              ),
+            const IosEmptyState(
+              icon: LucideIcons.boxes,
+              title: 'No Stock Records',
+              subtitle: 'Start scanning inward batches to populate this list.',
             )
           else
             ...brands
@@ -106,12 +95,12 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
 
               return Container(
                 width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 12),
+                margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppTheme.surfaceLight,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.cardBorder),
+                  color: colors.bgSubtle,
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  border: Border.all(color: colors.separator),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -124,28 +113,31 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
                             brandName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.textDark,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: colors.label,
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2.5),
+                              horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color:
-                                AppTheme.primaryGreen.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
+                            color: colors.accentTint,
+                            borderRadius: BorderRadius.circular(AppRadius.chip),
+                            border: Border.all(color: colors.accentBorder),
                           ),
                           child: Text(
-                            '$avail / $total Avail',
-                            style: const TextStyle(
-                              fontSize: 10,
+                            '$avail / $total avail',
+                            style: TextStyle(
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: AppTheme.darkGreen,
+                              color: colors.accentText,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ),
@@ -159,18 +151,22 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
                         children: caps.entries.map((e) {
                           return Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2.5),
+                                horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppTheme.cardBorder),
+                              color: colors.bgCell,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.chip),
+                              border: Border.all(color: colors.separator),
                             ),
                             child: Text(
                               '${e.key}: ${e.value} in stock',
-                              style: const TextStyle(
-                                fontSize: 9.5,
+                              style: TextStyle(
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
-                                color: AppTheme.textMuted,
+                                color: colors.labelSecondary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                           );
@@ -186,30 +182,45 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
     );
   }
 
-  Widget _buildFilterChip(String key, String label) {
+  Widget _buildFilterChip(BuildContext context, String key, String label) {
+    final colors = AppColors.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final isSelected = _selectedBrand == key;
+
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: InkWell(
-        onTap: () => setState(() => _selectedBrand = key),
-        borderRadius: BorderRadius.circular(12),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-          decoration: BoxDecoration(
-            color: isSelected ? AppTheme.primaryGreen : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? AppTheme.primaryGreen : AppTheme.cardBorder,
-              width: 1,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-              color: isSelected ? Colors.white : AppTheme.textMuted,
+      padding: const EdgeInsets.only(right: 8),
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => setState(() => _selectedBrand = key),
+            borderRadius: BorderRadius.circular(10),
+            enableFeedback: false,
+            child: AnimatedContainer(
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
+              constraints: const BoxConstraints(minHeight: 38),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: isSelected ? colors.accentFill : colors.bgSubtle,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isSelected ? colors.accentFill : colors.separator,
+                  width: 1,
+                ),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? Colors.white : colors.labelSecondary,
+                ),
+              ),
             ),
           ),
         ),

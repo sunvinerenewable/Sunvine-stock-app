@@ -119,7 +119,7 @@ void main() {
       expect(scannerTab.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      final brandSummary = find.text('STOCK BY BRAND & CAPACITY');
+      final brandSummary = find.text('Stock by Brand & Capacity');
       await tester.ensureVisible(brandSummary);
       await tester.pumpAndSettle();
       expect(brandSummary.hitTestable(), findsOneWidget);

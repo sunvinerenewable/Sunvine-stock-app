@@ -1,7 +1,12 @@
-import 'package:sunvine_scanner/shared/widgets/stock_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/app/theme.dart';
+import 'package:sunvine_scanner/shared/widgets/stock_card.dart';
 
+/// Apple Health / iOS Summary-inspired KPI card.
+///
+/// Features a squircle icon badge, live stock-ratio chip, `largeTitle` tabular
+/// hero count, proportional stock capsule bar, and a compact hairline-divided
+/// two-column footer (`Total Inward` | `Dispatched`).
 class KpiCard extends StatelessWidget {
   final String title;
   final String heroCount;
@@ -9,7 +14,7 @@ class KpiCard extends StatelessWidget {
   final String totalInwardCount;
   final String soldCount;
   final IconData icon;
-  final Color accentColor;
+  final Color? accentColor;
   final Widget? subDetail;
 
   const KpiCard({
@@ -20,252 +25,246 @@ class KpiCard extends StatelessWidget {
     required this.totalInwardCount,
     required this.soldCount,
     required this.icon,
-    this.accentColor = AppTheme.primaryGreen,
+    this.accentColor,
     this.subDetail,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final accent = accentColor ?? colors.accentText;
     final parsedHero = int.tryParse(heroCount);
     final parsedTotal = int.tryParse(totalInwardCount);
-    final parsedSold = int.tryParse(soldCount);
+    final availRatio = (parsedHero != null &&
+            parsedTotal != null &&
+            parsedTotal > 0)
+        ? (parsedHero / parsedTotal).clamp(0.0, 1.0)
+        : null;
+    final availPercent =
+        availRatio != null ? (availRatio * 100).round() : null;
+    final animDuration =
+        reduceMotion ? Duration.zero : const Duration(milliseconds: 220);
 
     return StockCard(
-      shadowOpacity: 0.03,
-      shadowBlurRadius: 12,
+      padding: const EdgeInsets.all(AppSpace.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
+          // Header: Squircle icon + title + availability % pill
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final largeText =
+                  MediaQuery.textScalerOf(context).scale(12) >= 18;
+              final badge = availPercent == null
+                  ? null
+                  : Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
-                        color: accentColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
                       ),
-                      child: Icon(icon, size: 16, color: accentColor),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
                       child: Text(
-                        title.toUpperCase(),
+                        '$availPercent% avail',
                         maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                          color: accentColor,
+                        style: AppType.caption1(color: accent, tabular: true)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    );
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(icon, size: 17, color: accent),
+                      ),
+                      const SizedBox(width: AppSpace.sm),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: largeText ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppType.headline(color: colors.label),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 3.5),
-                    decoration: BoxDecoration(
-                      color: AppTheme.surfaceLight,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppTheme.cardBorder,
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: accentColor,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
+                      if (badge != null && !largeText) ...[
+                        const SizedBox(width: AppSpace.xs),
                         Flexible(
-                          child: Text(
-                            'Total Inward: $totalInwardCount',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.textDark,
-                            ),
-                          ),
+                          flex: 0,
+                          child: FittedBox(fit: BoxFit.scaleDown, child: badge),
                         ),
                       ],
-                    ),
+                    ],
                   ),
-                ),
-              ),
-            ],
+                  if (badge != null && largeText) ...[
+                    const SizedBox(height: AppSpace.xs),
+                    badge,
+                  ],
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 12),
+
+          const SizedBox(height: AppSpace.md),
+
+          // Hero metric (Apple Health large tabular figure + baseline unit)
           if (parsedHero != null)
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: parsedHero.toDouble()),
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 180),
+              duration: animDuration,
               curve: Curves.easeOutCubic,
-              builder: (context, val, child) {
-                return Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${val.toInt()}',
-                        style: const TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.textDark,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      TextSpan(
-                        text: '  $heroUnit',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+              builder: (context, val, _) => _heroText(
+                '${val.toInt()}',
+                heroUnit,
+                colors,
+              ),
             )
           else
-            Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: heroCount,
-                    style: const TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.textDark,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  TextSpan(
-                    text: '  $heroUnit',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 12),
-          const Divider(height: 1, color: AppTheme.cardBorder),
-          const SizedBox(height: 12),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              Wrap(
-                children: [
-                  const Text(
-                    'Total Inward: ',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppTheme.textMuted,
-                    ),
-                  ),
-                  if (parsedTotal != null)
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: parsedTotal.toDouble()),
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, val, child) {
-                        return Text(
-                          '${val.toInt()}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.textDark,
-                          ),
-                        );
-                      },
-                    )
-                  else
-                    Text(
-                      totalInwardCount,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.textDark,
-                      ),
-                    ),
-                ],
-              ),
-              Wrap(
-                children: [
-                  const Text(
-                    'Dispatched: ',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppTheme.textMuted,
-                    ),
-                  ),
-                  if (parsedSold != null)
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: parsedSold.toDouble()),
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, val, child) {
-                        return Text(
-                          '${val.toInt()}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.warningRed,
-                          ),
-                        );
-                      },
-                    )
-                  else
-                    Text(
-                      soldCount,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.warningRed,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
+            _heroText(heroCount, heroUnit, colors),
+
           if (subDetail != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpace.xs),
             subDetail!,
           ],
+
+          // Proportional stock progress capsule (available vs total inward)
+          if (availRatio != null) ...[
+            const SizedBox(height: AppSpace.sm + 2),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: Container(
+                height: 6,
+                color: colors.bgSubtle,
+                alignment: Alignment.centerLeft,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: availRatio),
+                  duration: animDuration,
+                  curve: Curves.easeOutCubic,
+                  builder: (_, ratio, __) => FractionallySizedBox(
+                    widthFactor: ratio,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+
+          const SizedBox(height: AppSpace.sm + 2),
+          Divider(height: 1, thickness: 0.5, color: colors.separator),
+          const SizedBox(height: AppSpace.sm),
+
+          // Compact 2-column iOS metric footer
+          IntrinsicHeight(
+            child: Row(
+              children: [
+                Expanded(
+                  child: _FooterMetric(
+                    label: 'Total Inward',
+                    value: totalInwardCount,
+                    valueColor: colors.label,
+                    labelColor: colors.labelSecondary,
+                  ),
+                ),
+                VerticalDivider(
+                  width: 24,
+                  thickness: 0.5,
+                  color: colors.separator,
+                ),
+                Expanded(
+                  child: _FooterMetric(
+                    label: 'Dispatched',
+                    value: soldCount,
+                    valueColor: colors.danger,
+                    labelColor: colors.labelSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _heroText(
+    String count,
+    String unit,
+    AppColors colors,
+  ) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Flexible(
+          child: Text(
+            count,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppType.largeTitle(color: colors.label).copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        const SizedBox(width: AppSpace.xs),
+        Text(
+          unit,
+          style: AppType.subhead(color: colors.labelSecondary),
+        ),
+      ],
+    );
+  }
+}
+
+class _FooterMetric extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color valueColor;
+  final Color labelColor;
+
+  const _FooterMetric({
+    required this.label,
+    required this.value,
+    required this.valueColor,
+    required this.labelColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppType.caption1(color: labelColor),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppType.headline(color: valueColor, tabular: true),
+        ),
+      ],
     );
   }
 }

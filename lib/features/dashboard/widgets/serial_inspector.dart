@@ -1,8 +1,10 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/data/models/inventory_item_model.dart';
+import 'package:sunvine_scanner/shared/widgets/ios_patterns.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
+import 'package:sunvine_scanner/shared/widgets/stock_card.dart';
 
 class SerialInspector extends StatefulWidget {
   final List<InventoryItemModel> allItems;
@@ -43,30 +45,25 @@ class _SerialInspectorState extends State<SerialInspector> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final query = _searchCtrl.text.trim();
     final matches = _findMatches(query);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.cardBorder),
-      ),
+
+    return StockCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(LucideIcons.search, size: 14, color: AppTheme.textMuted),
-              SizedBox(width: 6),
+              Icon(LucideIcons.search, size: 16, color: colors.labelSecondary),
+              const SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  'LIVE SERIAL INSPECTOR',
+                  'Live Serial Inspector',
                   style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                    color: AppTheme.textDark,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colors.label,
                   ),
                 ),
               ),
@@ -76,80 +73,78 @@ class _SerialInspectorState extends State<SerialInspector> {
           TextField(
             controller: _searchCtrl,
             onChanged: (_) => setState(() => _visibleCount = _pageSize),
-            style: const TextStyle(
-              fontSize: 13,
-              fontFamily: 'monospace',
+            style: serialTextStyle(
+              fontSize: 14,
               fontWeight: FontWeight.w600,
+              color: colors.label,
             ),
             decoration: InputDecoration(
               suffixIcon: const ScannerKeyboardButton(),
               suffixIconConstraints: const BoxConstraints(),
               hintText: 'Type part of a serial or scan it',
-              hintStyle:
-                  const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-              prefixIcon: const Icon(LucideIcons.search,
-                  size: 18, color: AppTheme.textMuted),
+              hintStyle: TextStyle(
+                fontFamily: 'sans-serif',
+                fontSize: 13,
+                color: colors.labelSecondary,
+              ),
+              prefixIcon: Icon(
+                LucideIcons.search,
+                size: 18,
+                color: colors.labelSecondary,
+              ),
               filled: true,
-              fillColor: AppTheme.surfaceLight,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              fillColor: colors.bgSubtle,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 13,
+              ),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppTheme.cardBorder),
+                borderRadius: BorderRadius.circular(AppRadius.control),
+                borderSide: BorderSide(color: colors.separator),
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppTheme.cardBorder),
+                borderRadius: BorderRadius.circular(AppRadius.control),
+                borderSide: BorderSide(color: colors.separator),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide:
-                    const BorderSide(color: AppTheme.primaryGreen, width: 1.5),
+                borderRadius: BorderRadius.circular(AppRadius.control),
+                borderSide: BorderSide(color: colors.accentFill, width: 1.5),
               ),
             ),
           ),
           if (query.isNotEmpty) ...[
             const SizedBox(height: 12),
             if (matches.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.amber.shade200),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(LucideIcons.alertCircle,
-                        size: 16, color: Colors.amber),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'No stock records match this search.',
-                        style: TextStyle(
-                            fontSize: 11, color: Colors.amber.shade900),
-                      ),
-                    ),
-                  ],
-                ),
+              const IosEmptyState(
+                icon: LucideIcons.searchX,
+                title: 'No Matching Serials',
+                subtitle: 'Check the serial characters or scan again.',
               )
             else ...[
               if (matches.length > 1) ...[
                 Text(
                   '${matches.length} matching stock records',
-                  style:
-                      const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: colors.labelSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
                 const SizedBox(height: 8),
               ],
               for (final (index, item)
                   in matches.take(_visibleCount).indexed) ...[
                 if (index > 0) const SizedBox(height: 8),
-                _buildFoundCard(item),
+                _buildFoundCard(context, item, colors),
               ],
               if (matches.length > _visibleCount)
-                TextButton(
-                  onPressed: () => setState(() => _visibleCount += _pageSize),
-                  child: const Text('Show more matches'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setState(() => _visibleCount += _pageSize),
+                    child: const Text('Show more matches'),
+                  ),
                 ),
             ],
           ],
@@ -158,31 +153,47 @@ class _SerialInspectorState extends State<SerialInspector> {
     );
   }
 
-  Widget _buildFoundCard(InventoryItemModel item) {
+  Widget _buildFoundCard(
+    BuildContext context,
+    InventoryItemModel item,
+    AppColors colors,
+  ) {
     final isDispatched = item.status == 'DISPATCHED';
-    final (statusColor, background, border) = switch (item.status) {
+    final (badgeBg, badgeFg, background, border, statusIcon) =
+        switch (item.status) {
       'AVAILABLE' => (
-          AppTheme.darkGreen,
-          const Color(0xFFF0FDF4),
-          const Color(0xFFBBF7D0),
+          colors.accentFill,
+          Colors.white,
+          colors.accentTint,
+          colors.accentBorder,
+          LucideIcons.checkCircle2,
         ),
       'DISPATCHED' => (
-          AppTheme.warningRed,
-          const Color(0xFFFFF1F2),
-          const Color(0xFFFECDD3),
+          colors.danger,
+          Colors.white,
+          colors.dangerTint,
+          colors.dangerBorder,
+          LucideIcons.truck,
         ),
-      _ => (Colors.amber.shade900, Colors.amber.shade50, Colors.amber.shade200),
+      _ => (
+          colors.warning,
+          Colors.white,
+          colors.warningTint,
+          colors.warningBorder,
+          LucideIcons.alertTriangle,
+        ),
     };
     final inwardDate =
         item.inwardDate.isEmpty ? 'Unavailable' : item.inwardDate;
     final supplier = item.inwardSupplier ?? 'Unavailable';
     final dispatchDate =
         item.outwardDate == null ? '' : ' on ${item.outwardDate}';
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.control),
         border: Border.all(color: border),
       ),
       child: Column(
@@ -190,54 +201,65 @@ class _SerialInspectorState extends State<SerialInspector> {
         children: [
           Wrap(
             spacing: 8,
-            runSpacing: 4,
+            runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 item.serialRaw,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  fontFamily: 'monospace',
+                style: serialTextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: colors.label,
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: statusColor,
-                  borderRadius: BorderRadius.circular(10),
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(AppRadius.chip),
                 ),
-                child: Text(
-                  item.status.isEmpty
-                      ? 'STATUS UNKNOWN'
-                      : item.status.replaceAll('_', ' '),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(statusIcon, size: 12, color: badgeFg),
+                    const SizedBox(width: 4),
+                    Text(
+                      item.status.isEmpty
+                          ? 'UNKNOWN'
+                          : item.status.replaceAll('_', ' '),
+                      style: TextStyle(
+                        color: badgeFg,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            '${item.brand} • ${item.wattageOrCapacity} (${item.dcrType})',
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+            '${item.brand} · ${item.wattageOrCapacity} (${item.dcrType})',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: colors.label,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
-            'Inward date: $inwardDate | Supplier: $supplier',
-            style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
+            'Inward date: $inwardDate · Supplier: $supplier',
+            style: TextStyle(fontSize: 12, color: colors.labelSecondary),
           ),
           if (isDispatched && item.outwardParty != null) ...[
             const SizedBox(height: 6),
             Text(
               'Dispatched to: ${item.outwardParty}$dispatchDate',
-              style: const TextStyle(
-                fontSize: 11,
+              style: TextStyle(
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: AppTheme.warningRed,
+                color: colors.danger,
               ),
             ),
           ],

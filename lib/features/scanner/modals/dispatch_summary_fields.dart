@@ -2,7 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 
-Widget buildSummaryRow(String label, String value, {bool isHighlight = false}) {
+Widget buildSummaryRow(
+  BuildContext context,
+  String label,
+  String value, {
+  bool isHighlight = false,
+}) {
+  final colors = AppColors.of(context);
   return Wrap(
     alignment: WrapAlignment.spaceBetween,
     spacing: 8,
@@ -11,140 +17,165 @@ Widget buildSummaryRow(String label, String value, {bool isHighlight = false}) {
       Text(
         label,
         style: TextStyle(
-          fontSize: isHighlight ? 13 : 11,
-          fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w500,
-          color: isHighlight ? AppTheme.textDark : AppTheme.textMuted,
+          fontSize: isHighlight ? 14 : 12.5,
+          fontWeight: isHighlight ? FontWeight.w600 : FontWeight.w500,
+          color: isHighlight ? colors.label : colors.labelSecondary,
         ),
       ),
       Text(
         value,
         style: TextStyle(
-          fontSize: isHighlight ? 14 : 11,
+          fontSize: isHighlight ? 15 : 12.5,
           fontWeight: FontWeight.w700,
-          color: isHighlight ? AppTheme.primaryGreen : AppTheme.textDark,
+          color: isHighlight ? colors.accentText : colors.label,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     ],
   );
 }
 
-Widget buildCustomerField(TextEditingController controller) {
+Widget buildCustomerField(
+  BuildContext context,
+  TextEditingController controller,
+) {
+  final colors = AppColors.of(context);
   return TextField(
     controller: controller,
     textCapitalization: TextCapitalization.words,
+    style: TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w500,
+      color: colors.label,
+    ),
     decoration: InputDecoration(
       suffixIcon: const ScannerKeyboardButton(),
       suffixIconConstraints: const BoxConstraints(),
       labelText: 'Customer / Party Name *',
       hintText: 'Enter customer name',
-      labelStyle: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      labelStyle: TextStyle(fontSize: 13, color: colors.labelSecondary),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       filled: true,
-      fillColor: AppTheme.surfaceLight,
+      fillColor: colors.bgSubtle,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppTheme.cardBorder),
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderSide: BorderSide(color: colors.separator),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppTheme.cardBorder),
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderSide: BorderSide(color: colors.separator),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderSide: BorderSide(color: colors.accentFill, width: 1.5),
       ),
     ),
   );
 }
 
-Widget buildRemarksField(TextEditingController controller) {
+Widget buildRemarksField(
+  BuildContext context,
+  TextEditingController controller,
+) {
+  final colors = AppColors.of(context);
   return TextField(
     controller: controller,
+    style: TextStyle(fontSize: 14, color: colors.label),
     decoration: InputDecoration(
       suffixIcon: const ScannerKeyboardButton(),
       suffixIconConstraints: const BoxConstraints(),
       labelText: 'Remarks / Notes (Optional)',
       hintText: 'e.g. Paid in cash, gate pass issued',
-      labelStyle: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      labelStyle: TextStyle(fontSize: 13, color: colors.labelSecondary),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       filled: true,
-      fillColor: AppTheme.surfaceLight,
+      fillColor: colors.bgSubtle,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppTheme.cardBorder),
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderSide: BorderSide(color: colors.separator),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppTheme.cardBorder),
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderSide: BorderSide(color: colors.separator),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderSide: BorderSide(color: colors.accentFill, width: 1.5),
       ),
     ),
     maxLines: 2,
   );
 }
 
-Widget buildMergeOption({
+Widget buildMergeOption(
+  BuildContext context, {
   required bool mergeWithPrevious,
   required ValueChanged<bool?> onChanged,
 }) {
+  final colors = AppColors.of(context);
   return InkWell(
     onTap: () => onChanged(!mergeWithPrevious),
-    child: Row(
-      children: [
-        SizedBox(
-          height: 20,
-          width: 20,
-          child: Checkbox(
+    borderRadius: BorderRadius.circular(AppRadius.chip),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Row(
+        children: [
+          Checkbox(
             value: mergeWithPrevious,
             onChanged: onChanged,
-            activeColor: AppTheme.primaryGreen,
+            activeColor: colors.accentFill,
+            checkColor: Colors.white,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(4),
             ),
           ),
-        ),
-        const SizedBox(width: 8),
-        const Expanded(
-          child: Text(
-            'Merge into one combined Excel Challan',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.textDark,
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              'Merge into one combined Excel Challan',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: colors.label,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }
 
-Widget buildExportOption({
+Widget buildExportOption(
+  BuildContext context, {
   required bool exportExcel,
   required ValueChanged<bool?> onChanged,
 }) {
+  final colors = AppColors.of(context);
   return InkWell(
     onTap: () => onChanged(!exportExcel),
-    borderRadius: BorderRadius.circular(10),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    borderRadius: BorderRadius.circular(AppRadius.chip),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
       child: Row(
         children: [
-          SizedBox(
-            height: 24,
-            width: 24,
-            child: Checkbox(
-              value: exportExcel,
-              onChanged: onChanged,
-              activeColor: AppTheme.primaryGreen,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(4),
-              ),
+          Checkbox(
+            value: exportExcel,
+            onChanged: onChanged,
+            activeColor: colors.accentFill,
+            checkColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
             ),
           ),
-          const SizedBox(width: 8),
-          const Expanded(
+          const SizedBox(width: 4),
+          Expanded(
             child: Text(
               'Generate & Share Dispatch Excel (.xlsx)',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: AppTheme.textDark,
+                color: colors.label,
               ),
             ),
           ),

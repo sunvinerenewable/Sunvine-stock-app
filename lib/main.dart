@@ -81,7 +81,15 @@ class _AppBootstrapState extends State<_AppBootstrap> {
   bool _introComplete = false;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Widget>(
+  void initState() {
+    super.initState();
+    unawaited(loadSavedThemeMode());
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+        valueListenable: appThemeMode,
+        builder: (context, mode, _) => FutureBuilder<Widget>(
         future: _app,
         builder: (context, snapshot) {
           final Widget screen;
@@ -89,6 +97,8 @@ class _AppBootstrapState extends State<_AppBootstrap> {
             screen = MaterialApp(
               debugShowCheckedModeBanner: false,
               theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: mode,
               home: const Scaffold(
                 body: Center(
                   child: Text(
@@ -103,6 +113,8 @@ class _AppBootstrapState extends State<_AppBootstrap> {
               key: const ValueKey('launch'),
               debugShowCheckedModeBanner: false,
               theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: mode,
               home: SplashScreen(
                 onReady: widget.releaseFirstFrame,
                 onComplete: () => setState(() => _introComplete = true),
@@ -135,6 +147,7 @@ class _AppBootstrapState extends State<_AppBootstrap> {
             ),
           );
         },
+      ),
       );
 }
 
@@ -316,11 +329,16 @@ class _SunvineScannerAppState extends State<SunvineScannerApp> {
   @override
   Widget build(BuildContext context) {
     final database = widget.client;
-    return MaterialApp(
-      title: 'Sunvine Scanner',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      builder: buildPhysicalKeyboardFallback,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: appThemeMode,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'Sunvine Scanner',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: mode,
+        scrollBehavior: const AppScrollBehavior(),
+        builder: buildPhysicalKeyboardFallback,
       home: database == null
           ? const Scaffold(
               body: Center(
@@ -348,6 +366,7 @@ class _SunvineScannerAppState extends State<SunvineScannerApp> {
                 );
               },
             ),
+      ),
     );
   }
 }

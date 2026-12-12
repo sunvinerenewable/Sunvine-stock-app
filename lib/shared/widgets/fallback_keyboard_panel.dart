@@ -161,11 +161,13 @@ class FallbackKeyboardPanel extends StatelessWidget {
                     children: [
                       if (hint != null)
                         Positioned(
-                          top: 1,
+                          top: 2,
                           right: 4,
                           child: Text(hint,
                               style: const TextStyle(
-                                  fontSize: 8, color: Color(0xffb5c8bd))),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xffc9d8cf))),
                         ),
                       Center(
                         child: icon == null
@@ -174,6 +176,7 @@ class FallbackKeyboardPanel extends StatelessWidget {
                                 style: TextStyle(
                                   color: foreground,
                                   fontSize: label.length == 1 ? 16 : 12,
+                                  fontWeight: FontWeight.w600,
                                 ))
                             : Icon(icon, color: foreground, size: 18),
                       ),

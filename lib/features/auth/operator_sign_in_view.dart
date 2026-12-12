@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sunvine_scanner/app/theme.dart';
+import 'package:sunvine_scanner/shared/widgets/sunvine_logo.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 
 /// Redesigned enterprise sign-in screen for Sunvine Stock Scanner operators.
@@ -155,14 +156,8 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
               ),
             ],
           ),
-          child: Image.asset(
-            'assets/branding/sunvine-logo.png',
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => const Icon(
-              Icons.solar_power_rounded,
-              size: 36,
-              color: AppTheme.primaryGreen,
-            ),
+          child: const Center(
+            child: SunvineLogo(height: 36, dark: false),
           ),
         ),
         const SizedBox(height: 14),

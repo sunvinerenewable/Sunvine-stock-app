@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/app/theme.dart';
+import 'package:sunvine_scanner/shared/widgets/stock_card.dart';
 
 class DashboardSkeletonLoader extends StatefulWidget {
   const DashboardSkeletonLoader({super.key});
@@ -12,6 +13,7 @@ class DashboardSkeletonLoader extends StatefulWidget {
 class _DashboardSkeletonLoaderState extends State<DashboardSkeletonLoader>
     with SingleTickerProviderStateMixin {
   late final AnimationController _animCtrl;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
@@ -19,7 +21,23 @@ class _DashboardSkeletonLoaderState extends State<DashboardSkeletonLoader>
     _animCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = MediaQuery.disableAnimationsOf(context);
+    if (nextReduce != _reduceMotion) {
+      _reduceMotion = nextReduce;
+      if (_reduceMotion) {
+        _animCtrl.stop();
+      } else if (!_animCtrl.isAnimating) {
+        _animCtrl.repeat();
+      }
+    } else if (!_reduceMotion && !_animCtrl.isAnimating) {
+      _animCtrl.repeat();
+    }
   }
 
   @override
@@ -30,10 +48,11 @@ class _DashboardSkeletonLoaderState extends State<DashboardSkeletonLoader>
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return AnimatedBuilder(
       animation: _animCtrl,
       builder: (context, _) {
-        final shimmerValue = _animCtrl.value;
+        final shimmerValue = _reduceMotion ? 0.5 : _animCtrl.value;
 
         return SingleChildScrollView(
           physics: const NeverScrollableScrollPhysics(),
@@ -46,46 +65,29 @@ class _DashboardSkeletonLoaderState extends State<DashboardSkeletonLoader>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top status banner placeholder
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _bone(width: 140, height: 14, progress: shimmerValue),
-                  _bone(
-                    width: 90,
-                    height: 22,
-                    borderRadius: 12,
-                    progress: shimmerValue,
-                  ),
-                ],
+              _bone(
+                colors: colors,
+                width: double.infinity,
+                height: 48,
+                borderRadius: AppRadius.control,
+                progress: shimmerValue,
               ),
               const SizedBox(height: 14),
-
-              // KPI 1 Skeleton (Solar Panels)
               _buildKpiSkeleton(
+                colors: colors,
                 progress: shimmerValue,
-                accentColor: AppTheme.primaryGreen,
                 hasSubDetail: true,
               ),
-
               const SizedBox(height: 14),
-
-              // KPI 2 Skeleton (Solar Inverters)
               _buildKpiSkeleton(
+                colors: colors,
                 progress: shimmerValue,
-                accentColor: Colors.blue.shade700,
                 hasSubDetail: false,
               ),
-
               const SizedBox(height: 16),
-
-              // Serial Inspector Search Bar Skeleton
-              _buildSearchSkeleton(progress: shimmerValue),
-
+              _buildSearchSkeleton(colors: colors, progress: shimmerValue),
               const SizedBox(height: 16),
-
-              // Brand Matrix Table Skeleton
-              _buildTableSkeleton(progress: shimmerValue),
+              _buildTableSkeleton(colors: colors, progress: shimmerValue),
             ],
           ),
         );
@@ -94,46 +96,28 @@ class _DashboardSkeletonLoaderState extends State<DashboardSkeletonLoader>
   }
 
   Widget _buildKpiSkeleton({
+    required AppColors colors,
     required double progress,
-    required Color accentColor,
     required bool hasSubDetail,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.cardBorder, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return StockCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  _bone(
-                    width: 28,
-                    height: 28,
-                    borderRadius: 10,
-                    progress: progress,
-                  ),
-                  const SizedBox(width: 8),
-                  _bone(width: 120, height: 14, progress: progress),
-                ],
-              ),
               _bone(
-                width: 64,
-                height: 22,
-                borderRadius: 12,
+                colors: colors,
+                width: 30,
+                height: 30,
+                borderRadius: 10,
+                progress: progress,
+              ),
+              const SizedBox(width: 10),
+              _bone(
+                colors: colors,
+                width: 140,
+                height: 14,
                 progress: progress,
               ),
             ],
@@ -144,22 +128,38 @@ class _DashboardSkeletonLoaderState extends State<DashboardSkeletonLoader>
             textBaseline: TextBaseline.alphabetic,
             children: [
               _bone(
-                width: 72,
-                height: 38,
+                colors: colors,
+                width: 80,
+                height: 34,
                 borderRadius: 8,
                 progress: progress,
               ),
               const SizedBox(width: 8),
-              _bone(width: 48, height: 12, progress: progress),
+              _bone(
+                colors: colors,
+                width: 56,
+                height: 12,
+                progress: progress,
+              ),
             ],
           ),
           if (hasSubDetail) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Row(
               children: [
-                _bone(width: 84, height: 12, progress: progress),
+                _bone(
+                  colors: colors,
+                  width: 90,
+                  height: 12,
+                  progress: progress,
+                ),
                 const SizedBox(width: 8),
-                _bone(width: 76, height: 12, progress: progress),
+                _bone(
+                  colors: colors,
+                  width: 80,
+                  height: 12,
+                  progress: progress,
+                ),
               ],
             ),
           ],
@@ -168,82 +168,64 @@ class _DashboardSkeletonLoaderState extends State<DashboardSkeletonLoader>
     );
   }
 
-  Widget _buildSearchSkeleton({required double progress}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.cardBorder),
-      ),
-      child: Row(
+  Widget _buildSearchSkeleton({
+    required AppColors colors,
+    required double progress,
+  }) {
+    return StockCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _bone(width: 20, height: 20, borderRadius: 6, progress: progress),
-          const SizedBox(width: 10),
-          _bone(width: 180, height: 14, progress: progress),
+          _bone(colors: colors, width: 130, height: 14, progress: progress),
+          const SizedBox(height: 10),
+          _bone(
+            colors: colors,
+            width: double.infinity,
+            height: 46,
+            borderRadius: AppRadius.control,
+            progress: progress,
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildTableSkeleton({required double progress}) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.cardBorder, width: 1.2),
-      ),
+  Widget _buildTableSkeleton({
+    required AppColors colors,
+    required double progress,
+  }) {
+    return StockCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _bone(width: 160, height: 14, progress: progress),
               _bone(
-                width: 50,
-                height: 18,
+                colors: colors,
+                width: 160,
+                height: 14,
+                progress: progress,
+              ),
+              _bone(
+                colors: colors,
+                width: 64,
+                height: 20,
                 borderRadius: 8,
                 progress: progress,
               ),
             ],
           ),
           const SizedBox(height: 16),
-          // Table header placeholder
-          Row(
-            children: [
-              Expanded(flex: 3, child: _bone(height: 12, progress: progress)),
-              const SizedBox(width: 12),
-              Expanded(child: _bone(height: 12, progress: progress)),
-              const SizedBox(width: 12),
-              Expanded(child: _bone(height: 12, progress: progress)),
-              const SizedBox(width: 12),
-              Expanded(child: _bone(height: 12, progress: progress)),
-            ],
-          ),
-          const Divider(height: 20, color: Color(0xFFF1F5F9)),
-          // 4 Table rows
-          for (int i = 0; i < 4; i++) ...[
+          for (int i = 0; i < 3; i++) ...[
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: _bone(
-                      height: 14,
-                      width: i % 2 == 0 ? 80 : 110,
-                      progress: progress,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: _bone(height: 14, progress: progress)),
-                  const SizedBox(width: 12),
-                  Expanded(child: _bone(height: 14, progress: progress)),
-                  const SizedBox(width: 12),
-                  Expanded(child: _bone(height: 14, progress: progress)),
-                ],
+              child: _bone(
+                colors: colors,
+                width: double.infinity,
+                height: 48,
+                borderRadius: AppRadius.control,
+                progress: progress,
               ),
             ),
           ],
@@ -253,12 +235,22 @@ class _DashboardSkeletonLoaderState extends State<DashboardSkeletonLoader>
   }
 
   Widget _bone({
+    required AppColors colors,
     double? width,
     required double height,
     double borderRadius = 6,
     required double progress,
   }) {
-    // Smooth moving gradient animation
+    if (_reduceMotion) {
+      return Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          color: colors.separator.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(borderRadius),
+        ),
+      );
+    }
     final beginPercent = -1.0 + (progress * 2.0);
     final endPercent = beginPercent + 1.0;
 
@@ -270,10 +262,10 @@ class _DashboardSkeletonLoaderState extends State<DashboardSkeletonLoader>
         gradient: LinearGradient(
           begin: Alignment(beginPercent, -0.2),
           end: Alignment(endPercent, 0.2),
-          colors: const [
-            Color(0xFFE2E8F0), // Slate-200 base
-            Color(0xFFF8FAFC), // Slate-50 highlight
-            Color(0xFFE2E8F0), // Slate-200 base
+          colors: [
+            colors.separator.withValues(alpha: 0.55),
+            colors.bgSubtle,
+            colors.separator.withValues(alpha: 0.55),
           ],
           stops: const [0.0, 0.5, 1.0],
         ),
