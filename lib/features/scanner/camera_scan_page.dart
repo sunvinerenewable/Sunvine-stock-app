@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -14,6 +15,7 @@ import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/core/logging/app_logger.dart';
 import 'package:sunvine_scanner/features/scanner/camera_panels.dart';
 import 'package:sunvine_scanner/features/scanner/camera_session.dart';
+import 'package:sunvine_scanner/features/scanner/native_camera_preview.dart';
 import 'package:sunvine_scanner/features/scanner/scan_guide.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
@@ -33,7 +35,7 @@ class CameraScanPage extends StatefulWidget {
 }
 
 class _CameraScanPageState extends State<CameraScanPage>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   static const _linear1DFormats = <BarcodeFormat>[
     BarcodeFormat.code128,
     BarcodeFormat.code39,
@@ -49,8 +51,7 @@ class _CameraScanPageState extends State<CameraScanPage>
     BarcodeFormat.qrCode,
     ..._linear1DFormats,
   ];
-  static final Set<BarcodeFormat> _linear1DFormatSet =
-      _linear1DFormats.toSet();
+  static final Set<BarcodeFormat> _linear1DFormatSet = _linear1DFormats.toSet();
   static const Set<BarcodeFormat> _qrFormatSet = <BarcodeFormat>{
     BarcodeFormat.qrCode,
   };
@@ -92,14 +93,50 @@ class _CameraScanPageState extends State<CameraScanPage>
     duration: const Duration(milliseconds: 280),
     value: 1,
   );
+  late final _focusAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+    value: 1,
+  );
+  Offset? _focusPoint;
+  Offset? _tapDownPos;
+  int _activePointers = 0;
   Color _feedbackColor = Colors.white;
 
   late final CameraSession _session;
+  NativeCameraController? _nativeCamera;
+  final ValueNotifier<TorchState> _fallbackTorch =
+      ValueNotifier<TorchState>(TorchState.off);
+  String? _nativeError;
+  Rect? _latestGuideRect;
+  Size? _latestWidgetSize;
+
+  bool get _useNativeAndroidCamera =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      !Platform.environment.containsKey('FLUTTER_TEST');
+
+  void _syncFallbackTorch() {
+    if (!mounted) return;
+    _fallbackTorch.value = _session.camera.value.torchState;
+  }
 
   @override
   void initState() {
     super.initState();
     unawaited(WakelockPlus.enable().catchError((_) {}));
+    if (_useNativeAndroidCamera) {
+      _nativeCamera = NativeCameraController(
+        onDetect: (capture) => _onDetect(
+          capture,
+          guideRect: _latestGuideRect,
+          widgetSize: _latestWidgetSize,
+        ),
+        onError: (code) {
+          if (mounted) setState(() => _nativeError = code);
+        },
+      );
+    }
     _session = CameraSession(
       camera: _createController(),
       cameraOperation: _cameraOperation,
@@ -114,11 +151,16 @@ class _CameraScanPageState extends State<CameraScanPage>
       },
       onCreateController: () => _createController(),
       onControllerReplaced: () {
-        if (mounted) setState(() {});
+        if (mounted) {
+          _session.camera.addListener(_syncFallbackTorch);
+          _syncFallbackTorch();
+          setState(() {});
+        }
       },
       onCameraStarted: () {
         if (_zoomScale > 0.01) {
-          unawaited(_session.camera.setZoomScale(_zoomScale).catchError((_) {}));
+          unawaited(
+              _session.camera.setZoomScale(_zoomScale).catchError((_) {}));
         }
       },
       onSubmitBarcode: (candidate) async {
@@ -126,6 +168,9 @@ class _CameraScanPageState extends State<CameraScanPage>
         await cubit.processBarcode(candidate);
       },
     );
+    if (!_useNativeAndroidCamera) {
+      _session.camera.addListener(_syncFallbackTorch);
+    }
     AppLogger.record(
         LogEvent.cameraRoute, LogCategory.camera, LogOutcome.started,
         operation: _cameraOperation);
@@ -199,12 +244,23 @@ class _CameraScanPageState extends State<CameraScanPage>
     _session.setAllowedFormats(_allowedFormatsFor(nextMode));
   }
 
+  void _triggerTapFocus(Offset localPosition) {
+    if (_nativeCamera == null) return;
+    unawaited(_nativeCamera!.focusAt(localPosition));
+    setState(() => _focusPoint = localPosition);
+    _focusAnim.forward(from: 0);
+  }
+
   Future<void> _setZoomScale(double nextZoom) async {
     final clamped = nextZoom.clamp(0.0, 1.0);
     if ((clamped - _zoomScale).abs() < 0.01) return;
     setState(() => _zoomScale = clamped);
     try {
-      await _session.camera.setZoomScale(clamped);
+      if (_nativeCamera != null) {
+        await _nativeCamera!.setZoomScale(clamped);
+      } else {
+        await _session.camera.setZoomScale(clamped);
+      }
     } catch (_) {}
   }
 
@@ -233,14 +289,22 @@ class _CameraScanPageState extends State<CameraScanPage>
   void _queue(Future<void> Function() work) => _session.queue(work);
 
   void _syncCamera() {
-    if (_preferencesReady) _session.syncCamera();
+    if (!_preferencesReady) return;
+    if (_nativeCamera != null) {
+      if (_nativeError != null) {
+        setState(() => _nativeError = null);
+      }
+      unawaited(_nativeCamera!.start());
+    } else {
+      _session.syncCamera();
+    }
   }
 
   Future<void> _onDetect(
     BarcodeCapture capture, {
     Rect? guideRect,
     Size? widgetSize,
-    required MobileScannerController sourceController,
+    MobileScannerController? sourceController,
   }) =>
       _session.onDetect(
         capture,
@@ -264,16 +328,24 @@ class _CameraScanPageState extends State<CameraScanPage>
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
-      _session.stopCamera();
+      if (_nativeCamera != null) {
+        unawaited(_nativeCamera!.stop());
+      } else {
+        _session.stopCamera();
+      }
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _session.camera.removeListener(_syncFallbackTorch);
+    _nativeCamera?.dispose();
+    _fallbackTorch.dispose();
     _session.dispose();
     _ambiguousTarget.dispose();
     _feedbackFade.dispose();
+    _focusAnim.dispose();
     AppLogger.record(
         LogEvent.cameraDispose, LogCategory.camera, LogOutcome.queued,
         operation: _cameraOperation);
@@ -467,15 +539,13 @@ class _CameraScanPageState extends State<CameraScanPage>
               builder: (context, constraints) {
                 final size = constraints.biggest;
                 final topSafe = MediaQuery.paddingOf(context).top + 68.0;
-                final bottomSafe =
-                    AppTheme.bottomBarClearance(context) + 172.0;
+                final bottomSafe = AppTheme.bottomBarClearance(context) + 172.0;
                 final availH =
                     math.max(180.0, size.height - topSafe - bottomSafe);
                 final centerY = topSafe + availH / 2;
                 final Rect guideRect;
                 if (_symbologyMode == ScannerSymbologyMode.qrCode) {
-                  final guideSide =
-                      math.min(size.width * 0.78, availH * 0.84);
+                  final guideSide = math.min(size.width * 0.78, availH * 0.84);
                   guideRect = Rect.fromCenter(
                     center: Offset(size.width / 2, centerY),
                     width: guideSide,
@@ -496,110 +566,201 @@ class _CameraScanPageState extends State<CameraScanPage>
                 }
                 final controller = _session.camera;
                 final reduceMotion = MediaQuery.disableAnimationsOf(context);
+                _latestGuideRect = guideRect;
+                _latestWidgetSize = size;
 
-                return GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onScaleStart: (_) => _pinchBaseZoom = _zoomScale,
-                  onScaleUpdate: (details) {
-                    if (details.pointerCount < 2) return;
-                    _setZoomScale(
-                        _pinchBaseZoom + (details.scale - 1.0) * 0.45);
+                return Listener(
+                  onPointerDown: (event) {
+                    _activePointers++;
+                    if (_activePointers == 1) {
+                      _tapDownPos = event.localPosition;
+                    } else {
+                      _tapDownPos = null;
+                    }
                   },
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      MobileScanner(
-                        key: ObjectKey(controller),
-                        controller: controller,
-                        fit: BoxFit.cover,
-                        scanWindow: guideRect.inflate(16.0),
-                        onDetect: (capture) => _onDetect(
-                          capture,
-                          guideRect: guideRect,
-                          widgetSize: size,
-                          sourceController: controller,
+                  onPointerUp: (event) {
+                    final start = _tapDownPos;
+                    if (_activePointers == 1 &&
+                        start != null &&
+                        (event.localPosition - start).distance < 14.0) {
+                      _triggerTapFocus(event.localPosition);
+                    }
+                    _activePointers = math.max(0, _activePointers - 1);
+                    if (_activePointers == 0) _tapDownPos = null;
+                  },
+                  onPointerCancel: (_) {
+                    _activePointers = math.max(0, _activePointers - 1);
+                    if (_activePointers == 0) _tapDownPos = null;
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onScaleStart: (_) => _pinchBaseZoom = _zoomScale,
+                    onScaleUpdate: (details) {
+                      if (details.pointerCount < 2) return;
+                      _setZoomScale(
+                          _pinchBaseZoom + (details.scale - 1.0) * 0.45);
+                    },
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (_nativeCamera != null)
+                          if (_nativeError != null)
+                            _buildCameraError(
+                              MobileScannerException(
+                                errorCode: _nativeError == 'permission_denied'
+                                    ? MobileScannerErrorCode.permissionDenied
+                                    : MobileScannerErrorCode.genericError,
+                              ),
+                            )
+                          else
+                            NativeCameraPreview(controller: _nativeCamera!)
+                        else
+                          MobileScanner(
+                            key: ObjectKey(controller),
+                            controller: controller,
+                            fit: BoxFit.cover,
+                            scanWindow: guideRect.inflate(16.0),
+                            onDetect: (capture) => _onDetect(
+                              capture,
+                              guideRect: guideRect,
+                              widgetSize: size,
+                              sourceController: controller,
+                            ),
+                            errorBuilder: (_, error, __) =>
+                                _buildCameraError(error),
+                          ),
+                        // Smoothly morph scan guide shape & ambiguity badge on 1D/QR switches
+                        Positioned.fill(
+                          child: TweenAnimationBuilder<Rect?>(
+                            tween: RectTween(begin: guideRect, end: guideRect),
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 260),
+                            curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                            builder: (_, animatedRect, __) {
+                              final rect = animatedRect ?? guideRect;
+                              return Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Positioned.fill(
+                                    child: RepaintBoundary(
+                                      child: AnimatedBuilder(
+                                        animation: _feedbackFade,
+                                        builder: (_, __) =>
+                                            ScanGuidePainterWidget(
+                                          guideRect: rect,
+                                          flashColor: _feedbackColor,
+                                          flashStrength:
+                                              1 - _feedbackFade.value,
+                                          isActive: true,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    top: rect.bottom + 12,
+                                    left: 24,
+                                    right: 24,
+                                    child: ValueListenableBuilder<bool>(
+                                      valueListenable: _ambiguousTarget,
+                                      builder: (_, ambiguous, __) {
+                                        if (!ambiguous) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return Center(
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 8,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.amber.shade900
+                                                  .withValues(alpha: 0.92),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              border: Border.all(
+                                                color: Colors.amber.shade300
+                                                    .withValues(alpha: 0.6),
+                                              ),
+                                            ),
+                                            child: const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(LucideIcons.scanLine,
+                                                    color: Colors.white,
+                                                    size: 15),
+                                                SizedBox(width: 6),
+                                                Text(
+                                                  'Center one barcode',
+                                                  style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
                         ),
-                        errorBuilder: (_, error, __) => _buildCameraError(error),
-                      ),
-                      // Smoothly morph scan guide shape & ambiguity badge on 1D/QR switches
-                      Positioned.fill(
-                        child: TweenAnimationBuilder<Rect?>(
-                          tween: RectTween(begin: guideRect, end: guideRect),
-                          duration: reduceMotion
-                              ? Duration.zero
-                              : const Duration(milliseconds: 260),
-                          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-                          builder: (_, animatedRect, __) {
-                            final rect = animatedRect ?? guideRect;
-                            return Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                Positioned.fill(
-                                  child: RepaintBoundary(
-                                    child: AnimatedBuilder(
-                                      animation: _feedbackFade,
-                                      builder: (_, __) => ScanGuidePainterWidget(
-                                        guideRect: rect,
-                                        flashColor: _feedbackColor,
-                                        flashStrength: 1 - _feedbackFade.value,
-                                        isActive: true,
+                        if (_focusPoint != null)
+                          AnimatedBuilder(
+                            animation: _focusAnim,
+                            builder: (_, __) {
+                              final t = _focusAnim.value;
+                              if (t >= 1.0) return const SizedBox.shrink();
+                              final opacity = t < 0.7
+                                  ? 1.0
+                                  : ((1.0 - t) / 0.3).clamp(0.0, 1.0);
+                              final scale =
+                                  1.22 - 0.22 * Curves.easeOutCubic.transform(t.clamp(0.0, 0.45) / 0.45);
+                              return Positioned(
+                                left: _focusPoint!.dx - 24,
+                                top: _focusPoint!.dy - 24,
+                                child: IgnorePointer(
+                                  child: Opacity(
+                                    opacity: opacity,
+                                    child: Transform.scale(
+                                      scale: scale,
+                                      child: Container(
+                                        width: 48,
+                                        height: 48,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: Colors.white
+                                              .withValues(alpha: 0.06),
+                                          border: Border.all(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.92),
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: Container(
+                                          width: 4,
+                                          height: 4,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: Colors.white
+                                                .withValues(alpha: 0.85),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                                Positioned(
-                                  top: rect.bottom + 12,
-                                  left: 24,
-                                  right: 24,
-                                  child: ValueListenableBuilder<bool>(
-                                    valueListenable: _ambiguousTarget,
-                                    builder: (_, ambiguous, __) {
-                                      if (!ambiguous) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return Center(
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 14,
-                                            vertical: 8,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.amber.shade900
-                                                .withValues(alpha: 0.92),
-                                            borderRadius:
-                                                BorderRadius.circular(20),
-                                            border: Border.all(
-                                              color: Colors.amber.shade300
-                                                  .withValues(alpha: 0.6),
-                                            ),
-                                          ),
-                                          child: const Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(LucideIcons.scanLine,
-                                                  color: Colors.white, size: 15),
-                                              SizedBox(width: 6),
-                                              Text(
-                                                'Center one barcode',
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
-                    ],
+                              );
+                            },
+                          ),
+                      ],
+                    ),
                   ),
                 );
               },
@@ -649,8 +810,13 @@ class _CameraScanPageState extends State<CameraScanPage>
         context: context,
         state: state,
         isInward: isInward,
-        camera: _session.camera,
-        onQueue: _queue,
+        torchState: _nativeCamera?.torchState ?? _fallbackTorch,
+        onToggleTorch: _nativeCamera != null
+            ? () => unawaited(_nativeCamera!.toggleTorch())
+            : () => _queue(_session.camera.toggleTorch),
+        onSwitchCamera: _nativeCamera != null
+            ? () => unawaited(_nativeCamera!.switchCamera())
+            : () => _queue(_session.camera.switchCamera),
       );
 
   // ─── Bottom Thumb-Zone Controls ───────────────────────────────────────────

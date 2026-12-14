@@ -38,7 +38,7 @@ Sunvine Renewable Energy Scanner Bridge links mobile barcode scanners directly t
 - **Framework:** Flutter (Dart 3.x) with BLoC state management (`ContinuousScannerCubit`).
 - **Hardware Integration:**
   - Standard HID barcode scanner gun input (keystroke buffer + Enter).
-  - Integrated camera scanning via `mobile_scanner`.
+  - Native Android CameraX `PreviewView` (`PERFORMANCE` / `SurfaceView` mode, 60 FPS target range, tap-to-focus, hardware zoom) paired with decoupled `ImageAnalysis` + ML Kit (`sunvine/native-camera`), with `mobile_scanner` retained as the fallback for non-Android/test targets.
 - **Mobile UX Safeguards:**
   - Soft-keyboard suppression during barcode gun scanning (`inputmode="none"` behavior).
   - Automatic focus watchdog keeps scan input field active without manual tapping.

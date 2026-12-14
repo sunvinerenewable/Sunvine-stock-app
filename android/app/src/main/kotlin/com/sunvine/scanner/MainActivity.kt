@@ -28,6 +28,10 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "sunvine/native-camera",
+            NativeCameraViewFactory(this, messenger)
+        )
         appUpdate = AppUpdate(this, MethodChannel(messenger, "sunvine/app-update")).also { it.bind() }
         MethodChannel(
             messenger,
@@ -146,9 +150,23 @@ class MainActivity : FlutterActivity() {
 
     private val workbookMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     private var pendingDownload: Pair<ByteArray, MethodChannel.Result>? = null
+    private var cameraPermissionCallback: ((Boolean) -> Unit)? = null
+
+    fun registerCameraPermissionCallback(callback: (Boolean) -> Unit) {
+        cameraPermissionCallback = callback
+    }
+
+    fun unregisterCameraPermissionCallback() {
+        cameraPermissionCallback = null
+    }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == NativeCameraView.CAMERA_PERMISSION_REQUEST_CODE) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            cameraPermissionCallback?.invoke(granted)
+            return
+        }
         if (requestCode != 9241) return
         val pending = pendingDownload ?: return
         pendingDownload = null

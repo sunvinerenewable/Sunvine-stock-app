@@ -8,6 +8,7 @@ import 'package:sunvine_scanner/features/scanner/camera_session.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
 import 'package:sunvine_scanner/features/scanner/camera_scan_page.dart';
+import 'package:sunvine_scanner/features/scanner/native_camera_preview.dart';
 
 class MockSupabaseService extends SupabaseService {
   MockSupabaseService()
@@ -541,6 +542,45 @@ void main() {
         find.text('Point camera at QR code inside the guide'),
         findsOneWidget,
       );
+    });
+  });
+
+  group('NativeCameraController event parsing', () {
+    test('maps ML Kit formats and corners into BarcodeCapture', () {
+      final capture = NativeCameraController.parseBarcodeCapture({
+        'type': 'barcodes',
+        'width': 720.0,
+        'height': 1280.0,
+        'barcodes': [
+          {
+            'rawValue': 'SN-001',
+            'format': 1, // CODE_128
+            'corners': [
+              [100.0, 200.0],
+              [300.0, 200.0],
+              [300.0, 260.0],
+              [100.0, 260.0],
+            ],
+          },
+          {
+            'rawValue': 'QR-002',
+            'format': 256, // QR_CODE
+            'corners': [
+              [150.0, 400.0],
+              [250.0, 400.0],
+            ],
+          },
+        ],
+      });
+
+      expect(capture, isNotNull);
+      expect(capture!.size, const Size(720, 1280));
+      expect(capture.barcodes.length, 2);
+      expect(capture.barcodes[0].rawValue, 'SN-001');
+      expect(capture.barcodes[0].format, BarcodeFormat.code128);
+      expect(capture.barcodes[0].corners.length, 4);
+      expect(capture.barcodes[1].rawValue, 'QR-002');
+      expect(capture.barcodes[1].format, BarcodeFormat.qrCode);
     });
   });
 }

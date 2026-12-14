@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -78,8 +79,9 @@ Widget buildCameraTopBar({
   required BuildContext context,
   required ContinuousScannerState state,
   required bool isInward,
-  required MobileScannerController camera,
-  required void Function(Future<void> Function() work) onQueue,
+  required ValueListenable<TorchState> torchState,
+  required VoidCallback onToggleTorch,
+  required VoidCallback onSwitchCamera,
 }) {
   final modeAccent =
       isInward ? AppColors.dark.inwardText : AppColors.dark.accentText;
@@ -183,10 +185,10 @@ Widget buildCameraTopBar({
         const SizedBox(width: 8),
 
         // Torch toggle
-        ValueListenableBuilder<MobileScannerState>(
-          valueListenable: camera,
-          builder: (_, camState, __) {
-            final torchOn = camState.torchState == TorchState.on;
+        ValueListenableBuilder<TorchState>(
+          valueListenable: torchState,
+          builder: (_, torch, __) {
+            final torchOn = torch == TorchState.on;
             return _buildGlassCircle(
               context: context,
               fillColor: torchOn ? const Color(0xFFFBBF24) : null,
@@ -203,9 +205,8 @@ Widget buildCameraTopBar({
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 icon: const Icon(LucideIcons.flashlight, size: 18),
-                onPressed: camState.torchState == TorchState.unavailable
-                    ? null
-                    : () => onQueue(camera.toggleTorch),
+                onPressed:
+                    torch == TorchState.unavailable ? null : onToggleTorch,
               ),
             );
           },
@@ -223,7 +224,7 @@ Widget buildCameraTopBar({
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             icon: const Icon(LucideIcons.refreshCw, size: 18),
-            onPressed: () => onQueue(camera.switchCamera),
+            onPressed: onSwitchCamera,
           ),
         ),
       ],
