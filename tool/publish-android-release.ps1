@@ -37,7 +37,7 @@ try {
     foreach ($path in @($signer, $aapt, $aligner, $keystore, '.env')) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path" }
     }
-    $changes = git status --porcelain -- . ':(exclude)docs/android-signing.md' ':(exclude)package.json' ':(exclude)tool/publish-android-release.mjs' ':(exclude)tool/publish-android-release.ps1'
+    $changes = git status --porcelain -- . ':(exclude)pubspec.yaml' ':(exclude)docs/android-signing.md' ':(exclude)package.json' ':(exclude)tool/publish-android-release.mjs' ':(exclude)tool/publish-android-release.ps1'
     if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the Git checkout.' }
     if ($changes) { throw "Commit application changes before publishing:`n$($changes -join "`n")" }
     $commit = git rev-parse HEAD
@@ -69,28 +69,37 @@ $tagNames = gh api "repos/$repository/tags?per_page=100" --paginate --jq '.[].na
     $apkDir = 'build/app/outputs/flutter-apk'
     $apk = Join-Path $apkDir "Sunvine-Scanner-$buildCode.apk"
 
-    Write-Host "Updating pubspec.yaml version to $versionName+$buildCode..."
-    (Get-Content pubspec.yaml) -replace '^version:\s*.+$', "version: $versionName+$buildCode" | Set-Content pubspec.yaml
+    $originalPubspec = Get-Content pubspec.yaml -Raw
+    $published = $false
+    try {
+        Write-Host "Updating pubspec.yaml version to $versionName+$buildCode..."
+        (Get-Content pubspec.yaml) -replace '^version:\s*.+$', "version: $versionName+$buildCode" | Set-Content pubspec.yaml
 
-    Write-Host "Building Shorebird release APK ($versionName+$buildCode)..."
-    & $shorebird release android --artifact=apk --flutter-version=3.50.1 -- --dart-define-from-file=.env
-    if ($LASTEXITCODE -ne 0) { throw 'Shorebird release build failed.' }
-    & $signer sign --ks $keystore --ks-key-alias sunvine --out $apk (Join-Path $apkDir 'app-release.apk')
-    if ($LASTEXITCODE -ne 0) { throw 'APK signing failed.' }
-    $signature = & $signer verify --print-certs $apk
-    if ($LASTEXITCODE -ne 0 -or -not ($signature -match "^Signer #1 certificate SHA-256 digest: $certificate$")) {
-        throw 'APK signature or release certificate verification failed.'
-    }
-    & $aligner -c -P 16 4 $apk
-    if ($LASTEXITCODE -ne 0) { throw 'APK alignment verification failed.' }
-    $package = & $aapt dump badging $apk
-    if ($LASTEXITCODE -ne 0 -or -not ($package -match "^package: name='com\.sunvine\.scanner' versionCode='$buildCode' ")) {
-        throw 'APK package name or version code verification failed.'
-    }
+        Write-Host "Building Shorebird release APK ($versionName+$buildCode)..."
+        & $shorebird release android --artifact=apk --flutter-version=3.50.1 -- --dart-define-from-file=.env
+        if ($LASTEXITCODE -ne 0) { throw 'Shorebird release build failed.' }
+        & $signer sign --ks $keystore --ks-key-alias sunvine --out $apk (Join-Path $apkDir 'app-release.apk')
+        if ($LASTEXITCODE -ne 0) { throw 'APK signing failed.' }
+        $signature = & $signer verify --print-certs $apk
+        if ($LASTEXITCODE -ne 0 -or -not ($signature -match "^Signer #1 certificate SHA-256 digest: $certificate$")) {
+            throw 'APK signature or release certificate verification failed.'
+        }
+        & $aligner -c -P 16 4 $apk
+        if ($LASTEXITCODE -ne 0) { throw 'APK alignment verification failed.' }
+        $package = & $aapt dump badging $apk
+        if ($LASTEXITCODE -ne 0 -or -not ($package -match "^package: name='com\.sunvine\.scanner' versionCode='$buildCode' ")) {
+            throw 'APK package name or version code verification failed.'
+        }
 
-    gh release create $tag $apk --repo $repository --target $commit --title "Sunvine Scanner $versionName (build $buildCode)" --generate-notes --latest
-    if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
-    Write-Host "Published $apk with Android versionCode $buildCode."
+        gh release create $tag $apk --repo $repository --target $commit --title "Sunvine Scanner $versionName (build $buildCode)" --generate-notes --latest
+        if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
+        $published = $true
+        Write-Host "Published $apk with Android versionCode $buildCode."
+    } finally {
+        if (-not $published) {
+            Set-Content -Path pubspec.yaml -Value $originalPubspec -NoNewline
+        }
+    }
 } finally {
     Pop-Location
 }
