@@ -150,7 +150,7 @@ void main() {
     expect(window.height, greaterThan(640 * 0.28));
     expect(scanner.controller!.cameraResolution, isNull);
     expect(scanner.controller!.formats, contains(BarcodeFormat.code128));
-    expect(scanner.controller!.formats, isNot(contains(BarcodeFormat.qrCode)));
+    expect(scanner.controller!.formats, contains(BarcodeFormat.qrCode));
 
     // 1. Verify mode switch & rotate button exist, and NO Pause/Resume buttons
     expect(find.text('1D Barcode'), findsOneWidget);
@@ -172,7 +172,7 @@ void main() {
         tester.widget<MobileScanner>(find.byType(MobileScanner)).scanWindow!;
     expect(rotatedWindow.width, greaterThan(rotatedWindow.height));
 
-    // 4. Switch to QR Code mode -> square guide and qrCode format only
+    // 4. Switch to QR Code mode -> square guide, smooth morph, and same continuous controller
     await tester.tap(find.text('QR Code'));
     await tester.pump();
     await CameraSession.flushQueueForTest();
@@ -180,7 +180,7 @@ void main() {
     final qrScanner = tester.widget<MobileScanner>(find.byType(MobileScanner));
     final qrWindow = qrScanner.scanWindow!;
     expect(qrWindow.width, closeTo(qrWindow.height, 0.001));
-    expect(qrScanner.controller!.formats, [BarcodeFormat.qrCode]);
+    expect(identical(qrScanner.controller, scanner.controller), isTrue);
 
     addTearDown(() {
       tester.view.resetPhysicalSize();

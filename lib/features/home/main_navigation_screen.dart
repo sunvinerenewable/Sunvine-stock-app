@@ -578,70 +578,124 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     String brand = '';
     String action = 'RETURN';
     final form = GlobalKey<FormState>();
+    final colors = AppColors.of(context);
     final movement =
         await showDialog<({String serial, String brand, String action})>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Return or inspection'),
-        content: Form(
-          key: form,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextFormField(
-                decoration: const InputDecoration(
-                    suffixIcon: ScannerKeyboardButton(),
-                    suffixIconConstraints: BoxConstraints(),
-                    labelText: 'Exact serial'),
-                validator: (value) =>
-                    value?.trim().isNotEmpty == true ? null : 'Enter a serial',
-                onSaved: (value) => serial = value!.trim(),
-              ),
-              TextFormField(
-                decoration: const InputDecoration(
-                    suffixIcon: ScannerKeyboardButton(),
-                    suffixIconConstraints: BoxConstraints(),
-                    labelText: 'Brand'),
-                validator: (value) =>
-                    value?.trim().isNotEmpty == true ? null : 'Enter the brand',
-                onSaved: (value) => brand = value!.trim(),
-              ),
-              const SizedBox(height: 10),
-              AppDropdown<String>(
-                label: 'Movement',
-                value: action,
-                searchable: false,
-                items: const [
-                  AppDropdownItem(
-                      value: 'RETURN', label: 'Receive into quarantine'),
-                  AppDropdownItem(
-                      value: 'AVAILABLE', label: 'Inspection passed'),
-                  AppDropdownItem(value: 'DAMAGED', label: 'Mark damaged'),
-                ],
-                onChanged: (value) {
-                  if (value != null) action = value;
-                },
-              ),
-            ]),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sheet),
+            side: BorderSide(color: colors.separator, width: 1),
           ),
-        ),
-        actions: [
-          TextButton(
+          title: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: colors.accentTint,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: colors.accentBorder),
+                ),
+                child: Icon(
+                  LucideIcons.undo2,
+                  size: 16,
+                  color: colors.accentText,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text('Return or inspection'),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 360,
+            child: Form(
+              key: form,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      textInputAction: TextInputAction.next,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        suffixIcon: ScannerKeyboardButton(),
+                        suffixIconConstraints: BoxConstraints(),
+                        labelText: 'Exact serial',
+                      ),
+                      validator: (value) => value?.trim().isNotEmpty == true
+                          ? null
+                          : 'Enter a serial',
+                      onSaved: (value) => serial = value!.trim(),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      textInputAction: TextInputAction.done,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        suffixIcon: ScannerKeyboardButton(),
+                        suffixIconConstraints: BoxConstraints(),
+                        labelText: 'Brand',
+                      ),
+                      validator: (value) => value?.trim().isNotEmpty == true
+                          ? null
+                          : 'Enter the brand',
+                      onSaved: (value) => brand = value!.trim(),
+                    ),
+                    const SizedBox(height: 14),
+                    AppDropdown<String>(
+                      label: 'Movement',
+                      value: action,
+                      searchable: false,
+                      items: const [
+                        AppDropdownItem(
+                            value: 'RETURN', label: 'Receive into quarantine'),
+                        AppDropdownItem(
+                            value: 'AVAILABLE', label: 'Inspection passed'),
+                        AppDropdownItem(
+                            value: 'DAMAGED', label: 'Mark damaged'),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => action = value);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () {
-              if (!form.currentState!.validate()) return;
-              form.currentState!.save();
-              Navigator.pop(dialogContext,
-                  (serial: serial, brand: brand, action: action));
-            },
-            child: const Text('Submit'),
-          ),
-        ],
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (!form.currentState!.validate()) return;
+                form.currentState!.save();
+                Navigator.pop(dialogContext,
+                    (serial: serial, brand: brand, action: action));
+              },
+              child: const Text('Submit'),
+            ),
+          ],
+        ),
       ),
     );
     if (!mounted || movement == null) return;
     String message;
+    var ok = false;
     try {
       final status = await context.read<SupabaseService>().updateReturn(
             serial: movement.serial,
@@ -649,6 +703,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             disposition: movement.action == 'RETURN' ? null : movement.action,
           );
       message = 'Stock status updated to $status.';
+      ok = true;
       if (mounted) {
         context.read<DashboardCubit>().loadStockSummary(afterWrite: true);
       }
@@ -657,7 +712,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           'Movement not confirmed. Check access, stock status and connection.';
     }
     if (mounted) {
-      if (message.startsWith('Moved') || message.startsWith('Recorded')) {
+      if (ok) {
         AppToast.success(context, message);
       } else {
         AppToast.error(context, message);
@@ -874,43 +929,68 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         ),
       ),
       appBar: AppBar(
-        toolbarHeight: 60,
+        toolbarHeight: 58,
         elevation: 0,
-        backgroundColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        backgroundColor: colors.bgGrouped,
         foregroundColor: colors.label,
-        flexibleSpace: AppGlass(
-          border: Border(
-            bottom: BorderSide(color: colors.separator, width: 0.5),
+        systemOverlayStyle: Theme.of(context).brightness == Brightness.dark
+            ? SystemUiOverlayStyle.light.copyWith(
+                statusBarColor: Colors.transparent,
+              )
+            : SystemUiOverlayStyle.dark.copyWith(
+                statusBarColor: Colors.transparent,
+              ),
+        leading: Builder(
+          builder: (drawerContext) => IconButton(
+            tooltip: 'Menu',
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: Icon(LucideIcons.menu, size: 21, color: colors.label),
+            onPressed: () => Scaffold.of(drawerContext).openDrawer(),
           ),
-          child: const SizedBox.expand(),
         ),
-        title: const SunvineLogo(height: 29),
+        titleSpacing: 4,
+        title: const SunvineLogo(height: 27),
         actions: [
-          IconButton(
-            tooltip: 'Return or inspection',
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            icon: const Icon(Icons.assignment_return_outlined, size: 22),
-            color: _activeTab == 0 ? colors.label : colors.labelSecondary,
-            onPressed: _activeTab == 0 ? _openReturn : null,
+          Container(
+            height: 40,
+            margin: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: BoxDecoration(
+              color: colors.bgCell,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: colors.separator, width: 1),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_activeTab == 0)
+                  _AppBarAction(
+                    tooltip: 'Return or inspection',
+                    icon: LucideIcons.undo2,
+                    color: colors.label,
+                    onPressed: _openReturn,
+                  ),
+                _AppBarAction(
+                  tooltip: 'Dispatch history and export',
+                  icon: LucideIcons.history,
+                  color: _exporting ? colors.labelSecondary : colors.label,
+                  onPressed: _exporting ? null : _openDispatchHistory,
+                ),
+                _AppBarAction(
+                  tooltip: 'Refresh Stock',
+                  icon: LucideIcons.refreshCw,
+                  iconSize: 17,
+                  color: colors.label,
+                  onPressed: () {
+                    context.read<DashboardCubit>().loadStockSummary();
+                    _checkAccountStatus();
+                  },
+                ),
+              ],
+            ),
           ),
-          IconButton(
-            tooltip: 'Dispatch history and export',
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            icon: const Icon(Icons.history, size: 22),
-            color: _exporting ? colors.labelSecondary : colors.label,
-            onPressed: _exporting ? null : _openDispatchHistory,
-          ),
-          IconButton(
-            tooltip: 'Refresh Stock',
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            icon: const Icon(LucideIcons.refreshCw, size: 19),
-            color: colors.label,
-            onPressed: () {
-              context.read<DashboardCubit>().loadStockSummary();
-              _checkAccountStatus();
-            },
-          ),
-          const SizedBox(width: 4),
         ],
       ),
       body: SafeArea(
@@ -964,6 +1044,34 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 },
               ),
             ),
+    );
+  }
+}
+
+class _AppBarAction extends StatelessWidget {
+  const _AppBarAction({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.onPressed,
+    this.iconSize = 18,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final VoidCallback? onPressed;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      visualDensity: VisualDensity.compact,
+      icon: Icon(icon, size: iconSize, color: color),
     );
   }
 }

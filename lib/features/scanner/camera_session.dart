@@ -24,6 +24,7 @@ class CameraSession {
     this.onCreateController,
     this.onControllerReplaced,
     this.onCameraStarted,
+    this.allowedFormats,
   });
 
   MobileScannerController camera;
@@ -36,6 +37,7 @@ class CameraSession {
   final MobileScannerController Function()? onCreateController;
   final VoidCallback? onControllerReplaced;
   final VoidCallback? onCameraStarted;
+  Set<BarcodeFormat>? allowedFormats;
 
   static const double _ambiguityMarginPx = 28.0;
   static const MethodChannel _scannerMethodChannel =
@@ -151,6 +153,13 @@ class CameraSession {
     _suppressedHeld = _suppressedBusy = _suppressedCooldown = 0;
   }
 
+  void setAllowedFormats(Set<BarcodeFormat>? formats) {
+    allowedFormats = formats;
+    _lastSeenSubmittedLabels.clear();
+    _nextScanAt = 0;
+    onAmbiguityChanged?.call(false);
+  }
+
   void switchController(
     MobileScannerController Function() createController, {
     bool syncNow = true,
@@ -195,7 +204,13 @@ class CameraSession {
     final eligibleBarcodes =
         <({Barcode barcode, String clean, double distSq})>[];
 
+    final allowed = allowedFormats;
     for (final barcode in capture.barcodes) {
+      if (allowed != null &&
+          barcode.format != BarcodeFormat.unknown &&
+          !allowed.contains(barcode.format)) {
+        continue;
+      }
       final raw = barcode.rawValue;
       if (raw == null || raw.trim().isEmpty) continue;
       final clean = raw.trim();

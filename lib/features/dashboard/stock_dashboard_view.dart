@@ -138,11 +138,93 @@ class _StockDashboardViewState extends State<StockDashboardView>
                   Padding(
                     padding: const EdgeInsets.only(
                       left: AppSpace.xxs,
+                      right: AppSpace.xxs,
                       bottom: AppSpace.sm,
                     ),
-                    child: Text(
-                      'Stock',
-                      style: AppType.largeTitle(color: colors.label),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.end,
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    color: state.isOfflineCached
+                                        ? colors.warning
+                                        : colors.accentText,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    state.isOfflineCached
+                                        ? 'CACHED INVENTORY'
+                                        : 'LIVE INVENTORY',
+                                    style: AppType.caption1(
+                                      color: colors.labelSecondary,
+                                    ).copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.9,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Stock',
+                              style: AppType.largeTitle(color: colors.label),
+                            ),
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.accentTint,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: colors.accentBorder,
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                LucideIcons.packageCheck,
+                                size: 14,
+                                color: colors.accentText,
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  '${NumberFormat.decimalPattern().format(state.availablePanels + state.availableInverters)} in stock',
+                                  style: AppType.caption1(
+                                    color: colors.accentText,
+                                    tabular: true,
+                                  ).copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   MasterExcelDownload(scope: context.read<SupabaseService>()),

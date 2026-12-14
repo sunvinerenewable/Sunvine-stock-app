@@ -45,6 +45,15 @@ class _CameraScanPageState extends State<CameraScanPage>
     BarcodeFormat.upcA,
     BarcodeFormat.upcE,
   ];
+  static const _allSupportedFormats = <BarcodeFormat>[
+    BarcodeFormat.qrCode,
+    ..._linear1DFormats,
+  ];
+  static final Set<BarcodeFormat> _linear1DFormatSet =
+      _linear1DFormats.toSet();
+  static const Set<BarcodeFormat> _qrFormatSet = <BarcodeFormat>{
+    BarcodeFormat.qrCode,
+  };
   static const _prefsFileName = 'scanner_camera_prefs.json';
   static ScannerSymbologyMode? _cachedSymbologyMode;
   static GuideOrientation? _cachedGuideOrientation;
@@ -59,8 +68,7 @@ class _CameraScanPageState extends State<CameraScanPage>
   double _zoomScale = 0.0;
   double _pinchBaseZoom = 0.0;
 
-  MobileScannerController _createController(
-    ScannerSymbologyMode mode, {
+  MobileScannerController _createController({
     bool torchEnabled = false,
   }) =>
       MobileScannerController(
@@ -69,10 +77,11 @@ class _CameraScanPageState extends State<CameraScanPage>
         facing: CameraFacing.back,
         torchEnabled: torchEnabled,
         autoStart: false,
-        formats: mode == ScannerSymbologyMode.qrCode
-            ? const <BarcodeFormat>[BarcodeFormat.qrCode]
-            : _linear1DFormats,
+        formats: _allSupportedFormats,
       );
+
+  Set<BarcodeFormat> _allowedFormatsFor(ScannerSymbologyMode mode) =>
+      mode == ScannerSymbologyMode.qrCode ? _qrFormatSet : _linear1DFormatSet;
 
   final _cameraOperation = AppLogger.operation();
   final _diagnostics = AppLogger.verbose;
@@ -92,17 +101,18 @@ class _CameraScanPageState extends State<CameraScanPage>
     super.initState();
     unawaited(WakelockPlus.enable().catchError((_) {}));
     _session = CameraSession(
-      camera: _createController(_symbologyMode),
+      camera: _createController(),
       cameraOperation: _cameraOperation,
       diagnostics: _diagnostics,
       isMounted: () => mounted,
       isDialogOpen: () => _dialogOpen,
+      allowedFormats: _allowedFormatsFor(_symbologyMode),
       onAmbiguityChanged: (ambiguous) {
         if (mounted && _ambiguousTarget.value != ambiguous) {
           _ambiguousTarget.value = ambiguous;
         }
       },
-      onCreateController: () => _createController(_symbologyMode),
+      onCreateController: () => _createController(),
       onControllerReplaced: () {
         if (mounted) setState(() {});
       },
@@ -151,7 +161,7 @@ class _CameraScanPageState extends State<CameraScanPage>
         setState(() => _guideOrientation = savedOrientation);
       }
       if (!_userChangedMode && savedMode != _symbologyMode) {
-        _applySymbologyMode(savedMode, persist: false, syncNow: false);
+        _applySymbologyMode(savedMode, persist: false);
       }
     } catch (_) {
       // Best-effort local preference restore.
@@ -176,10 +186,8 @@ class _CameraScanPageState extends State<CameraScanPage>
   void _applySymbologyMode(
     ScannerSymbologyMode nextMode, {
     bool persist = true,
-    bool syncNow = true,
   }) {
     if (nextMode == _symbologyMode) return;
-    final keepTorch = _session.camera.value.torchState == TorchState.on;
     setState(() {
       _symbologyMode = nextMode;
     });
@@ -188,10 +196,7 @@ class _CameraScanPageState extends State<CameraScanPage>
       _userChangedMode = true;
       _saveCameraPrefs();
     }
-    _session.switchController(
-      () => _createController(nextMode, torchEnabled: keepTorch),
-      syncNow: syncNow,
-    );
+    _session.setAllowedFormats(_allowedFormatsFor(nextMode));
   }
 
   Future<void> _setZoomScale(double nextZoom) async {
@@ -490,6 +495,7 @@ class _CameraScanPageState extends State<CameraScanPage>
                   );
                 }
                 final controller = _session.camera;
+                final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
                 return GestureDetector(
                   behavior: HitTestBehavior.translucent,
@@ -502,78 +508,98 @@ class _CameraScanPageState extends State<CameraScanPage>
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                    MobileScanner(
-                      key: ObjectKey(controller),
-                      controller: controller,
-                      fit: BoxFit.cover,
-                      scanWindow: guideRect.inflate(16.0),
-                      onDetect: (capture) => _onDetect(
-                        capture,
-                        guideRect: guideRect,
-                        widgetSize: size,
-                        sourceController: controller,
-                      ),
-                      errorBuilder: (_, error, __) => _buildCameraError(error),
-                    ),
-                    // Scan Guide overlay with Dim Mask + Corner Brackets
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: AnimatedBuilder(
-                          animation: _feedbackFade,
-                          builder: (_, __) => ScanGuidePainterWidget(
-                            guideRect: guideRect,
-                            flashColor: _feedbackColor,
-                            flashStrength: 1 - _feedbackFade.value,
-                            isActive: true,
-                          ),
+                      MobileScanner(
+                        key: ObjectKey(controller),
+                        controller: controller,
+                        fit: BoxFit.cover,
+                        scanWindow: guideRect.inflate(16.0),
+                        onDetect: (capture) => _onDetect(
+                          capture,
+                          guideRect: guideRect,
+                          widgetSize: size,
+                          sourceController: controller,
                         ),
+                        errorBuilder: (_, error, __) => _buildCameraError(error),
                       ),
-                    ),
-                    Positioned(
-                      top: guideRect.bottom + 12,
-                      left: 24,
-                      right: 24,
-                      child: ValueListenableBuilder<bool>(
-                        valueListenable: _ambiguousTarget,
-                        builder: (_, ambiguous, __) {
-                          if (!ambiguous) return const SizedBox.shrink();
-                          return Center(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.amber.shade900
-                                    .withValues(alpha: 0.92),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: Colors.amber.shade300
-                                      .withValues(alpha: 0.6),
-                                ),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(LucideIcons.scanLine,
-                                      color: Colors.white, size: 15),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Center one barcode',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
+                      // Smoothly morph scan guide shape & ambiguity badge on 1D/QR switches
+                      Positioned.fill(
+                        child: TweenAnimationBuilder<Rect?>(
+                          tween: RectTween(begin: guideRect, end: guideRect),
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 260),
+                          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                          builder: (_, animatedRect, __) {
+                            final rect = animatedRect ?? guideRect;
+                            return Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Positioned.fill(
+                                  child: RepaintBoundary(
+                                    child: AnimatedBuilder(
+                                      animation: _feedbackFade,
+                                      builder: (_, __) => ScanGuidePainterWidget(
+                                        guideRect: rect,
+                                        flashColor: _feedbackColor,
+                                        flashStrength: 1 - _feedbackFade.value,
+                                        isActive: true,
+                                      ),
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
+                                ),
+                                Positioned(
+                                  top: rect.bottom + 12,
+                                  left: 24,
+                                  right: 24,
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: _ambiguousTarget,
+                                    builder: (_, ambiguous, __) {
+                                      if (!ambiguous) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return Center(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.amber.shade900
+                                                .withValues(alpha: 0.92),
+                                            borderRadius:
+                                                BorderRadius.circular(20),
+                                            border: Border.all(
+                                              color: Colors.amber.shade300
+                                                  .withValues(alpha: 0.6),
+                                            ),
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(LucideIcons.scanLine,
+                                                  color: Colors.white, size: 15),
+                                              SizedBox(width: 6),
+                                              Text(
+                                                'Center one barcode',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
                   ),
                 );
               },
