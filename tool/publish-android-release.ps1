@@ -70,8 +70,16 @@ $tagNames = gh api "repos/$repository/tags?per_page=100" --paginate --jq '.[].na
     $apk = Join-Path $apkDir "Sunvine-Scanner-$buildCode.apk"
 
     $originalPubspec = Get-Content pubspec.yaml -Raw
+    $localPropsPath = 'android/local.properties'
+    $hadLocalProps = Test-Path -LiteralPath $localPropsPath -PathType Leaf
+    $originalLocalProps = if ($hadLocalProps) { Get-Content $localPropsPath -Raw } else { $null }
     $published = $false
     try {
+        if ($hadLocalProps) {
+            # Prevent Gradle from invoking stock D:\src\flutter instead of Shorebird's FLUTTER_ROOT.
+            $filteredProps = ($originalLocalProps -split "`r?`n") | Where-Object { $_ -notmatch '^\s*flutter\.sdk\s*=' }
+            Set-Content -Path $localPropsPath -Value ($filteredProps -join "`r`n")
+        }
         Write-Host "Updating pubspec.yaml version to $versionName+$buildCode..."
         (Get-Content pubspec.yaml) -replace '^version:\s*.+$', "version: $versionName+$buildCode" | Set-Content pubspec.yaml
 
@@ -96,6 +104,9 @@ $tagNames = gh api "repos/$repository/tags?per_page=100" --paginate --jq '.[].na
         $published = $true
         Write-Host "Published $apk with Android versionCode $buildCode."
     } finally {
+        if ($hadLocalProps) {
+            Set-Content -Path $localPropsPath -Value $originalLocalProps -NoNewline
+        }
         if (-not $published) {
             Set-Content -Path pubspec.yaml -Value $originalPubspec -NoNewline
         }
