@@ -36,6 +36,7 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformView
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -89,7 +90,18 @@ class NativeCameraView(
     init {
         methodChannel.setMethodCallHandler(this)
         eventChannel.setStreamHandler(this)
-        activity.registerCameraPermissionCallback(::onPermissionResult)
+        activity.registerCameraPermissionCallback { granted ->
+            val pending = pendingStartResult ?: return@registerCameraPermissionCallback
+            pendingStartResult = null
+            if (isDisposed) {
+                pending.success(false)
+            } else if (granted) {
+                bindCamera(pending)
+            } else {
+                emitState(running = false, error = "permission_denied")
+                pending.error("PERMISSION_DENIED", "Camera permission is required to scan barcodes.", null)
+            }
+        }
     }
 
     override fun getView(): View = previewView
@@ -109,32 +121,20 @@ class NativeCameraView(
                 stopCamera()
                 result.success(null)
             }
-            "toggleTorch" -> {
-                setTorch(!torchEnabled, result)
-            }
+            "toggleTorch" -> setTorch(!torchEnabled, result)
             "switchCamera" -> {
-                lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                    CameraSelector.LENS_FACING_FRONT
-                } else {
-                    CameraSelector.LENS_FACING_BACK
-                }
+                lensFacing = toggleLensFacing(lensFacing)
                 torchEnabled = false
                 bindCamera(result)
             }
-            "setTorch" -> {
-                val enabled = call.argument<Boolean>("enabled") ?: false
-                setTorch(enabled, result)
-            }
+            "setTorch" -> setTorch(call.argument<Boolean>("enabled") == true, result)
             "setZoom" -> {
-                val zoom = (call.argument<Double>("zoom") ?: 0.0).toFloat().coerceIn(0f, 1f)
-                linearZoom = zoom
-                camera?.cameraControl?.setLinearZoom(zoom)
+                linearZoom = readNormalizedZoom(call)
+                camera?.cameraControl?.setLinearZoom(linearZoom)
                 result.success(null)
             }
             "focusAt" -> {
-                val x = (call.argument<Double>("x") ?: 0.0).toFloat()
-                val y = (call.argument<Double>("y") ?: 0.0).toFloat()
-                focusAt(x, y)
+                focusCameraAt(camera, previewView, context, call)
                 result.success(null)
             }
             else -> result.notImplemented()
@@ -162,22 +162,6 @@ class NativeCameraView(
         bindCamera(result)
     }
 
-    private fun onPermissionResult(granted: Boolean) {
-        val pending = pendingStartResult ?: return
-        pendingStartResult = null
-        if (isDisposed) {
-            pending.success(false)
-            return
-        }
-        if (granted) {
-            bindCamera(pending)
-        } else {
-            emitState(running = false, error = "permission_denied")
-            pending.error("PERMISSION_DENIED", "Camera permission is required to scan barcodes.", null)
-        }
-    }
-
-    @OptIn(ExperimentalCamera2Interop::class)
     private fun bindCamera(result: MethodChannel.Result?) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
@@ -185,146 +169,43 @@ class NativeCameraView(
                 result?.success(false)
                 return@addListener
             }
-            try {
-                val provider = providerFuture.get()
-                cameraProvider = provider
-
-                val cameraSelector = CameraSelector.Builder()
-                    .requireLensFacing(lensFacing)
-                    .build()
-                val targetFpsRange = selectHighFpsRange(provider, cameraSelector)
-
-                val highResSelector = ResolutionSelector.Builder()
-                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
-                    .setResolutionStrategy(
-                        ResolutionStrategy(
-                            Size(1920, 1080),
-                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
-                        )
-                    )
-                    .build()
-
-                val previewBuilder = Preview.Builder()
-                    .setResolutionSelector(highResSelector)
-                val previewInterop = Camera2Interop.Extender(previewBuilder)
-                if (targetFpsRange != null) {
-                    previewInterop.setCaptureRequestOption(
-                        CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
-                        targetFpsRange
-                    )
-                }
-                val preview = previewBuilder.build().also {
-                    it.surfaceProvider = previewView.surfaceProvider
-                }
-
-                val analysisBuilder = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
-                    .setResolutionSelector(highResSelector)
-
-                val imageAnalysis = analysisBuilder.build().also { analysis ->
-                    analysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                        processImageProxy(imageProxy)
-                    }
-                }
-
-                provider.unbindAll()
-                val boundCamera = provider.bindToLifecycle(
-                    lifecycleOwner,
-                    cameraSelector,
-                    preview,
-                    imageAnalysis
+            val outcome = runCatchingBindCamera(
+                CameraBindRequest(
+                    providerFuture = providerFuture,
+                    lifecycleOwner = lifecycleOwner,
+                    lensFacing = lensFacing,
+                    previewView = previewView,
+                    analysisExecutor = analysisExecutor,
+                    barcodeScanner = barcodeScanner,
+                    linearZoom = linearZoom,
+                    torchEnabled = torchEnabled,
+                    isActive = { !isDisposed && isStarted },
+                    onBarcodes = { payload ->
+                        ContextCompat.getMainExecutor(context).execute {
+                            if (!isDisposed && isStarted) {
+                                eventSink?.success(payload)
+                            }
+                        }
+                    },
                 )
-                camera = boundCamera
+            )
+            if (outcome.boundCamera != null) {
+                cameraProvider = outcome.provider
+                camera = outcome.boundCamera
                 isStarted = true
-
-                if (linearZoom > 0.01f) {
-                    boundCamera.cameraControl.setLinearZoom(linearZoom)
-                }
-                val hasFlash = boundCamera.cameraInfo.hasFlashUnit()
-                if (hasFlash && torchEnabled) {
-                    boundCamera.cameraControl.enableTorch(true)
-                } else if (!hasFlash) {
-                    torchEnabled = false
-                }
-
+                torchEnabled = outcome.torchEnabled
                 emitState(running = true)
                 result?.success(true)
-            } catch (e: Exception) {
+            } else {
                 isStarted = false
-                emitState(running = false, error = e.message ?: "camera_start_failed")
-                result?.error("CAMERA_START_FAILED", e.message ?: "Could not start camera.", null)
+                val msg = outcome.errorMessage ?: "camera_start_failed"
+                emitState(running = false, error = msg)
+                result?.error("CAMERA_START_FAILED", outcome.errorMessage ?: "Could not start camera.", null)
             }
         }, ContextCompat.getMainExecutor(context))
     }
 
-    @OptIn(ExperimentalCamera2Interop::class)
-    private fun selectHighFpsRange(
-        provider: ProcessCameraProvider,
-        selector: CameraSelector,
-    ): Range<Int>? {
-        return try {
-            val info = provider.availableCameraInfos.firstOrNull {
-                selector.filter(listOf(it)).isNotEmpty()
-            } ?: return null
-            val ranges = Camera2CameraInfo.from(info)
-                .getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-                ?: return null
-            // Prefer [30, 60] so preview hits 60 FPS in good light and stays bright in dim warehouses.
-            ranges.firstOrNull { it.lower <= 30 && it.upper >= 60 }
-                ?: ranges.firstOrNull { it.upper >= 60 }
-                ?: ranges.maxByOrNull { it.upper }
-        } catch (_: Exception) {
-            null
-        }
-    }
 
-    @OptIn(androidx.camera.core.ExperimentalGetImage::class)
-    private fun processImageProxy(imageProxy: ImageProxy) {
-        val mediaImage = imageProxy.image
-        if (mediaImage == null || isDisposed || !isStarted) {
-            imageProxy.close()
-            return
-        }
-        val rotation = imageProxy.imageInfo.rotationDegrees
-        val uprightWidth = if (rotation == 90 || rotation == 270) imageProxy.height else imageProxy.width
-        val uprightHeight = if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height
-
-        val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
-        barcodeScanner.process(inputImage)
-            .addOnSuccessListener { barcodes ->
-                if (isDisposed || !isStarted || barcodes.isEmpty()) return@addOnSuccessListener
-                val mapped = barcodes.mapNotNull { barcode ->
-                    val raw = barcode.rawValue ?: return@mapNotNull null
-                    if (raw.isBlank()) return@mapNotNull null
-                    val corners = barcode.cornerPoints?.map { pt ->
-                        listOf(pt.x.toDouble(), pt.y.toDouble())
-                    } ?: emptyList()
-                    mapOf(
-                        "rawValue" to raw,
-                        "format" to barcode.format,
-                        "corners" to corners,
-                    )
-                }
-                if (mapped.isNotEmpty()) {
-                    ContextCompat.getMainExecutor(context).execute {
-                        if (!isDisposed && isStarted) {
-                            eventSink?.success(
-                                mapOf(
-                                    "type" to "barcodes",
-                                    "width" to uprightWidth.toDouble(),
-                                    "height" to uprightHeight.toDouble(),
-                                    "barcodes" to mapped,
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-            .addOnCompleteListener {
-                imageProxy.close()
-            }
-    }
 
     private fun setTorch(enabled: Boolean, result: MethodChannel.Result) {
         val cam = camera
@@ -338,22 +219,6 @@ class NativeCameraView(
         cam.cameraControl.enableTorch(enabled)
         emitState(running = isStarted)
         result.success(enabled)
-    }
-
-    private fun focusAt(x: Float, y: Float) {
-        val cam = camera ?: return
-        if (previewView.width <= 0 || previewView.height <= 0) return
-        val density = context.resources.displayMetrics.density
-        val px = (x * density).coerceIn(0f, previewView.width.toFloat())
-        val py = (y * density).coerceIn(0f, previewView.height.toFloat())
-        val point = previewView.meteringPointFactory.createPoint(px, py)
-        val action = FocusMeteringAction.Builder(
-            point,
-            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-        )
-            .setAutoCancelDuration(5, TimeUnit.SECONDS)
-            .build()
-        cam.cameraControl.startFocusAndMetering(action)
     }
 
     private fun stopCamera() {
@@ -401,4 +266,232 @@ class NativeCameraView(
     companion object {
         const val CAMERA_PERMISSION_REQUEST_CODE = 9242
     }
+}
+
+private data class CameraBindRequest(
+    val providerFuture: com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider>,
+    val lifecycleOwner: LifecycleOwner,
+    val lensFacing: Int,
+    val previewView: PreviewView,
+    val analysisExecutor: ExecutorService,
+    val barcodeScanner: BarcodeScanner,
+    val linearZoom: Float,
+    val torchEnabled: Boolean,
+    val isActive: () -> Boolean,
+    val onBarcodes: (Map<String, Any>) -> Unit,
+)
+
+private data class CameraBindOutcome(
+    val provider: ProcessCameraProvider? = null,
+    val boundCamera: Camera? = null,
+    val torchEnabled: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+private fun runCatchingBindCamera(req: CameraBindRequest): CameraBindOutcome = try {
+    val provider = req.providerFuture.get()
+    val selector = CameraSelector.Builder().requireLensFacing(req.lensFacing).build()
+    val preview = buildPreviewUseCase(findCameraInfo(provider, selector), req.previewView)
+    val analysis = buildAnalysisUseCase(req.analysisExecutor) { imageProxy ->
+        processBarcodeImageProxy(imageProxy, req.barcodeScanner, req.isActive, req.onBarcodes)
+    }
+    provider.unbindAll()
+    val boundCamera = provider.bindToLifecycle(req.lifecycleOwner, selector, preview, analysis)
+    if (req.linearZoom > 0.01f) {
+        boundCamera.cameraControl.setLinearZoom(req.linearZoom)
+    }
+    val hasFlash = boundCamera.cameraInfo.hasFlashUnit()
+    val effectiveTorch = hasFlash && req.torchEnabled
+    if (effectiveTorch) {
+        boundCamera.cameraControl.enableTorch(true)
+    }
+    CameraBindOutcome(provider = provider, boundCamera = boundCamera, torchEnabled = effectiveTorch)
+} catch (e: ExecutionException) {
+    CameraBindOutcome(errorMessage = e.message)
+} catch (e: InterruptedException) {
+    CameraBindOutcome(errorMessage = e.message)
+} catch (e: IllegalStateException) {
+    CameraBindOutcome(errorMessage = e.message)
+} catch (e: IllegalArgumentException) {
+    CameraBindOutcome(errorMessage = e.message)
+}
+
+private fun toggleLensFacing(current: Int): Int =
+    if (current == CameraSelector.LENS_FACING_BACK) {
+        CameraSelector.LENS_FACING_FRONT
+    } else {
+        CameraSelector.LENS_FACING_BACK
+    }
+
+private fun readNormalizedZoom(call: MethodCall): Float =
+    (call.argument<Double>("zoom") ?: 0.0).toFloat().coerceIn(0f, 1f)
+
+private fun focusCameraAt(
+    cam: Camera?,
+    previewView: PreviewView,
+    context: Context,
+    call: MethodCall,
+) {
+    if (cam == null || previewView.width <= 0 || previewView.height <= 0) return
+    val x = (call.argument<Double>("x") ?: 0.0).toFloat()
+    val y = (call.argument<Double>("y") ?: 0.0).toFloat()
+    val density = context.resources.displayMetrics.density
+    val px = (x * density).coerceIn(0f, previewView.width.toFloat())
+    val py = (y * density).coerceIn(0f, previewView.height.toFloat())
+    val point = previewView.meteringPointFactory.createPoint(px, py)
+    val action = FocusMeteringAction.Builder(
+        point,
+        FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+    )
+        .setAutoCancelDuration(5, TimeUnit.SECONDS)
+        .build()
+    cam.cameraControl.startFocusAndMetering(action)
+}
+
+@OptIn(ExperimentalCamera2Interop::class)
+private fun findCameraInfo(
+    provider: ProcessCameraProvider,
+    selector: CameraSelector,
+): androidx.camera.core.CameraInfo? = try {
+    provider.availableCameraInfos.firstOrNull {
+        selector.filter(listOf(it)).isNotEmpty()
+    }
+} catch (_: IllegalArgumentException) {
+    null
+}
+
+@OptIn(ExperimentalCamera2Interop::class)
+private fun selectStableFpsRange(info: androidx.camera.core.CameraInfo?): Range<Int>? {
+    if (info == null) return null
+    return try {
+        val ranges = Camera2CameraInfo.from(info)
+            .getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            ?: return null
+        // Cap at 30 FPS so mid-end devices avoid frame drops and preview stutter.
+        ranges.firstOrNull { it.lower in 15..24 && it.upper == 30 }
+            ?: ranges.firstOrNull { it.lower <= 30 && it.upper == 30 }
+            ?: ranges.filter { it.upper <= 30 }.maxByOrNull { it.upper }
+            ?: ranges.minByOrNull { it.upper }
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
+@OptIn(ExperimentalCamera2Interop::class)
+private fun buildPreviewUseCase(
+    cameraInfo: androidx.camera.core.CameraInfo?,
+    previewView: PreviewView,
+): Preview {
+    val previewResSelector = ResolutionSelector.Builder()
+        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+        .setResolutionStrategy(
+            ResolutionStrategy(
+                Size(1920, 1080),
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+            )
+        )
+        .build()
+    val previewBuilder = Preview.Builder().setResolutionSelector(previewResSelector)
+    val previewInterop = Camera2Interop.Extender(previewBuilder)
+    val targetFpsRange = selectStableFpsRange(cameraInfo)
+    if (targetFpsRange != null) {
+        previewInterop.setCaptureRequestOption(
+            CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+            targetFpsRange
+        )
+    }
+    applySmoothFocus(cameraInfo, previewInterop)
+    return previewBuilder.build().also {
+        it.surfaceProvider = previewView.surfaceProvider
+    }
+}
+
+private fun buildAnalysisUseCase(
+    executor: ExecutorService,
+    analyzer: (ImageProxy) -> Unit,
+): ImageAnalysis {
+    // 720p analysis cuts YUV/ML Kit work by >2x on mid-end devices, preventing preview stutter.
+    val analysisResSelector = ResolutionSelector.Builder()
+        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+        .setResolutionStrategy(
+            ResolutionStrategy(
+                Size(1280, 720),
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+            )
+        )
+        .build()
+    return ImageAnalysis.Builder()
+        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+        .setResolutionSelector(analysisResSelector)
+        .build()
+        .also { analysis -> analysis.setAnalyzer(executor, analyzer) }
+}
+
+@OptIn(ExperimentalCamera2Interop::class)
+private fun applySmoothFocus(
+    info: androidx.camera.core.CameraInfo?,
+    interop: Camera2Interop.Extender<Preview>,
+) {
+    if (info == null) return
+    try {
+        val c2 = Camera2CameraInfo.from(info)
+        val afModes = c2.getCameraCharacteristic(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+        if (afModes?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true) {
+            interop.setCaptureRequestOption(
+                CaptureRequest.CONTROL_AF_MODE,
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+            )
+        }
+    } catch (_: IllegalArgumentException) {
+        // Ignore unsupported Camera2 characteristics on older HALs.
+    }
+}
+
+@OptIn(androidx.camera.core.ExperimentalGetImage::class)
+private fun processBarcodeImageProxy(
+    imageProxy: ImageProxy,
+    barcodeScanner: BarcodeScanner,
+    isActive: () -> Boolean,
+    onBarcodes: (Map<String, Any>) -> Unit,
+) {
+    val mediaImage = imageProxy.image
+    if (mediaImage == null || !isActive()) {
+        imageProxy.close()
+        return
+    }
+    val rotation = imageProxy.imageInfo.rotationDegrees
+    val uprightWidth = if (rotation == 90 || rotation == 270) imageProxy.height else imageProxy.width
+    val uprightHeight = if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height
+
+    val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
+    barcodeScanner.process(inputImage)
+        .addOnSuccessListener { barcodes ->
+            if (!isActive() || barcodes.isEmpty()) return@addOnSuccessListener
+            val mapped = barcodes.mapNotNull { barcode ->
+                val raw = barcode.rawValue ?: return@mapNotNull null
+                if (raw.isBlank()) return@mapNotNull null
+                val corners = barcode.cornerPoints?.map { pt ->
+                    listOf(pt.x.toDouble(), pt.y.toDouble())
+                } ?: emptyList()
+                mapOf(
+                    "rawValue" to raw,
+                    "format" to barcode.format,
+                    "corners" to corners,
+                )
+            }
+            if (mapped.isNotEmpty()) {
+                onBarcodes(
+                    mapOf(
+                        "type" to "barcodes",
+                        "width" to uprightWidth.toDouble(),
+                        "height" to uprightHeight.toDouble(),
+                        "barcodes" to mapped,
+                    )
+                )
+            }
+        }
+        .addOnCompleteListener {
+            imageProxy.close()
+        }
 }
