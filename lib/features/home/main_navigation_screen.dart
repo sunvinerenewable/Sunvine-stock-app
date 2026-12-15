@@ -11,6 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/core/logging/app_logger.dart';
+import 'package:sunvine_scanner/features/admin_stock/inward_batches_screen.dart';
 import 'package:sunvine_scanner/features/dashboard/state/dashboard_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
@@ -171,12 +172,14 @@ class MainNavigationScreen extends StatefulWidget {
     this.adminClient,
     this.catalogClient,
     this.initialCanViewStock = false,
+    this.initialCanEditStock = false,
   });
 
   final SupabaseClient? adminClient;
   final SupabaseClient? catalogClient;
   final VoidCallback? onSignOut;
   final bool initialCanViewStock;
+  final bool initialCanEditStock;
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
@@ -193,6 +196,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _activeTab = 0;
   bool _exporting = false;
   late bool _canViewStock;
+  late bool _canEditStock;
   late final PageController _pageController;
   Timer? _statusWatchdog;
   RealtimeChannel? _realtimeSubscription;
@@ -228,6 +232,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       });
     }
     _canViewStock = widget.initialCanViewStock;
+    _canEditStock = widget.initialCanEditStock;
     _pageController = PageController(initialPage: _activeTab);
     _lifecycleListener = AppLifecycleListener(onResume: () {
       unawaited(_checkAccountStatus());
@@ -527,7 +532,28 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     final uid = client?.auth.currentUser?.id;
     if (client == null || uid == null || !mounted) return;
     try {
-      Map<String, dynamic>? res; try { res = await client.from('scanner_users').select('role,active,can_view_stock').eq('id', uid).maybeSingle(); } catch (_) { res = await client.from('scanner_users').select('role,active').eq('id', uid).maybeSingle(); }
+      Map<String, dynamic>? res;
+      try {
+        res = await client
+            .from('scanner_users')
+            .select('role,active,can_view_stock,can_edit_stock')
+            .eq('id', uid)
+            .maybeSingle();
+      } catch (_) {
+        try {
+          res = await client
+              .from('scanner_users')
+              .select('role,active,can_view_stock')
+              .eq('id', uid)
+              .maybeSingle();
+        } catch (_) {
+          res = await client
+              .from('scanner_users')
+              .select('role,active')
+              .eq('id', uid)
+              .maybeSingle();
+        }
+      }
       if (!mounted || client.auth.currentUser?.id != uid) return;
       if (res == null || res['active'] != true) {
         _triggerDeactivationSignOut();
@@ -535,8 +561,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       }
       final allowed =
           res['role'] == 'super_admin' || res['can_view_stock'] == true;
-      if (_canViewStock != allowed) {
-        setState(() => _canViewStock = allowed);
+      final editAllowed =
+          res['role'] == 'super_admin' || res['can_edit_stock'] == true;
+      if (_canViewStock != allowed || _canEditStock != editAllowed) {
+        setState(() {
+          _canViewStock = allowed;
+          _canEditStock = editAllowed;
+        });
       }
     } on PostgrestException catch (e) {
       if (!mounted || client.auth.currentUser?.id != uid) return;
@@ -830,6 +861,22 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                                 builder: (_) => UserManagementScreen(
                                     client: widget.adminClient!)));
                           }),
+                    if (_canEditStock)
+                      ListTile(
+                        leading: const Icon(LucideIcons.clipboardPenLine),
+                        title: const Text('Inward Batches & Audit'),
+                        onTap: () {
+                          final nav = Navigator.of(context);
+                          final cubit = context.read<DashboardCubit>();
+                          nav.pop();
+                          nav.push(MaterialPageRoute<void>(
+                            builder: (_) => InwardBatchesScreen(
+                              dashboardCubit: cubit,
+                              client: widget.catalogClient,
+                            ),
+                          ));
+                        },
+                      ),
                     if (_canViewStock)
                       ListTile(
                         leading: const Icon(LucideIcons.boxes),

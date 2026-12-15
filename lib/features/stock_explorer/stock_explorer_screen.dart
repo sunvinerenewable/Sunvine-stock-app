@@ -49,12 +49,13 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
   }
 
   Widget _buildScaffold(BuildContext context) {
+    final colors = AppColors.of(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: colors.bgGrouped,
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF0F172A),
+        backgroundColor: colors.bgCell,
+        foregroundColor: colors.label,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -206,23 +207,26 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
                     // Search Field
                     Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF6F8F5),
+                        color: colors.bgSubtle,
                         borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: colors.separator),
                       ),
                       child: TextField(
                         controller: _searchCtrl,
                         onChanged: (_) => setState(() {}),
+                        style: TextStyle(color: colors.label, fontSize: 14),
                         decoration: InputDecoration(
+                          filled: false,
                           hintText: 'Search serial, supplier or challan',
                           hintStyle: TextStyle(
                             fontSize: 14,
-                            color: Colors.grey.shade500,
+                            color: colors.labelSecondary,
                             fontWeight: FontWeight.w400,
                           ),
                           prefixIcon: Icon(
                             LucideIcons.search,
                             size: 18,
-                            color: Colors.grey.shade600,
+                            color: colors.labelSecondary,
                           ),
                           suffixIcon: _searchCtrl.text.isNotEmpty
                               ? IconButton(
@@ -390,13 +394,14 @@ class _PillSegmentBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return Container(
       height: 44,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
+        color: colors.bgSubtle,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: colors.separator),
       ),
       child: Row(
         children: [
@@ -430,7 +435,7 @@ class _PillSegmentBar extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                     color: selectedIndex == 0
                         ? Colors.white
-                        : AppTheme.textMuted,
+                        : colors.labelSecondary,
                   ),
                 ),
               ),
@@ -466,7 +471,7 @@ class _PillSegmentBar extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                     color: selectedIndex == 1
                         ? Colors.white
-                        : AppTheme.textMuted,
+                        : colors.labelSecondary,
                   ),
                 ),
               ),
@@ -498,18 +503,12 @@ class _RefinedBatchCard extends StatelessWidget {
         ? batch.inwardChallan!
         : 'No Challan';
 
+    final colors = AppColors.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.bgCell,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x06000000),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: colors.separator, width: 1.2),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -518,9 +517,9 @@ class _RefinedBatchCard extends StatelessWidget {
           // Header Area (Visual badge + Brand + Specs + Icons)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: const BoxDecoration(
-              color: Color(0xFFF8FAFC),
-              border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
+            decoration: BoxDecoration(
+              color: colors.bgSubtle,
+              border: Border(bottom: BorderSide(color: colors.separator)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -535,13 +534,13 @@ class _RefinedBatchCard extends StatelessWidget {
                       height: 36,
                       decoration: BoxDecoration(
                         color: isPanel
-                            ? const Color(0xFFE8F5E9)
-                            : const Color(0xFFFEF3C7),
+                            ? colors.accentTint
+                            : colors.warningTint,
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: isPanel
-                              ? const Color(0xFFC8E6C9)
-                              : const Color(0xFFFDE68A),
+                              ? colors.accentBorder
+                              : colors.warningBorder,
                           width: 0.8,
                         ),
                       ),
@@ -565,10 +564,10 @@ class _RefinedBatchCard extends StatelessWidget {
                                 child: Text(
                                   batch.brand,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w800,
-                                    color: Color(0xFF0F172A),
+                                    color: colors.label,
                                   ),
                                 ),
                               ),
@@ -578,17 +577,16 @@ class _RefinedBatchCard extends StatelessWidget {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F5F9),
+                                  color: colors.bgCell,
                                   borderRadius: BorderRadius.circular(6),
-                                  border:
-                                      Border.all(color: const Color(0xFFE2E8F0)),
+                                  border: Border.all(color: colors.separator),
                                 ),
                                 child: Text(
                                   batch.wattageOrCapacity,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    color: Color(0xFF334155),
+                                    color: colors.label,
                                   ),
                                 ),
                               ),
@@ -658,12 +656,12 @@ class _RefinedBatchCard extends StatelessWidget {
                         child: Container(
                           padding: const EdgeInsets.all(7),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: colors.bgCell,
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                            border: Border.all(color: colors.separator),
                           ),
-                          child: const Icon(LucideIcons.copy,
-                              size: 15, color: Color(0xFF64748B)),
+                          child: Icon(LucideIcons.copy,
+                              size: 15, color: colors.labelSecondary),
                         ),
                       ),
                     ),
@@ -779,27 +777,27 @@ class _RefinedBatchCard extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(4),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
+                              color: colors.bgSubtle,
                               borderRadius: BorderRadius.circular(6),
                             ),
-                            child: const Icon(LucideIcons.barcode,
-                                size: 14, color: Color(0xFF64748B)),
+                            child: Icon(LucideIcons.barcode,
+                                size: 14, color: colors.labelSecondary),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               serial,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontFamily: 'monospace',
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 letterSpacing: 0.3,
-                                color: Color(0xFF1E293B),
+                                color: colors.label,
                               ),
                             ),
                           ),
-                          const Icon(LucideIcons.copy,
-                              size: 13, color: Color(0xFF94A3B8)),
+                          Icon(LucideIcons.copy,
+                              size: 13, color: colors.labelSecondary),
                         ],
                       ),
                     ),
@@ -813,7 +811,7 @@ class _RefinedBatchCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 itemCount: rowCount,
                 separatorBuilder: (_, __) =>
-                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    Divider(height: 1, color: colors.separator),
                 itemBuilder: (context, rowIndex) {
                   final leftIndex = rowIndex * columnCount;
                   final rightIndex = leftIndex + 1;

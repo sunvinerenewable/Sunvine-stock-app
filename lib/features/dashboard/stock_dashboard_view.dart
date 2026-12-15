@@ -24,6 +24,7 @@ class StockDashboardView extends StatefulWidget {
 class _StockDashboardViewState extends State<StockDashboardView>
     with AutomaticKeepAliveClientMixin {
   bool _canViewStock = false;
+  bool _canEditStock = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -40,11 +41,33 @@ class _StockDashboardViewState extends State<StockDashboardView>
       final client = Supabase.instance.client;
       final uid = client.auth.currentUser?.id;
       if (uid == null) return;
-      Map<String, dynamic>? profile; try { profile = await client.from('scanner_users').select('role,can_view_stock').eq('id', uid).maybeSingle(); } catch (_) { profile = await client.from('scanner_users').select('role').eq('id', uid).maybeSingle(); }
+      Map<String, dynamic>? profile;
+      try {
+        profile = await client
+            .from('scanner_users')
+            .select('role,can_view_stock,can_edit_stock')
+            .eq('id', uid)
+            .maybeSingle();
+      } catch (_) {
+        try {
+          profile = await client
+              .from('scanner_users')
+              .select('role,can_view_stock')
+              .eq('id', uid)
+              .maybeSingle();
+        } catch (_) {
+          profile = await client
+              .from('scanner_users')
+              .select('role')
+              .eq('id', uid)
+              .maybeSingle();
+        }
+      }
       if (mounted && profile != null) {
         final p = profile;
         setState(() {
           _canViewStock = p['role'] == 'super_admin' || p['can_view_stock'] == true;
+          _canEditStock = p['role'] == 'super_admin' || p['can_edit_stock'] == true;
         });
       }
     } catch (_) {}
@@ -362,7 +385,13 @@ class _StockDashboardViewState extends State<StockDashboardView>
                   // Live Serial Inspector
                   _AnimatedItem(
                     delayMs: 220,
-                    child: SerialInspector(allItems: state.allItems),
+                    child: SerialInspector(
+                      allItems: state.allItems,
+                      canEditStock: _canEditStock,
+                      onStockMutated: () => context
+                          .read<DashboardCubit>()
+                          .loadStockSummary(afterWrite: true),
+                    ),
                   ),
 
                   const SizedBox(height: 16),

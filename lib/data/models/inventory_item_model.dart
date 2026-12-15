@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 class InventoryItemModel extends Equatable {
+  final String? id;
   final String serialNormalized;
   final String serialRaw;
   final String itemType; // 'PANEL' or 'INVERTER'
@@ -20,6 +21,7 @@ class InventoryItemModel extends Equatable {
   final DateTime? updatedAt;
 
   const InventoryItemModel({
+    this.id,
     required this.serialNormalized,
     required this.serialRaw,
     required this.itemType,
@@ -41,6 +43,7 @@ class InventoryItemModel extends Equatable {
 
   factory InventoryItemModel.fromJson(Map<String, dynamic> json) {
     return InventoryItemModel(
+      id: json['id'] as String?,
       serialNormalized: json['serial_normalized'] as String,
       serialRaw: json['serial_raw'] as String? ?? json['serial_normalized'] as String,
       itemType: json['item_type'] as String? ?? 'PANEL',

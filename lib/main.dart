@@ -212,15 +212,23 @@ Future<Widget?> _buildDashboard(SupabaseClient client) async {
   try {
     profile = await client
         .from('scanner_users')
-        .select('role,active,can_view_stock')
+        .select('role,active,can_view_stock,can_edit_stock')
         .eq('id', operator.id)
         .maybeSingle();
   } catch (_) {
-    profile = await client
-        .from('scanner_users')
-        .select('role,active')
-        .eq('id', operator.id)
-        .maybeSingle();
+    try {
+      profile = await client
+          .from('scanner_users')
+          .select('role,active,can_view_stock')
+          .eq('id', operator.id)
+          .maybeSingle();
+    } catch (_) {
+      profile = await client
+          .from('scanner_users')
+          .select('role,active')
+          .eq('id', operator.id)
+          .maybeSingle();
+    }
   }
   if (profile == null || profile['active'] != true) {
     await client.auth.signOut();
@@ -229,6 +237,8 @@ Future<Widget?> _buildDashboard(SupabaseClient client) async {
   }
   final canViewStock =
       profile['role'] == 'super_admin' || profile['can_view_stock'] == true;
+  final canEditStock =
+      profile['role'] == 'super_admin' || profile['can_edit_stock'] == true;
   final service = SupabaseService(operatorId: operator.id);
   InwardCatalogException? catalogError;
   String? replayAlert;
@@ -301,6 +311,7 @@ Future<Widget?> _buildDashboard(SupabaseClient client) async {
           adminClient:
               profile['role'] == 'super_admin' ? client : null,
           initialCanViewStock: canViewStock,
+          initialCanEditStock: canEditStock,
           onSignOut: () => client.auth.signOut()),
     ),
   );

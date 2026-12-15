@@ -28,11 +28,20 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       }
       final result = <Map<String, dynamic>>[];
       while (true) {
-        final page = await widget.client
-            .from('scanner_users')
-            .select('id,email,role,active,can_view_stock')
-            .order('id')
-            .range(result.length, result.length + 99);
+        List<Map<String, dynamic>> page;
+        try {
+          page = await widget.client
+              .from('scanner_users')
+              .select('id,email,role,active,can_view_stock,can_edit_stock')
+              .order('id')
+              .range(result.length, result.length + 99);
+        } catch (_) {
+          page = await widget.client
+              .from('scanner_users')
+              .select('id,email,role,active,can_view_stock')
+              .order('id')
+              .range(result.length, result.length + 99);
+        }
         result.addAll(page);
         if (page.length < 100) break;
       }
@@ -151,6 +160,31 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       return;
     }
 
+    if (action == 'toggle_edit_permission') {
+      final newPermission = user?['can_edit_stock'] != true;
+      setState(() => saving = true);
+      var message = newPermission
+          ? 'Stock Edit & Soft-Delete access granted.'
+          : 'Stock Edit & Soft-Delete access revoked.';
+      try {
+        await widget.client.rpc('set_operator_edit_permission', params: {
+          'p_operator_id': user!['id'],
+          'p_can_edit': newPermission,
+        });
+      } on PostgrestException catch (e) {
+        message = e.message;
+      } catch (_) {
+        message = 'Change not confirmed. Refresh accounts before retrying.';
+      }
+      if (!mounted) return;
+      setState(() {
+        saving = false;
+        accounts = load();
+      });
+      _showFeedback(message);
+      return;
+    }
+
     final needsEmail = action == 'create' || action == 'email';
     final needsPassword = action == 'create' || action == 'password';
     var email = user?['email'] as String? ?? '';
@@ -176,8 +210,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     !needsPassword || (password.trim().length >= 6);
                 final canSubmit = isEmailValid && isPasswordValid;
 
+                final colors = AppColors.of(ctx);
                 return AlertDialog(
-                  backgroundColor: Colors.white,
+                  backgroundColor: colors.bgCell,
                   surfaceTintColor: Colors.transparent,
                   insetPadding: const EdgeInsets.symmetric(
                       horizontal: 18, vertical: 24),
@@ -212,10 +247,10 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                       Expanded(
                         child: Text(
                           title,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 19,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF1E293B)),
+                              color: AppColors.of(ctx).label),
                         ),
                       ),
                     ],
@@ -487,8 +522,10 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-      backgroundColor: Colors.white,
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Scaffold(
+      backgroundColor: colors.bgGrouped,
       appBar: AppBar(
         title: const Text('User Management'),
         actions: [
@@ -583,23 +620,24 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                     return ListTile(
                                         title: Text(
                                           user['email'] as String? ?? 'No email',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                               fontSize: 15,
-                                              fontWeight: FontWeight.w600),
+                                              fontWeight: FontWeight.w600,
+                                              color: colors.label),
                                         ),
                                         subtitle: Text(
                                           admin
                                               ? 'Super admin (Full access)'
                                               : active
-                                                  ? 'Active operator • ${user['can_view_stock'] == true ? 'Stock Explorer Allowed' : 'Stock Explorer Denied'}'
+                                                  ? 'Active operator • ${user['can_view_stock'] == true ? 'Stock Explorer' : 'No Explorer'} • ${user['can_edit_stock'] == true ? 'Can Edit Stock' : 'Read-Only'}'
                                                   : 'Inactive operator',
                                           style: TextStyle(
                                               fontSize: 13,
                                               color: admin
-                                                  ? Colors.grey.shade700
+                                                  ? colors.labelSecondary
                                                   : active
-                                                      ? Colors.green.shade700
-                                                      : Colors.red.shade700),
+                                                      ? colors.accentText
+                                                      : colors.danger),
                                         ),
                                         trailing: PopupMenuButton<String>(
                                             enabled: !saving,
@@ -624,6 +662,13 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                                             ? 'Revoke Stock Explorer'
                                                             : 'Grant Stock Explorer')),
                                                     PopupMenuItem(
+                                                        value:
+                                                            'toggle_edit_permission',
+                                                        child: Text(user['can_edit_stock'] ==
+                                                                true
+                                                            ? 'Revoke Stock Edit'
+                                                            : 'Grant Stock Edit')),
+                                                    PopupMenuItem(
                                                         value: active
                                                             ? 'deactivate'
                                                             : 'reactivate',
@@ -639,4 +684,5 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                   );
                 })),
       ])));
+  }
 }

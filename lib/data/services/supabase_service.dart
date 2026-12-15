@@ -91,13 +91,17 @@ class SupabaseService {
     try {
       final query =
           _authenticatedClient.from(SupabaseConfig.tableInventoryStock).select();
-      var res = await query.eq('serial_raw', norm).limit(2);
+      var res = await query
+          .eq('serial_raw', norm)
+          .neq('status', 'DELETED')
+          .limit(2);
       final key = canonicalSerialKey(rawSerial);
       if (res.isEmpty && key.isNotEmpty) {
         res = await _authenticatedClient
             .from(SupabaseConfig.tableInventoryStock)
             .select()
             .eq('serial_normalized', key)
+            .neq('status', 'DELETED')
             .limit(2);
       }
       final slow = operation.elapsedMs >= 2000;

@@ -280,3 +280,17 @@ client and legacy clients against it. Keep the new lookup and ledger records
 available during rollback. If a client downgrade cannot safely interpret a
 pending journal, reconcile that journal before resuming dispatch. Production
 deployment requires release-device interruption and replay verification.
+
+
+## Admin stock edit, soft-delete, and audit history (032)
+
+### Architecture
+- **Authorization:** Controlled by `scanner_users.role = 'super_admin'` or `scanner_users.can_edit_stock = true`, enforced in PostgreSQL via `public.scanner_can_edit_stock()` across all admin read/write RPCs and `stock_audit_logs` RLS. Super-admins can toggle `can_edit_stock` for operators in `UserManagementScreen`.
+- **Non-destructive Soft Delete:** Stock items and inward batches are never hard-deleted. `admin_soft_delete_stock` sets `status = 'DELETED'`, `deleted_at`, `deleted_by`, and `delete_reason`, while `inventory_stock_brand_serial_normalized_key` is a partial unique index (`WHERE status <> 'DELETED' AND deleted_at IS NULL`) so deleted serials can be re-scanned cleanly or restored via `admin_restore_stock`.
+- **Dispatched Protection:** Batch and single-item edits/soft-deletes operate exclusively on `AVAILABLE` rows; `DISPATCHED` rows are skipped and reported in `skipped_dispatched_count`.
+- **Audit Trail:** Every edit, soft-delete, and restore writes an immutable entry to `public.stock_audit_logs` (`action`, `batch_id`, `stock_id`, `serial_raw`, `affected_count`, `skipped_dispatched_count`, `old_values`, `new_values`, `reason`, `actor_id`, `actor_email`, `created_at`) and increments `inward_batches.edit_count`.
+
+### Cutover & Rollback
+1. Run `database/migrations/032_admin_stock_edit_soft_delete_audit.sql` in Supabase SQL Editor (after verifying on staging).
+2. Deploy the updated Flutter client (`InwardBatchesScreen`, `SerialInspector` edit/soft-delete actions, `UserManagementScreen` edit toggle).
+3. To roll back, revoke execute on the `032` admin RPCs and restore `scanner_project_stock_page` / `master_excel_snapshot` from `016`/`020` while keeping `stock_audit_logs` and soft-deleted rows intact.

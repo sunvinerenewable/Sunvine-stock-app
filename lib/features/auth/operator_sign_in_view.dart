@@ -138,6 +138,8 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
   }
 
   Widget _buildBrandHeader() {
+    final colors = AppColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       children: [
         Container(
@@ -145,9 +147,9 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
           height: 76,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: colors.bgCell,
             borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: AppTheme.cardBorder, width: 1.5),
+            border: Border.all(color: colors.separator, width: 1.5),
             boxShadow: [
               BoxShadow(
                 color: AppTheme.primaryGreen.withValues(alpha: 0.12),
@@ -156,54 +158,52 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
               ),
             ],
           ),
-          child: const Center(
-            child: SunvineLogo(height: 36, dark: false),
+          child: Center(
+            child: SunvineLogo(height: 36, dark: isDark),
           ),
         ),
         const SizedBox(height: 14),
-        const Text(
+        Text(
           'SUNVINE RENEWABLE',
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w900,
             letterSpacing: 0.6,
-            color: AppTheme.textDark,
+            color: colors.label,
           ),
         ),
         const SizedBox(height: 3),
-        const Text(
+        Text(
           'Stock Intelligence & Scanner Terminal',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w500,
-            color: AppTheme.textMuted,
+            color: colors.labelSecondary,
           ),
         ),
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: const Color(0xFFEAF7DD),
+            color: colors.accentTint,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: AppTheme.accentLime.withValues(alpha: 0.6),
-            ),
+            border: Border.all(color: colors.accentBorder),
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 Icons.verified_user_outlined,
                 size: 13,
-                color: AppTheme.darkGreen,
+                color: colors.accentText,
               ),
-              SizedBox(width: 5),
+              const SizedBox(width: 5),
               Text(
                 'Authorized Terminal Access',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: AppTheme.darkGreen,
+                  color: colors.accentText,
                 ),
               ),
             ],
@@ -214,11 +214,12 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
   }
 
   Widget _buildFormCard() {
+    final colors = AppColors.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.bgCell,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppTheme.cardBorder),
+        border: Border.all(color: colors.separator),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -273,18 +274,18 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
                 suffixIcon: const ScannerKeyboardButton(),
                 suffixIconConstraints: const BoxConstraints(),
                 filled: true,
-                fillColor: const Color(0xFFF8FAFC),
+                fillColor: colors.bgSubtle,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 14,
                 ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
+                  borderSide: BorderSide(color: colors.separator),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
+                  borderSide: BorderSide(color: colors.separator),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -339,18 +340,18 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
                 ),
                 suffixIconConstraints: const BoxConstraints(),
                 filled: true,
-                fillColor: const Color(0xFFF8FAFC),
+                fillColor: colors.bgSubtle,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 14,
                 ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
+                  borderSide: BorderSide(color: colors.separator),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppTheme.cardBorder),
+                  borderSide: BorderSide(color: colors.separator),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -371,18 +372,18 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
+                  color: colors.dangerTint,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFFECACA)),
+                  border: Border.all(color: colors.dangerBorder),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Padding(
-                      padding: EdgeInsets.only(top: 1),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
                       child: Icon(
                         Icons.error_outline_rounded,
-                        color: Color(0xFFDC2626),
+                        color: colors.danger,
                         size: 16,
                       ),
                     ),
@@ -390,8 +391,8 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
                     Expanded(
                       child: Text(
                         _error!,
-                        style: const TextStyle(
-                          color: Color(0xFFB91C1C),
+                        style: TextStyle(
+                          color: colors.danger,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                           height: 1.3,

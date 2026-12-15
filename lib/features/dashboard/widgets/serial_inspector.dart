@@ -1,15 +1,25 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/data/models/inventory_item_model.dart';
+import 'package:sunvine_scanner/data/services/admin_stock_service.dart';
+import 'package:sunvine_scanner/features/admin_stock/stock_edit_dialogs.dart';
 import 'package:sunvine_scanner/shared/widgets/ios_patterns.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 import 'package:sunvine_scanner/shared/widgets/stock_card.dart';
 
 class SerialInspector extends StatefulWidget {
   final List<InventoryItemModel> allItems;
+  final bool canEditStock;
+  final Future<void> Function()? onStockMutated;
 
-  const SerialInspector({super.key, required this.allItems});
+  const SerialInspector({
+    super.key,
+    required this.allItems,
+    this.canEditStock = false,
+    this.onStockMutated,
+  });
 
   @override
   State<SerialInspector> createState() => _SerialInspectorState();
@@ -261,6 +271,49 @@ class _SerialInspectorState extends State<SerialInspector> {
                 fontWeight: FontWeight.w700,
                 color: colors.danger,
               ),
+            ),
+          ],
+          if (widget.canEditStock &&
+              item.status == 'AVAILABLE' &&
+              item.id != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: () async {
+                    final service = AdminStockService(Supabase.instance.client);
+                    if (await showItemEditSheet(
+                      context: context,
+                      service: service,
+                      item: item,
+                    )) {
+                      await widget.onStockMutated?.call();
+                    }
+                  },
+                  icon: const Icon(LucideIcons.pencil, size: 14),
+                  label: const Text('Edit'),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    final service = AdminStockService(Supabase.instance.client);
+                    if (await showSoftDeleteConfirmSheet(
+                      context: context,
+                      service: service,
+                      title: 'Soft Delete Serial?',
+                      summary:
+                          'Serial ${item.serialRaw} will be marked DELETED.',
+                      stockId: item.id,
+                    )) {
+                      await widget.onStockMutated?.call();
+                    }
+                  },
+                  icon: Icon(LucideIcons.trash2,
+                      size: 14, color: colors.danger),
+                  label: Text('Soft Delete',
+                      style: TextStyle(color: colors.danger)),
+                ),
+              ],
             ),
           ],
         ],
