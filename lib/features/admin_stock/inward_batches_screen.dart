@@ -93,8 +93,11 @@ class _InwardBatchesScreenState extends State<InwardBatchesScreen>
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final activeBatches =
-        _batches.where((b) => !b.isDeleted && b.deletedCount < b.totalItems).toList();
+    final activeBatches = _batches
+        .where((b) =>
+            !b.isDeleted &&
+            (b.availableCount > 0 || b.dispatchedCount > 0))
+        .toList();
     final deletedBatches =
         _batches.where((b) => b.isDeleted || b.deletedCount > 0).toList();
 
@@ -530,14 +533,16 @@ class _AuditLogList extends StatelessWidget {
                   Text('Reason: ${log.reason}',
                       style: TextStyle(fontSize: 12, color: colors.label)),
                 ],
-                if (log.newValues != null) ...[
-                  const SizedBox(height: 4),
+                if (_formatAuditChanges(log.oldValues, log.newValues)
+                    case final changes?) ...[
+                  const SizedBox(height: 6),
                   Text(
-                    'New: ${log.newValues}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        TextStyle(fontSize: 11, color: colors.labelSecondary),
+                    changes,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: colors.label,
+                    ),
                   ),
                 ],
               ],
@@ -547,4 +552,48 @@ class _AuditLogList extends StatelessWidget {
       },
     );
   }
+}
+
+String? _formatAuditChanges(
+  Map<String, dynamic>? oldValues,
+  Map<String, dynamic>? newValues,
+) {
+  if (newValues == null || newValues.isEmpty) return null;
+  const labels = {
+    'serial_raw': 'Serial',
+    'brand': 'Brand',
+    'item_type': 'Type',
+    'wattage_or_capacity': 'Wattage',
+    'dcr_type': 'DCR',
+    'supplier_name': 'Supplier',
+    'inward_supplier': 'Supplier',
+    'challan_no': 'Challan',
+    'inward_challan': 'Challan',
+    'vehicle_no': 'Vehicle',
+    'remarks': 'Remarks',
+  };
+
+  final diffs = <String>[];
+  for (final entry in newValues.entries) {
+    final next = entry.value?.toString().trim();
+    final prev = oldValues?[entry.key]?.toString().trim();
+    if (prev == next) continue;
+    if ((prev == null || prev.isEmpty) && (next == null || next.isEmpty)) {
+      continue;
+    }
+    final label = labels[entry.key] ?? entry.key;
+    final fromStr = (prev == null || prev.isEmpty) ? '—' : prev;
+    final toStr = (next == null || next.isEmpty) ? '—' : next;
+    diffs.add('$label: $fromStr → $toStr');
+  }
+  if (diffs.isNotEmpty) return diffs.join(' · ');
+
+  final nonEmpty = <String>[];
+  for (final entry in newValues.entries) {
+    final next = entry.value?.toString().trim();
+    if (next == null || next.isEmpty) continue;
+    final label = labels[entry.key] ?? entry.key;
+    nonEmpty.add('$label: $next');
+  }
+  return nonEmpty.isEmpty ? null : nonEmpty.join(' · ');
 }
