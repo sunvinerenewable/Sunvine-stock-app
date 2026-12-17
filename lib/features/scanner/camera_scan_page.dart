@@ -238,8 +238,8 @@ class _CameraScanPageState extends State<CameraScanPage>
       _saveCameraPrefs();
     }
     _session.setAllowedFormats(_allowedFormatsFor(nextMode));
-    unawaited(_nativeCamera?.setSymbologyMode(
-        nextMode == ScannerSymbologyMode.qrCode));
+    unawaited(_nativeCamera
+        ?.setSymbologyMode(nextMode == ScannerSymbologyMode.qrCode));
   }
 
   void _triggerTapFocus(Offset localPosition) {
@@ -670,8 +670,10 @@ class _CameraScanPageState extends State<CameraScanPage>
                               final opacity = t < 0.7
                                   ? 1.0
                                   : ((1.0 - t) / 0.3).clamp(0.0, 1.0);
-                              final scale =
-                                  1.22 - 0.22 * Curves.easeOutCubic.transform(t.clamp(0.0, 0.45) / 0.45);
+                              final scale = 1.22 -
+                                  0.22 *
+                                      Curves.easeOutCubic
+                                          .transform(t.clamp(0.0, 0.45) / 0.45);
                               return Positioned(
                                 left: _focusPoint!.dx - 24,
                                 top: _focusPoint!.dy - 24,
@@ -737,6 +739,7 @@ class _CameraScanPageState extends State<CameraScanPage>
                           child: Align(
                             alignment: Alignment.bottomCenter,
                             child: SingleChildScrollView(
+                              physics: const NeverScrollableScrollPhysics(),
                               child:
                                   _buildBottomPanel(context, state, latestItem),
                             ),
