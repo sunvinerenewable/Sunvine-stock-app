@@ -325,6 +325,8 @@ void main() {
           );
 
       await detect([first]);
+      expect(submitted, isEmpty); // Single frame does not submit yet
+      await detect([first]);
       await detect([second]);
       expect(submitted, ['000-A']);
 
@@ -333,8 +335,88 @@ void main() {
       });
       await detect([second, first]);
       expect(submitted, ['000-A']);
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 620));
+      });
+      await detect([second]);
       await detect([second]);
       expect(submitted, ['000-A', '000-B']);
+    });
+
+    test('rejects barcode partially outside guide rect even if center is inside',
+        () {
+      // guideRect on 400x800 widget with 720x1280 preview:
+      // center of guideRect is (200, 320), width=328, height=224 -> y in [208, 432]
+      // In preview coords (scale ~ 0.625, offsetX = -25):
+      // y = 200 -> widget y = 125 (outside top), y = 600 -> widget y = 375 (inside)
+      // Center y = 400 -> widget y = 250 (inside!), but top corner is outside!
+      const clippedBarcode = Barcode(
+        rawValue: '5512452722225',
+        corners: [
+          Offset(340, 200),
+          Offset(380, 200),
+          Offset(380, 600),
+          Offset(340, 600),
+        ],
+      );
+
+      final inGuide = isBarcodeInGuide(
+        barcode: clippedBarcode,
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+        previewSize: previewSize,
+      );
+      expect(inGuide, isFalse);
+    });
+
+    testWidgets(
+        'single-frame misread does not submit and resets when next frame differs',
+        (tester) async {
+      const misread = Barcode(
+        rawValue: '96098401A1026208713',
+        format: BarcodeFormat.code128,
+        corners: [
+          Offset(340, 492),
+          Offset(380, 492),
+          Offset(380, 532),
+          Offset(340, 532),
+        ],
+      );
+      const actual = Barcode(
+        rawValue: '96009001A1026208713',
+        format: BarcodeFormat.code128,
+        corners: [
+          Offset(340, 492),
+          Offset(380, 492),
+          Offset(380, 532),
+          Offset(340, 532),
+        ],
+      );
+      final submitted = <String>[];
+      final session = CameraSession(
+        camera: MobileScannerController(autoStart: false),
+        cameraOperation: AppLogger.operation(),
+        diagnostics: false,
+        isMounted: () => true,
+        isDialogOpen: () => false,
+        onSubmitBarcode: (serial) async => submitted.add(serial),
+      );
+      addTearDown(session.dispose);
+
+      Future<void> detect(Barcode b) => session.onDetect(
+            BarcodeCapture(barcodes: [b], size: previewSize),
+            guideRect: guideRect,
+            widgetSize: widgetSize,
+          );
+
+      await detect(misread);
+      expect(submitted, isEmpty);
+
+      await detect(actual);
+      expect(submitted, isEmpty);
+
+      await detect(actual);
+      expect(submitted, ['96009001A1026208713']);
     });
 
     test('accepts barcode centered inside guide rect', () {
@@ -444,6 +526,135 @@ void main() {
 
       expect(submitted, isEmpty);
       expect(isAmbiguous, isTrue);
+    });
+
+    testWidgets(
+        'blocks scanning when one barcode is inside guide and a second barcode partially overlaps guide',
+        (tester) async {
+      const fullyInside = Barcode(
+        rawValue: '96009001A1026208713',
+        format: BarcodeFormat.code128,
+        corners: [
+          Offset(340, 492),
+          Offset(380, 492),
+          Offset(380, 532),
+          Offset(340, 532),
+        ],
+      );
+      const partiallyOverlapping = Barcode(
+        rawValue: '96009001A1026208666',
+        format: BarcodeFormat.code128,
+        corners: [
+          Offset(340, 200),
+          Offset(380, 200),
+          Offset(380, 400),
+          Offset(340, 400),
+        ],
+      );
+      final submitted = <String>[];
+      var isAmbiguous = false;
+      final session = CameraSession(
+        camera: MobileScannerController(autoStart: false),
+        cameraOperation: AppLogger.operation(),
+        diagnostics: false,
+        isMounted: () => true,
+        isDialogOpen: () => false,
+        onAmbiguityChanged: (ambiguous) => isAmbiguous = ambiguous,
+        onSubmitBarcode: (serial) async => submitted.add(serial),
+      );
+      addTearDown(session.dispose);
+
+      await session.onDetect(
+        const BarcodeCapture(
+            barcodes: [fullyInside, partiallyOverlapping], size: previewSize),
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+      );
+      await session.onDetect(
+        const BarcodeCapture(
+            barcodes: [fullyInside, partiallyOverlapping], size: previewSize),
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+      );
+
+      expect(submitted, isEmpty);
+      expect(isAmbiguous, isTrue);
+    });
+
+    testWidgets(
+        'ambiguity hold blocks scan when ML Kit momentarily drops 2nd barcode',
+        (tester) async {
+      const first = Barcode(
+        rawValue: '96009001A1026208697',
+        format: BarcodeFormat.code128,
+        corners: [
+          Offset(300, 492),
+          Offset(340, 492),
+          Offset(340, 532),
+          Offset(300, 532),
+        ],
+      );
+      const second = Barcode(
+        rawValue: '96009001A1026208702',
+        format: BarcodeFormat.code128,
+        corners: [
+          Offset(380, 492),
+          Offset(420, 492),
+          Offset(420, 532),
+          Offset(380, 532),
+        ],
+      );
+      final submitted = <String>[];
+      var isAmbiguous = false;
+      final session = CameraSession(
+        camera: MobileScannerController(autoStart: false),
+        cameraOperation: AppLogger.operation(),
+        diagnostics: false,
+        isMounted: () => true,
+        isDialogOpen: () => false,
+        onAmbiguityChanged: (ambiguous) => isAmbiguous = ambiguous,
+        onSubmitBarcode: (serial) async => submitted.add(serial),
+      );
+      addTearDown(session.dispose);
+
+      // Frame 1: both barcodes detected -> ambiguity triggered
+      await session.onDetect(
+        const BarcodeCapture(barcodes: [first, second], size: previewSize),
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+      );
+      expect(isAmbiguous, isTrue);
+
+      // Frames 2 & 3 (50ms later): ML Kit momentarily drops 2nd barcode
+      await session.onDetect(
+        const BarcodeCapture(barcodes: [first], size: previewSize),
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+      );
+      await session.onDetect(
+        const BarcodeCapture(barcodes: [first], size: previewSize),
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+      );
+      expect(submitted, isEmpty);
+      expect(isAmbiguous, isTrue);
+
+      // After 620ms of only 1 barcode in guide -> 2 clean frames submit it
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 620));
+      });
+      await session.onDetect(
+        const BarcodeCapture(barcodes: [first], size: previewSize),
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+      );
+      await session.onDetect(
+        const BarcodeCapture(barcodes: [first], size: previewSize),
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+      );
+      expect(submitted, ['96009001A1026208697']);
+      expect(isAmbiguous, isFalse);
     });
   });
 

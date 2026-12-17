@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:collection/collection.dart';
@@ -42,10 +41,7 @@ class _CameraScanPageState extends State<CameraScanPage>
     BarcodeFormat.code93,
     BarcodeFormat.codabar,
     BarcodeFormat.ean13,
-    BarcodeFormat.ean8,
     BarcodeFormat.itf,
-    BarcodeFormat.upcA,
-    BarcodeFormat.upcE,
   ];
   static const _allSupportedFormats = <BarcodeFormat>[
     BarcodeFormat.qrCode,
@@ -135,7 +131,7 @@ class _CameraScanPageState extends State<CameraScanPage>
         onError: (code) {
           if (mounted) setState(() => _nativeError = code);
         },
-      );
+      )..setSymbologyMode(_symbologyMode == ScannerSymbologyMode.qrCode);
     }
     _session = CameraSession(
       camera: _createController(),
@@ -242,6 +238,8 @@ class _CameraScanPageState extends State<CameraScanPage>
       _saveCameraPrefs();
     }
     _session.setAllowedFormats(_allowedFormatsFor(nextMode));
+    unawaited(_nativeCamera?.setSymbologyMode(
+        nextMode == ScannerSymbologyMode.qrCode));
   }
 
   void _triggerTapFocus(Offset localPosition) {
@@ -568,6 +566,7 @@ class _CameraScanPageState extends State<CameraScanPage>
                 final reduceMotion = MediaQuery.disableAnimationsOf(context);
                 _latestGuideRect = guideRect;
                 _latestWidgetSize = size;
+                unawaited(_nativeCamera?.setScanRegion(guideRect, size));
 
                 return Listener(
                   onPointerDown: (event) {
@@ -655,54 +654,6 @@ class _CameraScanPageState extends State<CameraScanPage>
                                           isActive: true,
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    top: rect.bottom + 12,
-                                    left: 24,
-                                    right: 24,
-                                    child: ValueListenableBuilder<bool>(
-                                      valueListenable: _ambiguousTarget,
-                                      builder: (_, ambiguous, __) {
-                                        if (!ambiguous) {
-                                          return const SizedBox.shrink();
-                                        }
-                                        return Center(
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                              vertical: 8,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: Colors.amber.shade900
-                                                  .withValues(alpha: 0.92),
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                              border: Border.all(
-                                                color: Colors.amber.shade300
-                                                    .withValues(alpha: 0.6),
-                                              ),
-                                            ),
-                                            child: const Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(LucideIcons.scanLine,
-                                                    color: Colors.white,
-                                                    size: 15),
-                                                SizedBox(width: 6),
-                                                Text(
-                                                  'Center one barcode',
-                                                  style: TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        );
-                                      },
                                     ),
                                   ),
                                 ],
@@ -829,6 +780,7 @@ class _CameraScanPageState extends State<CameraScanPage>
         symbologyMode: _symbologyMode,
         guideOrientation: _guideOrientation,
         zoomScale: _zoomScale,
+        ambiguousTarget: _ambiguousTarget,
         onSymbologyChanged: _applySymbologyMode,
         onToggleGuideOrientation: _toggleGuideOrientation,
         onCycleZoom: _cycleZoom,

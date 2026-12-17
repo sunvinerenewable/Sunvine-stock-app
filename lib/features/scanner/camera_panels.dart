@@ -287,6 +287,7 @@ Widget buildCameraBottomPanel({
   required ScannerSymbologyMode symbologyMode,
   required GuideOrientation guideOrientation,
   required double zoomScale,
+  required ValueListenable<bool> ambiguousTarget,
   required ValueChanged<ScannerSymbologyMode> onSymbologyChanged,
   required VoidCallback onToggleGuideOrientation,
   required VoidCallback onCycleZoom,
@@ -432,10 +433,29 @@ Widget buildCameraBottomPanel({
           buildEmptyGuidance(state, symbologyMode: symbologyMode),
         ],
 
-        if (state.lastAlert != null) ...[
-          const SizedBox(height: 10),
-          _buildAlertStrip(state.lastAlert!),
-        ],
+        ValueListenableBuilder<bool>(
+          valueListenable: ambiguousTarget,
+          builder: (_, ambiguous, __) {
+            if (ambiguous) {
+              return Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: _buildAlertStrip(
+                  const ScanAlert(
+                    type: AlertType.warning,
+                    message: 'Center one barcode inside the guide',
+                  ),
+                ),
+              );
+            }
+            if (state.lastAlert != null) {
+              return Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: _buildAlertStrip(state.lastAlert!),
+              );
+            }
+            return const SizedBox.shrink();
+          },
+        ),
 
         const SizedBox(height: 12),
 

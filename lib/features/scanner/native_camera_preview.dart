@@ -28,6 +28,9 @@ class NativeCameraController {
   bool _pendingStart = false;
   bool _disposed = false;
   double _pendingZoom = 0.0;
+  String _pendingMode = '1d';
+  Rect? _lastSentGuideRect;
+  Size? _lastSentWidgetSize;
 
   void attachPlatformView() {
     if (_disposed) return;
@@ -36,6 +39,8 @@ class NativeCameraController {
       _handleEvent,
       onError: (_) {},
     );
+    unawaited(_syncMode());
+    unawaited(_syncScanRegion());
     if (_pendingStart) {
       _pendingStart = false;
       unawaited(start());
@@ -88,6 +93,48 @@ class NativeCameraController {
     if (!_viewCreated || _disposed) return;
     try {
       await _methodChannel.invokeMethod<void>('setZoom', {'zoom': clamped});
+    } catch (_) {}
+  }
+
+  Future<void> setSymbologyMode(bool isQrMode) async {
+    final mode = isQrMode ? 'qr' : '1d';
+    if (mode == _pendingMode && _viewCreated) return;
+    _pendingMode = mode;
+    await _syncMode();
+  }
+
+  Future<void> _syncMode() async {
+    if (!_viewCreated || _disposed) return;
+    try {
+      await _methodChannel.invokeMethod<void>('setMode', {'mode': _pendingMode});
+    } catch (_) {}
+  }
+
+  Future<void> setScanRegion(Rect guideRect, Size widgetSize) async {
+    if (widgetSize.isEmpty || guideRect.isEmpty) return;
+    if (_lastSentGuideRect == guideRect && _lastSentWidgetSize == widgetSize) {
+      return;
+    }
+    _lastSentGuideRect = guideRect;
+    _lastSentWidgetSize = widgetSize;
+    await _syncScanRegion();
+  }
+
+  Future<void> _syncScanRegion() async {
+    final rect = _lastSentGuideRect;
+    final size = _lastSentWidgetSize;
+    if (!_viewCreated || _disposed || rect == null || size == null || size.isEmpty) {
+      return;
+    }
+    try {
+      await _methodChannel.invokeMethod<void>('setScanRegion', {
+        'left': (rect.left / size.width).clamp(0.0, 1.0),
+        'top': (rect.top / size.height).clamp(0.0, 1.0),
+        'right': (rect.right / size.width).clamp(0.0, 1.0),
+        'bottom': (rect.bottom / size.height).clamp(0.0, 1.0),
+        'widgetWidth': size.width,
+        'widgetHeight': size.height,
+      });
     } catch (_) {}
   }
 

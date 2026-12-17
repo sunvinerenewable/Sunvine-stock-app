@@ -39,7 +39,6 @@ class CameraSession {
   final VoidCallback? onCameraStarted;
   Set<BarcodeFormat>? allowedFormats;
 
-  static const double _ambiguityMarginPx = 28.0;
   static const MethodChannel _scannerMethodChannel =
       MethodChannel('dev.steenbakker.mobile_scanner/scanner/method');
 
@@ -73,10 +72,34 @@ class CameraSession {
   int _suppressedCooldown = 0;
   static const _scanGapMs = 200;
   static const _labelAbsentMs = 750;
+  static const _consensusWindowMs = 1200;
+  static const _requiredConsensusFrames = 2;
+  static const _weakFormatConsensusFrames = 3;
+  static const _ambiguityHoldMs = 400;
+
+  static int _requiredFramesFor(BarcodeFormat format) => switch (format) {
+        BarcodeFormat.ean13 ||
+        BarcodeFormat.itf ||
+        BarcodeFormat.codabar =>
+          _weakFormatConsensusFrames,
+        _ => _requiredConsensusFrames,
+      };
   final Stopwatch _scanClock = Stopwatch()..start();
   final Map<String, int> _lastSeenSubmittedLabels = {};
   int _nextScanAt = 0;
   bool _submittingScan = false;
+  String? _pendingCandidate;
+  BarcodeFormat? _pendingFormat;
+  int _pendingCount = 0;
+  int _pendingLastSeenMs = 0;
+  int _ambiguityHoldUntilMs = 0;
+
+  void _resetConsensus() {
+    _pendingCandidate = null;
+    _pendingFormat = null;
+    _pendingCount = 0;
+    _pendingLastSeenMs = 0;
+  }
 
   void queue(Future<void> Function() work) {
     _cameraWork = _cameraWork.then((_) => work()).catchError((Object err) {
@@ -157,6 +180,8 @@ class CameraSession {
     allowedFormats = formats;
     _lastSeenSubmittedLabels.clear();
     _nextScanAt = 0;
+    _ambiguityHoldUntilMs = 0;
+    _resetConsensus();
     onAmbiguityChanged?.call(false);
   }
 
@@ -167,6 +192,8 @@ class CameraSession {
     _pendingController = createController;
     _lastSeenSubmittedLabels.clear();
     _nextScanAt = 0;
+    _ambiguityHoldUntilMs = 0;
+    _resetConsensus();
     onAmbiguityChanged?.call(false);
     if (syncNow) {
       syncCamera();
@@ -200,9 +227,10 @@ class CameraSession {
         ? capture.size
         : (camera.value.isInitialized ? camera.value.size : Size.zero);
 
-    // Filter barcodes to only those geometrically positioned inside the guide reticle
+    // Track both barcodes fully inside the guide and barcodes touching/overlapping it.
     final eligibleBarcodes =
         <({Barcode barcode, String clean, double distSq})>[];
+    int touchingGuideCount = 0;
 
     final allowed = allowedFormats;
     for (final barcode in capture.barcodes) {
@@ -216,6 +244,14 @@ class CameraSession {
       final clean = raw.trim();
 
       if (guideRect != null && widgetSize != null && !previewSize.isEmpty) {
+        if (doesBarcodeTouchGuide(
+          barcode: barcode,
+          guideRect: guideRect,
+          widgetSize: widgetSize,
+          previewSize: previewSize,
+        )) {
+          touchingGuideCount++;
+        }
         if (!isBarcodeInGuide(
           barcode: barcode,
           guideRect: guideRect,
@@ -224,6 +260,8 @@ class CameraSession {
         )) {
           continue;
         }
+      } else {
+        touchingGuideCount++;
       }
 
       final center = getBarcodeCenterInWidget(
@@ -243,24 +281,48 @@ class CameraSession {
     }
 
     // A held label at the aim point must not expose a neighboring candidate.
-    final selected = eligibleBarcodes.firstOrNull;
-    final nearest = selected?.clean;
-    final heldLabel = _lastSeenSubmittedLabels.containsKey(nearest);
     for (final item in eligibleBarcodes) {
       if (_lastSeenSubmittedLabels.containsKey(item.clean)) {
         _lastSeenSubmittedLabels[item.clean] = now;
       }
     }
-    if (!heldLabel && eligibleBarcodes.length >= 2) {
-      final d1 = sqrt(eligibleBarcodes[0].distSq);
-      final d2 = sqrt(eligibleBarcodes[1].distSq);
-      if ((d2 - d1) < _ambiguityMarginPx) {
-        onAmbiguityChanged?.call(true);
-        return;
-      }
+    if (touchingGuideCount >= 2 || eligibleBarcodes.length >= 2) {
+      _ambiguityHoldUntilMs = now + _ambiguityHoldMs;
+      _resetConsensus();
+      onAmbiguityChanged?.call(true);
+      return;
+    }
+    if (now < _ambiguityHoldUntilMs) {
+      _resetConsensus();
+      onAmbiguityChanged?.call(true);
+      return;
     }
     onAmbiguityChanged?.call(false);
-    final candidate = heldLabel ? null : nearest;
+
+    final selected = eligibleBarcodes.firstOrNull;
+    final nearest = selected?.clean;
+    final heldLabel =
+        nearest != null && _lastSeenSubmittedLabels.containsKey(nearest);
+
+    String? candidate;
+    if (selected != null && !heldLabel) {
+      final format = selected.barcode.format;
+      if (_pendingCandidate == nearest &&
+          _pendingFormat == format &&
+          (now - _pendingLastSeenMs) <= _consensusWindowMs) {
+        _pendingCount++;
+      } else {
+        _pendingCandidate = nearest;
+        _pendingFormat = format;
+        _pendingCount = 1;
+      }
+      _pendingLastSeenMs = now;
+      if (_pendingCount >= _requiredFramesFor(format)) {
+        candidate = nearest;
+      }
+    } else {
+      _resetConsensus();
+    }
 
     if (diagnostics) {
       if (now - _suppressionWindow >= 2000) {
@@ -294,11 +356,13 @@ class CameraSession {
       hasCorners: selected?.barcode.corners.isNotEmpty,
     );
     _lastSeenSubmittedLabels[candidate] = now;
+    _resetConsensus();
     _submittingScan = true;
+    final submittedCandidate = candidate;
     var scanOutcome = LogOutcome.success;
     Object? scanError;
     try {
-      await scan.run(() => onSubmitBarcode(candidate));
+      await scan.run(() => onSubmitBarcode(submittedCandidate));
     } catch (err) {
       scanOutcome = LogOutcome.failed;
       scanError = err;
@@ -341,8 +405,46 @@ class CameraSession {
   }
 }
 
-/// Converts barcode corner points to widget coordinates and determines if its center
-/// lies within the guide reticle.
+/// Returns true if any part of the barcode's bounding box touches or overlaps [guideRect].
+bool doesBarcodeTouchGuide({
+  required Barcode barcode,
+  required Rect guideRect,
+  required Size widgetSize,
+  required Size previewSize,
+  BoxFit fit = BoxFit.cover,
+}) {
+  final corners = getBarcodeCornersInWidget(
+    barcode: barcode,
+    widgetSize: widgetSize,
+    previewSize: previewSize,
+    fit: fit,
+  );
+  if (corners == null || corners.isEmpty) {
+    return false;
+  }
+
+  final allowedRect = guideRect.inflate(8.0);
+  if (corners.length == 1) {
+    return allowedRect.contains(corners.first);
+  }
+  double minX = corners.first.dx;
+  double maxX = corners.first.dx;
+  double minY = corners.first.dy;
+  double maxY = corners.first.dy;
+  for (final c in corners.skip(1)) {
+    if (c.dx < minX) minX = c.dx;
+    if (c.dx > maxX) maxX = c.dx;
+    if (c.dy < minY) minY = c.dy;
+    if (c.dy > maxY) maxY = c.dy;
+  }
+  if (maxX == minX || maxY == minY) {
+    return corners.any(allowedRect.contains);
+  }
+  return Rect.fromLTRB(minX, minY, maxX, maxY).overlaps(allowedRect);
+}
+
+/// Converts barcode corner points to widget coordinates and determines if the
+/// entire barcode lies within the guide reticle.
 bool isBarcodeInGuide({
   required Barcode barcode,
   required Rect guideRect,
@@ -350,25 +452,54 @@ bool isBarcodeInGuide({
   required Size previewSize,
   BoxFit fit = BoxFit.cover,
 }) {
-  if (barcode.corners.isEmpty) {
-    return false;
-  }
-
-  final center = getBarcodeCenterInWidget(
+  final corners = getBarcodeCornersInWidget(
     barcode: barcode,
     widgetSize: widgetSize,
     previewSize: previewSize,
     fit: fit,
   );
+  if (corners == null || corners.isEmpty) {
+    return false;
+  }
 
-  if (center == null) return false;
-
-  // Barcode center must be inside the guide reticle (+8px margin for bracket stroke)
-  return guideRect.inflate(8.0).contains(center);
+  // All corners of the barcode must be inside the guide reticle (+4px margin for border stroke)
+  final allowedRect = guideRect.inflate(4.0);
+  for (final corner in corners) {
+    if (!allowedRect.contains(corner)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// Computes the center of the barcode mapped into widget coordinate space.
 Offset? getBarcodeCenterInWidget({
+  required Barcode barcode,
+  Size? widgetSize,
+  Size? previewSize,
+  BoxFit fit = BoxFit.cover,
+}) {
+  final corners = getBarcodeCornersInWidget(
+    barcode: barcode,
+    widgetSize: widgetSize,
+    previewSize: previewSize,
+    fit: fit,
+  );
+  if (corners == null || corners.isEmpty) {
+    return null;
+  }
+
+  double sumX = 0;
+  double sumY = 0;
+  for (final c in corners) {
+    sumX += c.dx;
+    sumY += c.dy;
+  }
+  return Offset(sumX / corners.length, sumY / corners.length);
+}
+
+/// Maps all barcode corner points into widget coordinate space.
+List<Offset>? getBarcodeCornersInWidget({
   required Barcode barcode,
   Size? widgetSize,
   Size? previewSize,
@@ -408,11 +539,10 @@ Offset? getBarcodeCenterInWidget({
     Rect.fromLTWH(0, 0, widgetSize.width, widgetSize.height),
   );
 
-  double sumX = 0;
-  double sumY = 0;
-  for (final c in barcode.corners) {
-    sumX += textureWindow.left + (c.dx * normScaleX) * sx;
-    sumY += textureWindow.top + (c.dy * normScaleY) * sy;
-  }
-  return Offset(sumX / barcode.corners.length, sumY / barcode.corners.length);
+  return barcode.corners
+      .map((c) => Offset(
+            textureWindow.left + (c.dx * normScaleX) * sx,
+            textureWindow.top + (c.dy * normScaleY) * sy,
+          ))
+      .toList(growable: false);
 }

@@ -30,7 +30,6 @@ import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -61,22 +60,27 @@ class NativeCameraView(
     private var eventSink: EventChannel.EventSink? = null
 
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val barcodeScanner: BarcodeScanner = BarcodeScanning.getClient(
+    private val linearScanner: BarcodeScanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()
             .setBarcodeFormats(
-                Barcode.FORMAT_QR_CODE,
                 Barcode.FORMAT_CODE_128,
                 Barcode.FORMAT_CODE_39,
                 Barcode.FORMAT_CODE_93,
                 Barcode.FORMAT_CODABAR,
                 Barcode.FORMAT_EAN_13,
-                Barcode.FORMAT_EAN_8,
                 Barcode.FORMAT_ITF,
-                Barcode.FORMAT_UPC_A,
-                Barcode.FORMAT_UPC_E,
             )
             .build()
     )
+    private val qrScanner: BarcodeScanner = BarcodeScanning.getClient(
+        BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+    )
+    @Volatile
+    private var isQrMode: Boolean = false
+    @Volatile
+    private var scanRegion: ScanRegion? = null
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var camera: Camera? = null
@@ -128,16 +132,23 @@ class NativeCameraView(
                 bindCamera(result)
             }
             "setTorch" -> setTorch(call.argument<Boolean>("enabled") == true, result)
-            "setZoom" -> {
-                linearZoom = readNormalizedZoom(call)
-                camera?.cameraControl?.setLinearZoom(linearZoom)
-                result.success(null)
-            }
-            "focusAt" -> {
-                focusCameraAt(camera, previewView, context, call)
+            "setZoom", "setMode", "setScanRegion", "focusAt" -> {
+                handleCameraSetting(call)
                 result.success(null)
             }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun handleCameraSetting(call: MethodCall) {
+        when (call.method) {
+            "setZoom" -> {
+                linearZoom = readNormalizedZoom(call)
+                camera?.cameraControl?.setLinearZoom(linearZoom)
+            }
+            "setMode" -> isQrMode = call.argument<String>("mode") == "qr"
+            "setScanRegion" -> ScanRegion.fromCall(call)?.let { scanRegion = it }
+            "focusAt" -> focusCameraAt(camera, previewView, context, call)
         }
     }
 
@@ -176,7 +187,8 @@ class NativeCameraView(
                     lensFacing = lensFacing,
                     previewView = previewView,
                     analysisExecutor = analysisExecutor,
-                    barcodeScanner = barcodeScanner,
+                    activeScanner = { if (isQrMode) qrScanner else linearScanner },
+                    scanRegion = { scanRegion },
                     linearZoom = linearZoom,
                     torchEnabled = torchEnabled,
                     isActive = { !isDisposed && isStarted },
@@ -259,7 +271,8 @@ class NativeCameraView(
         cameraProvider?.unbindAll()
         camera = null
         cameraProvider = null
-        barcodeScanner.close()
+        linearScanner.close()
+        qrScanner.close()
         analysisExecutor.shutdown()
     }
 
@@ -274,7 +287,8 @@ private data class CameraBindRequest(
     val lensFacing: Int,
     val previewView: PreviewView,
     val analysisExecutor: ExecutorService,
-    val barcodeScanner: BarcodeScanner,
+    val activeScanner: () -> BarcodeScanner,
+    val scanRegion: () -> ScanRegion?,
     val linearZoom: Float,
     val torchEnabled: Boolean,
     val isActive: () -> Boolean,
@@ -293,7 +307,13 @@ private fun runCatchingBindCamera(req: CameraBindRequest): CameraBindOutcome = t
     val selector = CameraSelector.Builder().requireLensFacing(req.lensFacing).build()
     val preview = buildPreviewUseCase(findCameraInfo(provider, selector), req.previewView)
     val analysis = buildAnalysisUseCase(req.analysisExecutor) { imageProxy ->
-        processBarcodeImageProxy(imageProxy, req.barcodeScanner, req.isActive, req.onBarcodes)
+        processBarcodeImageProxy(
+            imageProxy = imageProxy,
+            barcodeScanner = req.activeScanner(),
+            scanRegion = req.scanRegion(),
+            isActive = req.isActive,
+            onBarcodes = req.onBarcodes,
+        )
     }
     provider.unbindAll()
     val boundCamera = provider.bindToLifecycle(req.lifecycleOwner, selector, preview, analysis)
@@ -410,12 +430,12 @@ private fun buildAnalysisUseCase(
     executor: ExecutorService,
     analyzer: (ImageProxy) -> Unit,
 ): ImageAnalysis {
-    // 720p analysis cuts YUV/ML Kit work by >2x on mid-end devices, preventing preview stutter.
+    // 1080p analysis preserves sharp bar edges at longer distances; ROI cropping keeps ML Kit fast.
     val analysisResSelector = ResolutionSelector.Builder()
         .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
         .setResolutionStrategy(
             ResolutionStrategy(
-                Size(1280, 720),
+                Size(1920, 1080),
                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
             )
         )
@@ -446,52 +466,4 @@ private fun applySmoothFocus(
     } catch (_: IllegalArgumentException) {
         // Ignore unsupported Camera2 characteristics on older HALs.
     }
-}
-
-@OptIn(androidx.camera.core.ExperimentalGetImage::class)
-private fun processBarcodeImageProxy(
-    imageProxy: ImageProxy,
-    barcodeScanner: BarcodeScanner,
-    isActive: () -> Boolean,
-    onBarcodes: (Map<String, Any>) -> Unit,
-) {
-    val mediaImage = imageProxy.image
-    if (mediaImage == null || !isActive()) {
-        imageProxy.close()
-        return
-    }
-    val rotation = imageProxy.imageInfo.rotationDegrees
-    val uprightWidth = if (rotation == 90 || rotation == 270) imageProxy.height else imageProxy.width
-    val uprightHeight = if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height
-
-    val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
-    barcodeScanner.process(inputImage)
-        .addOnSuccessListener { barcodes ->
-            if (!isActive() || barcodes.isEmpty()) return@addOnSuccessListener
-            val mapped = barcodes.mapNotNull { barcode ->
-                val raw = barcode.rawValue ?: return@mapNotNull null
-                if (raw.isBlank()) return@mapNotNull null
-                val corners = barcode.cornerPoints?.map { pt ->
-                    listOf(pt.x.toDouble(), pt.y.toDouble())
-                } ?: emptyList()
-                mapOf(
-                    "rawValue" to raw,
-                    "format" to barcode.format,
-                    "corners" to corners,
-                )
-            }
-            if (mapped.isNotEmpty()) {
-                onBarcodes(
-                    mapOf(
-                        "type" to "barcodes",
-                        "width" to uprightWidth.toDouble(),
-                        "height" to uprightHeight.toDouble(),
-                        "barcodes" to mapped,
-                    )
-                )
-            }
-        }
-        .addOnCompleteListener {
-            imageProxy.close()
-        }
 }
