@@ -132,23 +132,24 @@ class NativeCameraView(
                 bindCamera(result)
             }
             "setTorch" -> setTorch(call.argument<Boolean>("enabled") == true, result)
-            "setZoom", "setMode", "setScanRegion", "focusAt" -> {
-                handleCameraSetting(call)
-                result.success(null)
-            }
-            else -> result.notImplemented()
-        }
-    }
-
-    private fun handleCameraSetting(call: MethodCall) {
-        when (call.method) {
             "setZoom" -> {
                 linearZoom = readNormalizedZoom(call)
                 camera?.cameraControl?.setLinearZoom(linearZoom)
+                result.success(null)
             }
-            "setMode" -> isQrMode = call.argument<String>("mode") == "qr"
-            "setScanRegion" -> ScanRegion.fromCall(call)?.let { scanRegion = it }
-            "focusAt" -> focusCameraAt(camera, previewView, context, call)
+            "setMode" -> {
+                isQrMode = call.argument<String>("mode") == "qr"
+                result.success(null)
+            }
+            "setScanRegion" -> {
+                ScanRegion.fromCall(call)?.let { scanRegion = it }
+                result.success(null)
+            }
+            "focusAt" -> {
+                focusCameraAt(camera, previewView, context, call)
+                result.success(null)
+            }
+            else -> result.notImplemented()
         }
     }
 
