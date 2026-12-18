@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:sunvine_scanner/core/logging/app_logger.dart';
+import 'package:sunvine_scanner/data/services/supabase_service.dart';
 
 class CameraSession {
   static Future<void> _cameraWork = Future.value();
@@ -72,17 +73,21 @@ class CameraSession {
   int _suppressedCooldown = 0;
   static const _scanGapMs = 200;
   static const _labelAbsentMs = 750;
-  static const _consensusWindowMs = 1200;
-  static const _requiredConsensusFrames = 2;
-  static const _weakFormatConsensusFrames = 3;
+  static const _consensusFrameGapMs = 250;
+  static const _qrConsensusFrames = 2;
+  static const _linear1DConsensusFrames = 3;
+  static const _weakFormatConsensusFrames = 4;
+  static const _minCameraSerialLength = 5;
   static const _ambiguityHoldMs = 400;
 
   static int _requiredFramesFor(BarcodeFormat format) => switch (format) {
+        BarcodeFormat.qrCode => _qrConsensusFrames,
+        BarcodeFormat.code39 ||
         BarcodeFormat.ean13 ||
         BarcodeFormat.itf ||
         BarcodeFormat.codabar =>
           _weakFormatConsensusFrames,
-        _ => _requiredConsensusFrames,
+        _ => _linear1DConsensusFrames,
       };
   final Stopwatch _scanClock = Stopwatch()..start();
   final Map<String, int> _lastSeenSubmittedLabels = {};
@@ -241,7 +246,15 @@ class CameraSession {
       }
       final raw = barcode.rawValue;
       if (raw == null || raw.trim().isEmpty) continue;
-      final clean = raw.trim();
+      final clean = barcode.format == BarcodeFormat.qrCode
+          ? SupabaseService.sanitizeBarcodePayload(raw)
+          : SupabaseService.sanitizeScannedSerial(raw);
+      if (clean.length < _minCameraSerialLength) continue;
+      if (barcode.format != BarcodeFormat.qrCode &&
+          !SupabaseService.isValidSerial(clean,
+              minLength: _minCameraSerialLength)) {
+        continue;
+      }
 
       if (guideRect != null && widgetSize != null && !previewSize.isEmpty) {
         if (doesBarcodeTouchGuide(
@@ -309,7 +322,7 @@ class CameraSession {
       final format = selected.barcode.format;
       if (_pendingCandidate == nearest &&
           _pendingFormat == format &&
-          (now - _pendingLastSeenMs) <= _consensusWindowMs) {
+          (now - _pendingLastSeenMs) <= _consensusFrameGapMs) {
         _pendingCount++;
       } else {
         _pendingCandidate = nearest;

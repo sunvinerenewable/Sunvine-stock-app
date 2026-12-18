@@ -327,6 +327,8 @@ void main() {
       await detect([first]);
       expect(submitted, isEmpty); // Single frame does not submit yet
       await detect([first]);
+      expect(submitted, isEmpty); // Two frames still wait for 3-frame 1D consensus
+      await detect([first]);
       await detect([second]);
       expect(submitted, ['000-A']);
 
@@ -338,6 +340,7 @@ void main() {
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 620));
       });
+      await detect([second]);
       await detect([second]);
       await detect([second]);
       expect(submitted, ['000-A', '000-B']);
@@ -410,6 +413,9 @@ void main() {
           );
 
       await detect(misread);
+      expect(submitted, isEmpty);
+
+      await detect(actual);
       expect(submitted, isEmpty);
 
       await detect(actual);
@@ -639,7 +645,7 @@ void main() {
       expect(submitted, isEmpty);
       expect(isAmbiguous, isTrue);
 
-      // After 620ms of only 1 barcode in guide -> 2 clean frames submit it
+      // After 620ms of only 1 barcode in guide -> 3 clean frames submit it
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 620));
       });
@@ -653,8 +659,81 @@ void main() {
         guideRect: guideRect,
         widgetSize: widgetSize,
       );
+      await session.onDetect(
+        const BarcodeCapture(barcodes: [first], size: previewSize),
+        guideRect: guideRect,
+        widgetSize: widgetSize,
+      );
       expect(submitted, ['96009001A1026208697']);
       expect(isAmbiguous, isFalse);
+    });
+
+    testWidgets(
+        'strips ]C1 prefix and ignores truncated (MS2) or corrupted (%) 1D reads',
+        (tester) async {
+      const truncated = Barcode(
+        rawValue: 'MS2',
+        format: BarcodeFormat.code128,
+        corners: [
+          Offset(300, 492),
+          Offset(340, 492),
+          Offset(340, 532),
+          Offset(300, 532),
+        ],
+      );
+      const corrupted = Barcode(
+        rawValue: 'MS2612051BU%G',
+        format: BarcodeFormat.code39,
+        corners: [
+          Offset(300, 492),
+          Offset(420, 492),
+          Offset(420, 532),
+          Offset(300, 532),
+        ],
+      );
+      const prefixed = Barcode(
+        rawValue: ']C1MS2612051B1130',
+        format: BarcodeFormat.code128,
+        corners: [
+          Offset(300, 492),
+          Offset(420, 492),
+          Offset(420, 532),
+          Offset(300, 532),
+        ],
+      );
+      final submitted = <String>[];
+      final session = CameraSession(
+        camera: MobileScannerController(autoStart: false),
+        cameraOperation: AppLogger.operation(),
+        diagnostics: false,
+        isMounted: () => true,
+        isDialogOpen: () => false,
+        onSubmitBarcode: (serial) async => submitted.add(serial),
+      );
+      addTearDown(session.dispose);
+
+      for (var i = 0; i < 4; i++) {
+        await session.onDetect(
+          const BarcodeCapture(barcodes: [truncated], size: previewSize),
+          guideRect: guideRect,
+          widgetSize: widgetSize,
+        );
+        await session.onDetect(
+          const BarcodeCapture(barcodes: [corrupted], size: previewSize),
+          guideRect: guideRect,
+          widgetSize: widgetSize,
+        );
+      }
+      expect(submitted, isEmpty);
+
+      for (var i = 0; i < 3; i++) {
+        await session.onDetect(
+          const BarcodeCapture(barcodes: [prefixed], size: previewSize),
+          guideRect: guideRect,
+          widgetSize: widgetSize,
+        );
+      }
+      expect(submitted, ['MS2612051B1130']);
     });
   });
 

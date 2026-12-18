@@ -337,5 +337,29 @@ void main() {
       expect(cubit.state.stagingItems[0]['status'], 'AVAILABLE');
       expect(cubit.state.stagingItems[1]['status'], 'AVAILABLE');
     });
+
+    test('AIM symbology prefix ]C1 is stripped and matches unprefixed duplicate', () async {
+      await cubit.processBarcode(']C1MS2612051B1130');
+      expect(cubit.state.stagingItems.length, 1);
+      expect(cubit.state.stagingItems.first['rawSerial'], 'MS2612051B1130');
+      expect(
+          cubit.state.stagingItems.first['serialNormalized'], 'MS2612051B1130');
+
+      await Future.delayed(const Duration(milliseconds: 550));
+      await cubit.processBarcode('MS2612051B1130');
+      expect(cubit.state.stagingItems.length, 1);
+      expect(cubit.state.lastAlert?.type, AlertType.error);
+      expect(cubit.state.lastAlert?.message, contains('Duplicate'));
+    });
+
+    test('Corrupted character (%) and truncated (<4 chars) serials are rejected', () async {
+      await cubit.processBarcode('MS2612051BU%G');
+      expect(cubit.state.stagingItems, isEmpty);
+      expect(cubit.state.lastAlert?.type, AlertType.warning);
+
+      await cubit.processBarcode('MS2');
+      expect(cubit.state.stagingItems, isEmpty);
+      expect(cubit.state.lastAlert?.type, AlertType.warning);
+    });
   });
 }

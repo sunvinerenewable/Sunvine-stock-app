@@ -72,7 +72,7 @@ class BarcodeVerification {
   }
 
   Future<void> _processBarcode(String rawCode, String? replaceId) async {
-    final clean = rawCode.trim();
+    final clean = SupabaseService.sanitizeBarcodePayload(rawCode);
     if (clean.isEmpty ||
         _host.isLocked ||
         _host.isClosed ||
@@ -85,7 +85,7 @@ class BarcodeVerification {
     // Master Pallet multi-serial unpack (supports space, tab, newline, comma, semicolon, pipe)
     final lines = clean
         .split(RegExp(r'[\s,;|]+'))
-        .map((s) => s.trim())
+        .map(SupabaseService.sanitizeScannedSerial)
         .where((s) => s.isNotEmpty)
         .toList();
 
@@ -101,6 +101,18 @@ class BarcodeVerification {
     if (lines.any(isWebLink)) {
       _host.alert(AlertType.warning,
           'This QR code contains a web link. Scan the stock serial barcode.');
+      AppLogger.record(
+          LogEvent.scanIntake, LogCategory.scanner, LogOutcome.rejected);
+      return;
+    }
+    final invalidSerial =
+        lines.where((s) => !SupabaseService.isValidSerial(s)).firstOrNull;
+    if (invalidSerial != null) {
+      await _host.soundService.playErrorWarning();
+      _host.alert(
+        AlertType.warning,
+        'Invalid serial "$invalidSerial". Rescan the barcode cleanly.',
+      );
       AppLogger.record(
           LogEvent.scanIntake, LogCategory.scanner, LogOutcome.rejected);
       return;

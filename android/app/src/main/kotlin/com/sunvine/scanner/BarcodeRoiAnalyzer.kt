@@ -191,6 +191,25 @@ private fun buildCroppedNv21Input(
     return input to mapRawToAdjustedUpright(bounds, rawW, rawH, rotation)
 }
 
+private const val CROP_QUIET_ZONE_PX = 12.0
+private val AIM_PREFIX_REGEX = Regex("^(?:\\][A-Za-z][0-9])+")
+
+private fun isClippedByCrop(
+    corners: Array<android.graphics.Point>?,
+    cropWidth: Int,
+    cropHeight: Int,
+): Boolean {
+    if (corners == null || corners.isEmpty()) return false
+    val maxX = cropWidth.toDouble() - CROP_QUIET_ZONE_PX
+    val maxY = cropHeight.toDouble() - CROP_QUIET_ZONE_PX
+    return corners.any { pt ->
+        pt.x < CROP_QUIET_ZONE_PX ||
+            pt.y < CROP_QUIET_ZONE_PX ||
+            pt.x > maxX ||
+            pt.y > maxY
+    }
+}
+
 @OptIn(ExperimentalGetImage::class)
 internal fun processBarcodeImageProxy(
     imageProxy: ImageProxy,
@@ -211,15 +230,25 @@ internal fun processBarcodeImageProxy(
     val requestedCrop = computeUprightCrop(scanRegion, uprightWidth, uprightHeight)
     val cropped = requestedCrop?.let { buildCroppedNv21Input(imageProxy, it, rotation) }
     val inputImage = cropped?.first ?: InputImage.fromMediaImage(mediaImage, rotation)
-    val offsetX = cropped?.second?.left?.toDouble() ?: 0.0
-    val offsetY = cropped?.second?.top?.toDouble() ?: 0.0
+    val adjustedCrop = cropped?.second
+    val offsetX = adjustedCrop?.left?.toDouble() ?: 0.0
+    val offsetY = adjustedCrop?.top?.toDouble() ?: 0.0
 
     barcodeScanner.process(inputImage)
         .addOnSuccessListener { barcodes ->
             if (!isActive() || barcodes.isEmpty()) return@addOnSuccessListener
             val mapped = barcodes.mapNotNull { barcode ->
-                val raw = barcode.rawValue ?: return@mapNotNull null
+                val raw = barcode.rawValue
+                    ?.trim()
+                    ?.replace(AIM_PREFIX_REGEX, "")
+                    ?.trim()
+                    ?: return@mapNotNull null
                 if (raw.isBlank()) return@mapNotNull null
+                if (adjustedCrop != null &&
+                    isClippedByCrop(barcode.cornerPoints, adjustedCrop.width, adjustedCrop.height)
+                ) {
+                    return@mapNotNull null
+                }
                 val corners = barcode.cornerPoints?.map { pt ->
                     listOf(pt.x.toDouble() + offsetX, pt.y.toDouble() + offsetY)
                 } ?: emptyList()

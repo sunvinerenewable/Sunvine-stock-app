@@ -69,8 +69,36 @@ class SupabaseService {
     }
   }
 
+  static final RegExp _aimSymbologyPrefixPattern =
+      RegExp(r'^(?:\][A-Za-z][0-9])+');
+  static final RegExp _controlCharsPattern = RegExp(r'[\x00-\x1F\x7F]');
+  static final RegExp _nonWhitespaceControlCharsPattern =
+      RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]');
+  static final RegExp _validSerialPattern = RegExp(r'^[A-Za-z0-9\-_/.]+$');
+
+  /// Strips non-whitespace control characters and leading AIM symbology
+  /// identifiers while preserving multi-serial QR delimiters (`\n`, `\t`, spaces).
+  static String sanitizeBarcodePayload(String raw) => raw
+      .replaceAll(_nonWhitespaceControlCharsPattern, '')
+      .trim()
+      .replaceFirst(_aimSymbologyPrefixPattern, '')
+      .trim();
+
+  /// Strips non-printable ASCII control characters and leading AIM symbology
+  /// identifiers (e.g. `]C1`, `]C0`, `]Q1`) while preserving case and leading zeros.
+  static String sanitizeScannedSerial(String raw) => raw
+      .replaceAll(_controlCharsPattern, '')
+      .trim()
+      .replaceFirst(_aimSymbologyPrefixPattern, '')
+      .trim();
+
+  /// Returns true when [serial] has at least [minLength] characters and only
+  /// contains valid serial characters (`A-Z`, `a-z`, `0-9`, `-`, `_`, `/`, `.`).
+  static bool isValidSerial(String serial, {int minLength = 4}) =>
+      serial.length >= minLength && _validSerialPattern.hasMatch(serial);
+
   String normalizeSerial(String raw) {
-    return raw.trim();
+    return sanitizeScannedSerial(raw);
   }
 
   static String canonicalSerialKey(String raw) =>
