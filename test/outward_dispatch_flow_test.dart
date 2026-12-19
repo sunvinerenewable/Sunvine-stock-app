@@ -50,6 +50,7 @@ class MockDispatchSupabaseService extends SupabaseService {
     String? vehicleNo,
     String? sessionId,
     String? remarks,
+    String? location,
   }) async {
     commitCalled = true;
     lastCommitArgs = {
@@ -59,9 +60,10 @@ class MockDispatchSupabaseService extends SupabaseService {
       'vehicleNo': vehicleNo,
       'sessionId': sessionId,
       'remarks': remarks,
+      'location': location,
     };
 
-    // Return the EXACT JSON payload returned by Supabase migration 026
+    // Return the EXACT JSON payload returned by Supabase migration 026+
     final rpcResult = {
       'session_id': sessionId ?? 'DSP-20261127-CUS-783',
       'party_name': partyName,
@@ -71,6 +73,7 @@ class MockDispatchSupabaseService extends SupabaseService {
       'total_panels': items.length,
       'total_inverters': 0,
       'remarks': remarks,
+      'location': location,
       'status': 'SUCCESS',
     };
 
@@ -114,6 +117,7 @@ void main() {
       cubit.setCustomerName('Adani Green Project');
       cubit.setChallanNo('CH-9872');
       cubit.setVehicleNo('GJ-01-AB-1234');
+      cubit.setLocation('Rajkot Site');
 
       // 3. Scan 7 panels via processBarcode
       for (int i = 1; i <= 7; i++) {
@@ -138,6 +142,7 @@ void main() {
       expect(mockService.lastCommitArgs?['partyName'], equals('Adani Green Project'));
       expect(mockService.lastCommitArgs?['challanNo'], equals('CH-9872'));
       expect(mockService.lastCommitArgs?['vehicleNo'], equals('GJ-01-AB-1234'));
+      expect(mockService.lastCommitArgs?['location'], equals('Rajkot Site'));
 
       // 6. Verification: Staging tray cleared on success and success alert emitted
       expect(cubit.state.stagingItems, isEmpty);

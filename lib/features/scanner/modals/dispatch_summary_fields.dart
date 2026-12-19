@@ -73,6 +73,40 @@ Widget buildCustomerField(
   );
 }
 
+Widget buildLocationField(
+  BuildContext context,
+  TextEditingController controller,
+) {
+  final colors = AppColors.of(context);
+  return TextField(
+    controller: controller,
+    textCapitalization: TextCapitalization.words,
+    style: TextStyle(fontSize: 14, color: colors.label),
+    decoration: InputDecoration(
+      suffixIcon: const ScannerKeyboardButton(),
+      suffixIconConstraints: const BoxConstraints(),
+      labelText: 'Location (Optional)',
+      hintText: 'e.g. Rajkot Site, Godown B',
+      labelStyle: TextStyle(fontSize: 13, color: colors.labelSecondary),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      filled: true,
+      fillColor: colors.bgSubtle,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderSide: BorderSide(color: colors.separator),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderSide: BorderSide(color: colors.separator),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        borderSide: BorderSide(color: colors.accentFill, width: 1.5),
+      ),
+    ),
+  );
+}
+
 Widget buildRemarksField(
   BuildContext context,
   TextEditingController controller,

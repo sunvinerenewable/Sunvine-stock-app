@@ -331,6 +331,7 @@ Widget buildOutwardConfig({
   required TextEditingController customerCtrl,
   required TextEditingController challanCtrl,
   required TextEditingController vehicleCtrl,
+  required TextEditingController locationCtrl,
 }) {
   final colors = AppColors.of(context);
   return StockCard(
@@ -414,6 +415,66 @@ Widget buildOutwardConfig({
           challanCtrl: challanCtrl,
           vehicleCtrl: vehicleCtrl,
           documentLabel: 'Challan / Inv No',
+        ),
+
+        const SizedBox(height: 12),
+
+        // Location Text Field (Optional)
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Location (Optional)',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: colors.label,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextFormField(
+              controller: locationCtrl,
+              enabled: !state.isSaving && !state.showMergeDialog,
+              onChanged: cubit.setLocation,
+              textCapitalization: TextCapitalization.words,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: colors.label,
+              ),
+              decoration: InputDecoration(
+                suffixIcon: const ScannerKeyboardButton(),
+                suffixIconConstraints: const BoxConstraints(),
+                hintText: 'e.g. Rajkot Site, Godown B',
+                hintStyle: TextStyle(
+                  fontSize: 12.5,
+                  color: colors.labelSecondary,
+                ),
+                isDense: true,
+                prefixIcon: Icon(
+                  LucideIcons.mapPin,
+                  size: 17,
+                  color: colors.labelSecondary,
+                ),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                filled: true,
+                fillColor: colors.bgSubtle,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.separator, width: 1),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.separator, width: 1),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  borderSide: BorderSide(color: colors.accentFill, width: 1.5),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     ),

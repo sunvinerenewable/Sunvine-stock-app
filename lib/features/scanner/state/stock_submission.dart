@@ -294,6 +294,7 @@ class StockSubmission {
       challanNo: '',
       vehicleNo: '',
       remarks: '',
+      location: '',
       outwardDispatchCode: '',
       existingTodayDispatches: [],
       showOutwardSummaryModal: false,
@@ -313,6 +314,7 @@ class StockSubmission {
     required bool exportExcel,
     required bool mergeWithPrevious,
     String? remarks,
+    String? location,
   }) async {
     if (_host.state.isSaving) return;
     if (_host.supabaseService.hasPendingSubmission) {
@@ -337,6 +339,7 @@ class StockSubmission {
       mergeWithPrevious: mergeWithPrevious,
       exportExcel: exportExcel,
       remarks: remarks,
+      location: location,
     );
   }
 
@@ -350,9 +353,11 @@ class StockSubmission {
     required bool mergeWithPrevious,
     bool exportExcel = true,
     String? remarks,
+    String? location,
   }) async {
     final batch = _host.state;
     final finalRemarks = (remarks ?? batch.remarks).trim();
+    final finalLocation = (location ?? batch.location).trim();
     if (!_host.supabaseService.hasPendingSubmission &&
         batch.stagingItems.any((item) => BarcodeVerification.isWebLink(
             (item['rawSerial'] ?? item['serialRaw'] ?? '').toString()))) {
@@ -388,6 +393,7 @@ class StockSubmission {
             : batch.vehicleNo.trim(),
         sessionId: sessionId,
         remarks: finalRemarks.isNotEmpty ? finalRemarks : null,
+        location: finalLocation.isNotEmpty ? finalLocation : null,
         items: batch.stagingItems,
       );
       committed = true;
@@ -429,6 +435,7 @@ class StockSubmission {
               challanNo: session.challanNo,
               vehicleNo: session.vehicleNo,
               remarks: session.remarks ?? (finalRemarks.isNotEmpty ? finalRemarks : null),
+              location: session.location ?? (finalLocation.isNotEmpty ? finalLocation : null),
               items: items,
               isMerged: mergeWithPrevious,
             );

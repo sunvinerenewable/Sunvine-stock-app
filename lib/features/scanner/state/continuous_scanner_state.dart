@@ -30,6 +30,7 @@ class ContinuousScannerState extends Equatable {
   final String challanNo;
   final String vehicleNo;
   final String remarks;
+  final String location;
   final int palletCapacity;
   final List<Map<String, dynamic>> stagingItems;
   final ScanAlert? lastAlert;
@@ -99,6 +100,7 @@ class ContinuousScannerState extends Equatable {
     this.challanNo = '',
     this.vehicleNo = '',
     this.remarks = '',
+    this.location = '',
     this.palletCapacity = 36,
     this.stagingItems = const [],
     this.lastAlert,
@@ -134,6 +136,7 @@ class ContinuousScannerState extends Equatable {
       challanNo: draft['challan'] as String? ?? '',
       vehicleNo: draft['vehicle'] as String? ?? '',
       remarks: draft['remarks'] as String? ?? '',
+      location: draft['location'] as String? ?? '',
       palletCapacity: draft['palletCapacity'] as int? ?? (isInv ? 50 : 36),
       stagingItems:
           (draft['items'] as List?)?.cast<Map<String, dynamic>>() ?? const [],
@@ -152,6 +155,7 @@ class ContinuousScannerState extends Equatable {
       challanNo == other.challanNo &&
       vehicleNo == other.vehicleNo &&
       remarks == other.remarks &&
+      location == other.location &&
       palletCapacity == other.palletCapacity &&
       identical(stagingItems, other.stagingItems);
 
@@ -167,6 +171,7 @@ class ContinuousScannerState extends Equatable {
         'challan': challanNo,
         'vehicle': vehicleNo,
         'remarks': remarks,
+        'location': location,
         'palletCapacity': palletCapacity,
         'items': scanMode == ScanMode.inward ? inwardItems : stagingItems,
       };
@@ -183,6 +188,7 @@ class ContinuousScannerState extends Equatable {
     String? challanNo,
     String? vehicleNo,
     String? remarks,
+    String? location,
     int? palletCapacity,
     List<Map<String, dynamic>>? stagingItems,
     ScanAlert? lastAlert,
@@ -208,6 +214,7 @@ class ContinuousScannerState extends Equatable {
       challanNo: challanNo ?? this.challanNo,
       vehicleNo: vehicleNo ?? this.vehicleNo,
       remarks: remarks ?? this.remarks,
+      location: location ?? this.location,
       palletCapacity: palletCapacity ?? this.palletCapacity,
       stagingItems: stagingItems ?? this.stagingItems,
       lastAlert: clearAlert ? null : (lastAlert ?? this.lastAlert),
@@ -238,6 +245,7 @@ class ContinuousScannerState extends Equatable {
         challanNo,
         vehicleNo,
         remarks,
+        location,
         palletCapacity,
         stagingItems,
         lastAlert,

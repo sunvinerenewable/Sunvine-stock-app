@@ -43,7 +43,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "populate" -> {
                         val snapshot = requireNotNull(call.arguments as? Map<*, *>)
-                        val template = assets.open("master_stock_template.xlsx").use { MasterWorkbook.copy(it) }
+                        val template = assets.open("SUNVINE_MASTER_STOCK.xlsm").use { MasterWorkbook.copy(it) }
                         result.success(MasterWorkbook.populate(
                             template,
                             snapshot["inward"] as List<*>,
@@ -148,7 +148,7 @@ class MainActivity : FlutterActivity() {
         appUpdate?.onActivityResult(requestCode, resultCode)
     }
 
-    private val workbookMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    private val workbookMime = "application/vnd.ms-excel.sheet.macroEnabled.12"
     private var pendingDownload: Pair<ByteArray, MethodChannel.Result>? = null
     private var cameraPermissionCallback: ((Boolean) -> Unit)? = null
 
@@ -177,7 +177,7 @@ class MainActivity : FlutterActivity() {
 
     private fun publishAndShare(bytes: ByteArray, result: MethodChannel.Result) {
         try {
-            val filename = "Sunvine_Master_Stock_${System.currentTimeMillis()}.xlsx"
+            val filename = "Sunvine_Master_Stock_${System.currentTimeMillis()}.xlsm"
             val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveWorkbook(bytes, filename) else {
                 val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 check(dir.isDirectory || dir.mkdirs())

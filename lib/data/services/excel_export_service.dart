@@ -20,7 +20,7 @@ class ExcelExportService {
     if (!Platform.isIOS) {
       return _masterWorkbook.invokeMethod<Uint8List>('populate', snapshot);
     }
-    final template = await rootBundle.load('android/app/src/main/assets/master_stock_template.xlsx');
+    final template = await rootBundle.load('android/app/src/main/assets/SUNVINE_MASTER_STOCK.xlsm');
     return compute(populateIosMaster, (template.buffer.asUint8List(template.offsetInBytes, template.lengthInBytes), snapshot));
   }
 
@@ -29,7 +29,7 @@ class ExcelExportService {
       return _masterWorkbook.invokeMethod<String>('save', bytes);
     }
     final directory = await getTemporaryDirectory();
-    final name = 'Sunvine_Master_Stock_${DateTime.now().millisecondsSinceEpoch}.xlsx';
+    final name = 'Sunvine_Master_Stock_${DateTime.now().millisecondsSinceEpoch}.xlsm';
     final file = await File('${directory.path}/$name').writeAsBytes(bytes);
     await shareExcelFile(file, 'Sunvine Master Stock');
     return name;
@@ -159,6 +159,7 @@ class ExcelExportService {
     String? challanNo,
     String? vehicleNo,
     String? remarks,
+    String? location,
     required List<DispatchItemModel> items,
     bool isMerged = false,
   }) async {
@@ -274,15 +275,21 @@ class ExcelExportService {
       ],
     );
 
-    // Row 7: Metadata - Total Scanned
+    // Row 7: Metadata - Total Scanned & Location
     _styleRow(
       sheet,
       7,
       [
         TextCellValue('Total Scanned:'),
         IntCellValue(items.length),
+        TextCellValue(''),
+        TextCellValue('Location:'),
+        TextCellValue(location ?? 'N/A'),
       ],
       [
+        _metaLabelStyle(),
+        _metaValueStyle(),
+        null,
         _metaLabelStyle(),
         _metaValueStyle(),
       ],

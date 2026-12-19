@@ -204,6 +204,7 @@ class SupabaseService {
     String? vehicleNo,
     String? sessionId,
     String? remarks,
+    String? location,
   }) async {
     final dispatchItems = <Map<String, dynamic>>[];
     for (final item in items) {
@@ -224,6 +225,7 @@ class SupabaseService {
       'p_vehicle_no': vehicleNo,
       'p_session_id': sessionId,
       'p_remarks': remarks,
+      'p_location': location,
       'p_items': dispatchItems,
     });
     return DispatchSessionModel.fromReceipt(result,

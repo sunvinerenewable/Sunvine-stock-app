@@ -29,7 +29,7 @@ import org.w3c.dom.NodeList;
 /** Populate the reviewed Excel package in place, using only platform APIs. */
 final class MasterWorkbook {
     static final int MAX_TEMPLATE_BYTES = 1_000_000;
-    private static final String HASH = "c0e65df9ab4c6d1fff1cc1437a07bb3ab4ff7259301f04f71f76af829c299722";
+    private static final String HASH = "b19f0530138fa6b6566452d45bcff16dda716986741524ae65e128a4fc8fcbf1";
     private static final String XML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static final Pattern CHARACTER_REFERENCE = Pattern.compile("&#(x[0-9a-fA-F]+|[0-9]+);");
 
@@ -55,14 +55,14 @@ final class MasterWorkbook {
             first(workbook, "workbookView").setAttribute("activeTab", "1");
             parts.put(name, serialize(workbook));
         }
-        for (int i = 2; i <= 3; i++) {
+        for (int i = 1; i <= 2; i++) {
             String name = "xl/worksheets/sheet" + i + ".xml";
             Document sheet = parse(parts.get(name));
-            if (i == 2) populateMovements(sheet, inward, true, warehouse);
-            if (i == 3) populateMovements(sheet, outward, false, warehouse);
+            if (i == 1) populateMovements(sheet, inward, true, warehouse);
+            if (i == 2) populateMovements(sheet, outward, false, warehouse);
             if (outwardFirst) {
                 Element view = first(sheet, "sheetView");
-                if (i == 2) view.removeAttribute("tabSelected");
+                if (i == 1) view.removeAttribute("tabSelected");
                 else view.setAttribute("tabSelected", "1");
             }
             parts.put(name, serialize(sheet));
@@ -96,22 +96,24 @@ final class MasterWorkbook {
         List<Element> sheetRows = new ArrayList<>();
         NodeList original = data.getElementsByTagNameNS(XML, "row");
         for (int i = 0; i < original.getLength(); i++) sheetRows.add((Element)original.item(i));
-        if (inward) {
-            Element remarks = sheetRows.get(10);
-            Element vehicle = (Element)remarks.cloneNode(true);
-            data.insertBefore(vehicle, sheetRows.get(11));
-            sheetRows.add(11, vehicle);
-            for (int i = 11; i < sheetRows.size(); i++) {
-                Element row = sheetRows.get(i);
-                row.setAttribute("r", Integer.toString(i + 1));
-                NodeList cells = row.getElementsByTagNameNS(XML, "c");
-                for (int j = 0; j < cells.getLength(); j++)
-                    ((Element)cells.item(j)).setAttribute("r", columnName(j) + (i + 1));
-            }
-            label(sheet, sheetRows.get(3), "Invoice / Challan No.");
-            label(sheet, vehicle, "Vehicle No.");
+        Element remarks = sheetRows.get(10);
+        Element inserted = (Element)remarks.cloneNode(true);
+        data.insertBefore(inserted, sheetRows.get(11));
+        sheetRows.add(11, inserted);
+        for (int i = 11; i < sheetRows.size(); i++) {
+            Element row = sheetRows.get(i);
+            row.setAttribute("r", Integer.toString(i + 1));
+            NodeList cells = row.getElementsByTagNameNS(XML, "c");
+            for (int j = 0; j < cells.getLength(); j++)
+                ((Element)cells.item(j)).setAttribute("r", columnName(j) + (i + 1));
         }
-        int totalRow = inward ? 13 : 12;
+        if (inward) {
+            label(sheet, sheetRows.get(3), "Invoice / Challan No.");
+            label(sheet, inserted, "Vehicle No.");
+        } else {
+            label(sheet, inserted, "Location");
+        }
+        int totalRow = 13;
         int templateRows = sheetRows.size();
         Element lastTemplate = sheetRows.get(templateRows - 1);
         List<Element> columnStyles = new ArrayList<>();
@@ -123,11 +125,16 @@ final class MasterWorkbook {
         String lastColumn = columnName(width);
         first(sheet,"dimension").setAttribute("ref","A1:"+lastColumn+"97");
         NodeList widths = sheet.getElementsByTagNameNS(XML,"col");
-        ((Element)widths.item(widths.getLength()-1)).setAttribute("max",Integer.toString(width+1));
+        Element lastColDef = (Element)widths.item(widths.getLength()-1);
+        lastColDef.setAttribute("max",Integer.toString(width+1));
+        if (!inward) lastColDef.setAttribute("width","38");
         for (int i=0; i<width; i++) {
             String col = columnName(i+1);
             Map<?,?> movement = i<movements.size() ? (Map<?,?>)movements.get(i) : null;
-            List<?> serials = movement==null ? java.util.Collections.emptyList() : (List<?>)movement.get("serials");
+            List<?> serials = movement==null ? java.util.Collections.emptyList()
+                : (List<?>)((!inward && movement.get("serial_labels") instanceof List<?>)
+                    ? movement.get("serial_labels")
+                    : movement.get("serials"));
             if (serials.size()>1048576-totalRow) throw new IOException("Too many serials in a batch.");
             List<Object> headers = new ArrayList<>();
             if (movement!=null) {
@@ -142,6 +149,8 @@ final class MasterWorkbook {
                     if ("INVERTER".equals(type)) headers.set(6, "INVERTER");
                     else if ("NON_DCR".equals(classification)) headers.set(6, "NON-DCR");
                     headers.add(movement.get("vehicle_no"));
+                } else {
+                    headers.add(movement.get("location"));
                 }
             }
             for (int r=2; r<=totalRow+serials.size(); r++) {

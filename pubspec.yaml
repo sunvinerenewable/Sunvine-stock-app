@@ -1,7 +1,7 @@
 name: sunvine_scanner
 description: "Sunvine Renewable Energy - Continuous Barcode & Stock Intelligence Engine"
 publish_to: 'none'
-version: 1.0.2+38
+version: 1.0.2+39
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -52,5 +52,5 @@ flutter:
     - assets/branding/sunvine-logo.png
     - android/app/src/main/res/drawable-nodpi/sunvine_launcher_foreground.png
     - assets/sounds/
-    - android/app/src/main/assets/master_stock_template.xlsx
+    - android/app/src/main/assets/SUNVINE_MASTER_STOCK.xlsm
     - shorebird.yaml

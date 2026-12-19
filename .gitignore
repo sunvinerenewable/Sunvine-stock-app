@@ -67,3 +67,4 @@ devtools_options.yaml
 #Ignore vscode AI rules
 .github/instructions/codacy.instructions.md
 .codacy/
+android/app/src/main/assets/~$SUNVINE_MASTER_STOCK.xlsm

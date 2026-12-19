@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
 
 const _templateHash =
-    'c0e65df9ab4c6d1fff1cc1437a07bb3ab4ff7259301f04f71f76af829c299722';
+    'b19f0530138fa6b6566452d45bcff16dda716986741524ae65e128a4fc8fcbf1';
 
 Uint8List populateIosMaster((Uint8List, Map<String, dynamic>) input) {
   final (template, snapshot) = input;
@@ -20,15 +20,15 @@ Uint8List populateIosMaster((Uint8List, Map<String, dynamic>) input) {
   final output = Archive();
   for (final part in source.files) {
     final name = part.name;
-    if (name == 'xl/worksheets/sheet2.xml' ||
-        name == 'xl/worksheets/sheet3.xml' ||
+    if (name == 'xl/worksheets/sheet1.xml' ||
+        name == 'xl/worksheets/sheet2.xml' ||
         (outwardFirst && name == 'xl/workbook.xml')) {
       final document =
           XmlDocument.parse(utf8.decode(part.content as List<int>));
       if (name == 'xl/workbook.xml') {
         _first(document, 'workbookView').setAttribute('activeTab', '1');
       } else {
-        final isInward = name.endsWith('sheet2.xml');
+        final isInward = name.endsWith('sheet1.xml');
         _populateSheet(document, isInward ? inward : outward, isInward);
         if (outwardFirst) {
           _first(document, 'sheetView')
@@ -95,30 +95,40 @@ void _populateSheet(XmlDocument document, List movements, bool inward) {
   }
   final data = _first(document, 'sheetData');
   final rows = data.findElements('row').toList();
-  if (inward) {
-    final vehicle = rows[10].copy();
-    data.children.insert(data.children.indexOf(rows[11]), vehicle);
-    rows.insert(11, vehicle);
-    for (var i = 11; i < rows.length; i++) {
-      rows[i].setAttribute('r', '${i + 1}');
-      final cells = _cells(rows[i]);
-      for (var j = 0; j < cells.length; j++) {
-        cells[j].setAttribute('r', '${_columnName(j)}${i + 1}');
-      }
+  final inserted = rows[10].copy();
+  data.children.insert(data.children.indexOf(rows[11]), inserted);
+  rows.insert(11, inserted);
+  for (var i = 11; i < rows.length; i++) {
+    rows[i].setAttribute('r', '${i + 1}');
+    final cells = _cells(rows[i]);
+    for (var j = 0; j < cells.length; j++) {
+      cells[j].setAttribute('r', '${_columnName(j)}${i + 1}');
     }
-    _inline(_cells(rows[3]).first, 'Invoice / Challan No.');
-    _inline(_cells(vehicle).first, 'Vehicle No.');
   }
-  final totalRow = inward ? 13 : 12;
+  if (inward) {
+    _inline(_cells(rows[3]).first, 'Invoice / Challan No.');
+    _inline(_cells(inserted).first, 'Vehicle No.');
+  } else {
+    _inline(_cells(inserted).first, 'Location');
+  }
+  const totalRow = 13;
   final templateRows = rows.length;
   final lastTemplate = rows.last;
   final styles = rows.map((row) => _cells(row).last).toList();
   final width = movements.length > 14 ? movements.length : 14;
-  document.findAllElements('col').last.setAttribute('max', '${width + 1}');
+  final lastColDef = document.findAllElements('col').last;
+  lastColDef.setAttribute('max', '${width + 1}');
+  if (!inward) {
+    lastColDef.setAttribute('width', '38');
+  }
   for (var i = 0; i < width; i++) {
     final column = _columnName(i + 1);
     final movement = i < movements.length ? movements[i] as Map : null;
-    final serials = movement == null ? const [] : movement['serials'] as List;
+    final serials = movement == null
+        ? const []
+        : ((!inward && movement['serial_labels'] is List)
+            ? movement['serial_labels']
+            : movement['serials']) as List;
     if (serials.length > 1048576 - totalRow) {
       throw const FormatException('Too many serials in a batch.');
     }
@@ -138,6 +148,8 @@ void _populateSheet(XmlDocument document, List movements, bool inward) {
           headers[6] = 'NON-DCR';
         }
         headers.add(movement['vehicle_no']);
+      } else {
+        headers.add(movement['location']);
       }
     }
     for (var r = 2; r <= totalRow + serials.length; r++) {

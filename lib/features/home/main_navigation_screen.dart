@@ -790,6 +790,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         challanNo: session.challanNo,
         vehicleNo: session.vehicleNo,
         remarks: session.remarks,
+        location: session.location,
         items: items,
       );
       if (mounted) {

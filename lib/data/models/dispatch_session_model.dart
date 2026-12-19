@@ -7,6 +7,7 @@ class DispatchSessionModel extends Equatable {
   final String? challanNo;
   final String? vehicleNo;
   final String? remarks;
+  final String? location;
   final int totalPanels;
   final int totalInverters;
   final bool isMerged;
@@ -19,6 +20,7 @@ class DispatchSessionModel extends Equatable {
     this.challanNo,
     this.vehicleNo,
     this.remarks,
+    this.location,
     required this.totalPanels,
     required this.totalInverters,
     this.isMerged = false,
@@ -33,6 +35,7 @@ class DispatchSessionModel extends Equatable {
       challanNo: json['challan_no']?.toString(),
       vehicleNo: json['vehicle_no']?.toString(),
       remarks: json['remarks']?.toString(),
+      location: json['location']?.toString(),
       totalPanels: (json['total_panels'] as num?)?.toInt() ?? 0,
       totalInverters: (json['total_inverters'] as num?)?.toInt() ?? 0,
       isMerged: json['is_merged'] as bool? ?? false,
@@ -67,7 +70,7 @@ class DispatchSessionModel extends Equatable {
         panels + inverters != expectedCount) {
       throw const FormatException('Invalid dispatch receipt');
     }
-    for (final key in ['challan_no', 'vehicle_no', 'remarks']) {
+    for (final key in ['challan_no', 'vehicle_no', 'remarks', 'location']) {
       if (json[key] != null && json[key] is! String) {
         throw const FormatException('Invalid dispatch receipt field');
       }
@@ -83,6 +86,7 @@ class DispatchSessionModel extends Equatable {
       'challan_no': challanNo,
       'vehicle_no': vehicleNo,
       'remarks': remarks,
+      'location': location,
       'totalPanels': totalPanels,
       'totalInverters': totalInverters,
       'is_merged': isMerged,
@@ -98,6 +102,7 @@ class DispatchSessionModel extends Equatable {
         challanNo,
         vehicleNo,
         remarks,
+        location,
         totalPanels,
         totalInverters,
         isMerged,

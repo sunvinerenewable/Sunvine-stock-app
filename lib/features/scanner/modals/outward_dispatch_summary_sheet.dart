@@ -10,6 +10,7 @@ class OutwardDispatchSummarySheet extends StatefulWidget {
   final String customerName;
   final String challanNo;
   final String vehicleNo;
+  final String location;
   final int totalCount;
   final int panelCount;
   final int inverterCount;
@@ -20,6 +21,7 @@ class OutwardDispatchSummarySheet extends StatefulWidget {
     required bool exportExcel,
     required bool mergeWithPrevious,
     required String remarks,
+    required String location,
   }) onConfirm;
   final VoidCallback onDismiss;
 
@@ -29,6 +31,7 @@ class OutwardDispatchSummarySheet extends StatefulWidget {
     required this.customerName,
     required this.challanNo,
     required this.vehicleNo,
+    this.location = '',
     required this.totalCount,
     required this.panelCount,
     required this.inverterCount,
@@ -46,6 +49,7 @@ class OutwardDispatchSummarySheet extends StatefulWidget {
 class _OutwardDispatchSummarySheetState
     extends State<OutwardDispatchSummarySheet> {
   late final TextEditingController _customerController;
+  late final TextEditingController _locationController;
   final TextEditingController _remarksController = TextEditingController();
   bool _exportExcel = true;
   bool _mergeWithPrevious = false;
@@ -54,12 +58,14 @@ class _OutwardDispatchSummarySheetState
   void initState() {
     super.initState();
     _customerController = TextEditingController(text: widget.customerName);
+    _locationController = TextEditingController(text: widget.location);
     _mergeWithPrevious = widget.existingTodayDispatches.isNotEmpty;
   }
 
   @override
   void dispose() {
     _customerController.dispose();
+    _locationController.dispose();
     _remarksController.dispose();
     super.dispose();
   }
@@ -223,6 +229,8 @@ class _OutwardDispatchSummarySheetState
               const SizedBox(height: 12),
             ],
 
+            buildLocationField(context, _locationController),
+            const SizedBox(height: 12),
             buildRemarksField(context, _remarksController),
             const SizedBox(height: 8),
             buildExportOption(
@@ -270,6 +278,7 @@ class _OutwardDispatchSummarySheetState
                               exportExcel: _exportExcel,
                               mergeWithPrevious: _mergeWithPrevious,
                               remarks: _remarksController.text.trim(),
+                              location: _locationController.text.trim(),
                             );
                           },
                     style: FilledButton.styleFrom(

@@ -13,7 +13,7 @@ void main() {
 
   test('iOS master workbook preserves template and serial text', () async {
     final template =
-        await File('android/app/src/main/assets/master_stock_template.xlsx')
+        await File('android/app/src/main/assets/SUNVINE_MASTER_STOCK.xlsm')
             .readAsBytes();
     final result = populateIosMaster((
       template,
@@ -33,21 +33,45 @@ void main() {
             'vehicle_no': 'TEST',
           }
         ],
-        'outward': [],
+        'outward': [
+          {
+            'date': '2026-11-15',
+            'metadata': [
+              'Customer',
+              'CH-002',
+              'ORD-1',
+              'Dealer',
+              'GJ03XX1234',
+              'PANEL',
+            ],
+            'brand': 'Brand',
+            'capacity': '550',
+            'remarks': 'Urgent',
+            'location': 'Rajkot Site',
+            'serials': ['0001'],
+            'serial_labels': ['0001 (Brand 550W)'],
+          }
+        ],
       }
     ));
     final archive = ZipDecoder().decodeBytes(result, verify: true);
-    final sheet = XmlDocument.parse(utf8.decode(
-        archive.findFile('xl/worksheets/sheet2.xml')!.content as List<int>));
-    String textAt(String address) => sheet
+    String cellText(XmlDocument sheet, String address) => sheet
         .findAllElements('c')
         .firstWhere((cell) => cell.getAttribute('r') == address)
         .innerText;
-    expect(textAt('B8'), 'NON-DCR');
-    expect(textAt('B12'), 'TEST');
-    expect(textAt('B14'), '0001');
-    expect(textAt('B15'), 'AbC&<>');
-    expect(archive.findFile('xl/worksheets/sheet3.xml'), isNotNull);
+
+    final inwardSheet = XmlDocument.parse(utf8.decode(
+        archive.findFile('xl/worksheets/sheet1.xml')!.content as List<int>));
+    expect(cellText(inwardSheet, 'B8'), 'NON-DCR');
+    expect(cellText(inwardSheet, 'B12'), 'TEST');
+    expect(cellText(inwardSheet, 'B14'), '0001');
+    expect(cellText(inwardSheet, 'B15'), 'AbC&<>');
+
+    final outwardSheet = XmlDocument.parse(utf8.decode(
+        archive.findFile('xl/worksheets/sheet2.xml')!.content as List<int>));
+    expect(cellText(outwardSheet, 'A12'), 'Location');
+    expect(cellText(outwardSheet, 'B12'), 'Rajkot Site');
+    expect(cellText(outwardSheet, 'B14'), '0001 (Brand 550W)');
   });
 
   test('master export forwards the live snapshot to Android', () async {

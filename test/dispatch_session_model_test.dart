@@ -13,6 +13,7 @@ void main() {
         'total_panels': 7,
         'total_inverters': 0,
         'remarks': null,
+        'location': 'Rajkot Site',
         'status': 'SUCCESS',
       };
 
@@ -24,6 +25,7 @@ void main() {
       expect(model.challanNo, equals('challan'));
       expect(model.vehicleNo, equals('vehicle'));
       expect(model.remarks, isNull);
+      expect(model.location, equals('Rajkot Site'));
       expect(model.totalPanels, equals(7));
       expect(model.totalInverters, equals(0));
       expect(model.isMerged, isFalse);

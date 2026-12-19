@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sunvine_scanner/data/models/party_model.dart';
 import 'package:sunvine_scanner/data/services/brand_service.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
+import 'package:sunvine_scanner/features/dashboard/state/dashboard_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/modals/inward_batch_summary_sheet.dart';
 import 'package:sunvine_scanner/features/scanner/modals/outward_dispatch_summary_sheet.dart';
 import 'package:sunvine_scanner/features/scanner/modals/outward_merge_dialog.dart';
@@ -38,6 +39,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
   final FocusNode _manualFocusNode = FocusNode();
   final TextEditingController _challanCtrl = TextEditingController();
   final TextEditingController _vehicleCtrl = TextEditingController();
+  final TextEditingController _locationCtrl = TextEditingController();
   final TextEditingController _customerCtrl = TextEditingController();
   final TextEditingController _supplierCtrl = TextEditingController();
   Future<List<PartyModel>>? _suppliers;
@@ -101,6 +103,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
     _manualInputCtrl.dispose();
     _challanCtrl.dispose();
     _vehicleCtrl.dispose();
+    _locationCtrl.dispose();
     _customerCtrl.dispose();
     _supplierCtrl.dispose();
     WakelockPlus.disable();
@@ -192,15 +195,26 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
           (previous.lastAlert != next.lastAlert && next.lastAlert != null) ||
           (previous.challanNo.isNotEmpty && next.challanNo.isEmpty) ||
           (previous.vehicleNo.isNotEmpty && next.vehicleNo.isEmpty) ||
+          (previous.location.isNotEmpty && next.location.isEmpty) ||
           (previous.supplierName.isNotEmpty && next.supplierName.isEmpty) ||
           (previous.customerName.isNotEmpty && next.customerName.isEmpty),
       listener: (context, state) async {
         if (state.challanNo.isEmpty) _challanCtrl.clear();
         if (state.vehicleNo.isEmpty) _vehicleCtrl.clear();
+        if (state.location.isEmpty) _locationCtrl.clear();
         if (state.supplierName.isEmpty) _supplierCtrl.clear();
         if (state.customerName.isEmpty) _customerCtrl.clear();
         if (state.lastAlert?.type == AlertType.success) {
           _loadSuppliers();
+          final msg = state.lastAlert!.message;
+          if (msg.contains('saved successfully!') ||
+              msg.contains('confirmed and saved!')) {
+            try {
+              unawaited(
+                context.read<DashboardCubit>().loadStockSummary(afterWrite: true),
+              );
+            } catch (_) {}
+          }
         }
 
         if (state.showMergeDialog) {
@@ -286,6 +300,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               customerName: state.customerName,
               challanNo: state.challanNo,
               vehicleNo: state.vehicleNo,
+              location: state.location,
               totalCount: state.stagingItems.length,
               panelCount: state.panelCount,
               inverterCount: state.inverterCount,
@@ -296,6 +311,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                 required bool exportExcel,
                 required bool mergeWithPrevious,
                 required String remarks,
+                required String location,
               }) async {
                 Navigator.of(sheetContext).pop();
                 await cubit.confirmAndExecuteOutwardDispatch(
@@ -303,6 +319,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
                   exportExcel: exportExcel,
                   mergeWithPrevious: mergeWithPrevious,
                   remarks: remarks,
+                  location: location,
                 );
               },
               onDismiss: () {
@@ -348,6 +365,7 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
             customerCtrl: _customerCtrl,
             challanCtrl: _challanCtrl,
             vehicleCtrl: _vehicleCtrl,
+            locationCtrl: _locationCtrl,
           ),
         );
       },

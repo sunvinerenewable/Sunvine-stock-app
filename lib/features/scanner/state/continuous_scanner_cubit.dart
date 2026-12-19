@@ -152,7 +152,11 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
     _inFlightVerifications.clear();
     _lastScannedTime.clear();
     emit(state.copyWith(
-        scanMode: mode, challanNo: '', vehicleNo: '', clearAlert: true));
+        scanMode: mode,
+        challanNo: '',
+        vehicleNo: '',
+        location: '',
+        clearAlert: true));
   }
 
   void setInwardSubBatch(InwardSubBatch sub) {
@@ -255,6 +259,12 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
     }
   }
 
+  void setLocation(String location) {
+    if (!isLocked && !_supabaseService.hasPendingSubmission) {
+      emit(state.copyWith(location: location));
+    }
+  }
+
   // Process Scanned Code / Multiple serials
   Future<void> processBarcode(String rawCode, {String? replaceId}) =>
       _barcodeVerification.processBarcode(rawCode, replaceId: replaceId);
@@ -310,12 +320,14 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
     required bool exportExcel,
     required bool mergeWithPrevious,
     String? remarks,
+    String? location,
   }) =>
       _stockSubmission.confirmAndExecuteOutwardDispatch(
         customerName: customerName,
         exportExcel: exportExcel,
         mergeWithPrevious: mergeWithPrevious,
         remarks: remarks,
+        location: location,
       );
 
   Future<void> executeOutwardSave({required bool mergeWithPrevious}) =>
