@@ -87,25 +87,28 @@ class NativeCameraView(
     private var lensFacing: Int = CameraSelector.LENS_FACING_BACK
     private var torchEnabled = false
     private var linearZoom = 0f
+    @Volatile
     private var isStarted = false
+    @Volatile
     private var isDisposed = false
     private var pendingStartResult: MethodChannel.Result? = null
+    private val cameraPermissionCallback: (Boolean) -> Unit = callback@{ granted ->
+        val pending = pendingStartResult ?: return@callback
+        pendingStartResult = null
+        if (isDisposed) {
+            pending.success(false)
+        } else if (granted) {
+            bindCamera(pending)
+        } else {
+            emitState(running = false, error = "permission_denied")
+            pending.error("PERMISSION_DENIED", "Camera permission is required to scan barcodes.", null)
+        }
+    }
 
     init {
         methodChannel.setMethodCallHandler(this)
         eventChannel.setStreamHandler(this)
-        activity.registerCameraPermissionCallback { granted ->
-            val pending = pendingStartResult ?: return@registerCameraPermissionCallback
-            pendingStartResult = null
-            if (isDisposed) {
-                pending.success(false)
-            } else if (granted) {
-                bindCamera(pending)
-            } else {
-                emitState(running = false, error = "permission_denied")
-                pending.error("PERMISSION_DENIED", "Camera permission is required to scan barcodes.", null)
-            }
-        }
+        activity.registerCameraPermissionCallback(cameraPermissionCallback)
     }
 
     override fun getView(): View = previewView
@@ -163,6 +166,7 @@ class NativeCameraView(
             Manifest.permission.CAMERA
         ) == PackageManager.PERMISSION_GRANTED
         if (!granted) {
+            pendingStartResult?.success(false)
             pendingStartResult = result
             ActivityCompat.requestPermissions(
                 activity,
@@ -228,10 +232,19 @@ class NativeCameraView(
             result.success(false)
             return
         }
-        torchEnabled = enabled
-        cam.cameraControl.enableTorch(enabled)
-        emitState(running = isStarted)
-        result.success(enabled)
+        val future = cam.cameraControl.enableTorch(enabled)
+        future.addListener({
+            try {
+                future.get()
+                torchEnabled = enabled
+                emitState(running = isStarted)
+                result.success(enabled)
+            } catch (_: Exception) {
+                torchEnabled = false
+                emitState(running = isStarted)
+                result.success(false)
+            }
+        }, ContextCompat.getMainExecutor(context))
     }
 
     private fun stopCamera() {
@@ -265,15 +278,19 @@ class NativeCameraView(
     override fun dispose() {
         isDisposed = true
         isStarted = false
-        activity.unregisterCameraPermissionCallback()
+        pendingStartResult?.success(false)
+        pendingStartResult = null
+        activity.unregisterCameraPermissionCallback(cameraPermissionCallback)
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
         eventSink = null
         cameraProvider?.unbindAll()
         camera = null
         cameraProvider = null
-        linearScanner.close()
-        qrScanner.close()
+        analysisExecutor.execute {
+            linearScanner.close()
+            qrScanner.close()
+        }
         analysisExecutor.shutdown()
     }
 
@@ -408,7 +425,7 @@ private fun buildPreviewUseCase(
         .setResolutionStrategy(
             ResolutionStrategy(
                 Size(1920, 1080),
-                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
             )
         )
         .build()

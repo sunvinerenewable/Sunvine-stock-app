@@ -173,10 +173,13 @@ void main() {
     });
 
     test(
-        'Selecting Adani Solar auto-selects default 545W and locks to DCR Pallet',
+        'Selecting Adani Solar leaves wattage empty until chosen, then locks DCR Pallet',
         () {
       cubit.setBrand('Adani Solar');
       expect(cubit.state.brand, 'Adani Solar');
+      expect(cubit.state.wattageOrCap, isEmpty);
+
+      cubit.setWattageOrCap('545W');
       expect(cubit.state.wattageOrCap, '545W');
       expect(cubit.state.inwardSubBatch, InwardSubBatch.dcrPallet);
       expect(cubit.state.dcrType, 'DCR');
@@ -201,9 +204,12 @@ void main() {
       expect(cubit.state.dcrType, 'DCR');
     });
 
-    test('Selecting Avaada auto-selects 720W and locks to Non-DCR Pallet', () {
+    test('Selecting Avaada requires manual wattage, then locks to Non-DCR Pallet', () {
       cubit.setBrand('Avaada');
       expect(cubit.state.brand, 'Avaada');
+      expect(cubit.state.wattageOrCap, isEmpty);
+
+      cubit.setWattageOrCap('720W');
       expect(cubit.state.wattageOrCap, '720W');
       expect(cubit.state.inwardSubBatch, InwardSubBatch.nonDcrPallet);
       expect(cubit.state.dcrType, 'NON_DCR');
@@ -211,12 +217,14 @@ void main() {
 
     test('Forbidden pallet changes preserve both the pallet and wattage', () {
       cubit.setBrand('Rayzon Solar');
+      cubit.setWattageOrCap('545W');
       cubit.setInwardSubBatch(InwardSubBatch.nonDcrPallet);
       expect(cubit.state.inwardSubBatch, InwardSubBatch.dcrPallet);
       expect(cubit.state.wattageOrCap, '545W');
       cubit.setWattageOrCap('720W');
       expect(cubit.state.wattageOrCap, '545W');
       cubit.setBrand('Avaada');
+      cubit.setWattageOrCap('720W');
       cubit.setInwardSubBatch(InwardSubBatch.dcrPallet);
       expect(cubit.state.inwardSubBatch, InwardSubBatch.nonDcrPallet);
       expect(cubit.state.wattageOrCap, '720W');
@@ -225,6 +233,7 @@ void main() {
     testWidgets('Waaree allows both DCR and Non-DCR on TOPCon wattages',
         (tester) async {
       cubit.setBrand('Waaree');
+      cubit.setWattageOrCap('540W');
       final supplier = TextEditingController();
       final challan = TextEditingController();
       final vehicle = TextEditingController();
@@ -304,6 +313,8 @@ void main() {
 
     test('New catalog brands use the same rules without brand-specific code', () {
       cubit.setBrand('Future Solar');
+      expect(cubit.state.wattageOrCap, isEmpty);
+      cubit.setWattageOrCap('700W');
       expect(cubit.state.wattageOrCap, '700W');
       cubit.setInwardSubBatch(InwardSubBatch.nonDcrPallet);
       expect(cubit.state.dcrType, 'DCR');
@@ -327,7 +338,7 @@ void main() {
       expect(cubit.state.brand, isEmpty);
       expect(cubit.state.wattageOrCap, isEmpty);
       cubit.setBrand('Future Inverter');
-      expect(cubit.state.wattageOrCap, '7.2kW');
+      expect(cubit.state.wattageOrCap, isEmpty);
       cubit.setWattageOrCap('9.3kW');
       expect(cubit.state.inwardWatts, 9300);
       expect(cubit.state.hasInwardSpecification, isTrue);
@@ -335,6 +346,18 @@ void main() {
       expect(cubit.state.productType, 'PANEL');
       expect(cubit.state.brand, isEmpty);
       expect(cubit.state.wattageOrCap, isEmpty);
+    });
+
+    test('Empty draft clears brand and wattage back to unselected', () {
+      final restored = ContinuousScannerState.fromDraft(const {
+        'mode': 'inward',
+        'batch': 'nonDcrPallet',
+        'brand': 'APS',
+        'capacity': '545W',
+        'items': [],
+      });
+      expect(restored.brand, isEmpty);
+      expect(restored.wattageOrCap, isEmpty);
     });
 
     test('Catalog refresh invalidates a draft without changing its serials', () {
@@ -406,7 +429,7 @@ void main() {
       cubit.setBrand('Waaree');
       cubit.setWattageOrCap('540W');
 
-      await cubit.processBarcode('TEST_PANEL_SERIAL_01');
+      await cubit.processBarcode('WS10269078663560');
       expect(cubit.state.stagingItems.length, 1);
       expect(cubit.state.stagingItems.first['itemType'], 'PANEL');
       expect(cubit.state.stagingItems.first['dcrType'], 'DCR');

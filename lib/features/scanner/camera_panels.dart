@@ -548,6 +548,9 @@ Widget buildLatestScannedCard({
   final isPanel = (item['itemType'] as String? ?? 'PANEL') == 'PANEL';
   final isProvisional = item['status'] == 'PROVISIONAL';
   final isVerifying = item['status'] == 'VERIFYING';
+  final formatWarning = item['formatWarning'] as String?;
+  final hasFormatWarning =
+      !isVerifying && !isProvisional && formatWarning != null;
 
   final details = <String>[];
   if (brand.isNotEmpty) details.add(brand);
@@ -563,7 +566,7 @@ Widget buildLatestScannedCard({
 
   final statusColor = isVerifying
       ? AppColors.dark.inwardText
-      : isProvisional
+      : (isProvisional || hasFormatWarning)
           ? AppColors.dark.warning
           : AppColors.dark.accentText;
 
@@ -595,7 +598,9 @@ Widget buildLatestScannedCard({
                   ),
                 )
               : Icon(
-                  isProvisional ? LucideIcons.alertTriangle : LucideIcons.check,
+                  (isProvisional || hasFormatWarning)
+                      ? LucideIcons.alertTriangle
+                      : LucideIcons.check,
                   color: statusColor,
                   size: 16,
                 ),
@@ -627,6 +632,17 @@ Widget buildLatestScannedCard({
                   fontWeight: FontWeight.w500,
                 ),
               ),
+              if (hasFormatWarning) ...[
+                const SizedBox(height: 3),
+                Text(
+                  formatWarning,
+                  style: TextStyle(
+                    color: AppColors.dark.warning,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

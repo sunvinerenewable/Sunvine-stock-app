@@ -73,7 +73,10 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
       _verificationQueue.length + _activeVerifications;
 
   @override
-  bool get isLocked => state.isSaving || state.showMergeDialog;
+  bool get isLocked =>
+      state.isSaving ||
+      state.showMergeDialog ||
+      state.pendingFormatWarning != null;
 
   bool get hasPendingOutwardDispatch => _supabaseService.hasPendingOutwardDispatch;
 
@@ -104,15 +107,19 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
   void onChange(Change<ContinuousScannerState> change) {
     super.onChange(change);
 
-    // Auto-dismiss scan alerts after 4 seconds once read
+    // Auto-dismiss non-error scan alerts after 4 seconds once read
     if (change.nextState.lastAlert != null &&
         change.nextState.lastAlert != change.currentState.lastAlert) {
       _alertDismissTimer?.cancel();
-      _alertDismissTimer = Timer(const Duration(seconds: 4), () {
-        if (!isClosed && state.lastAlert != null) {
-          emit(state.copyWith(clearAlert: true));
-        }
-      });
+      if (change.nextState.lastAlert!.type != AlertType.error) {
+        _alertDismissTimer = Timer(const Duration(seconds: 4), () {
+          if (!isClosed &&
+              state.lastAlert != null &&
+              state.lastAlert!.type != AlertType.error) {
+            emit(state.copyWith(clearAlert: true));
+          }
+        });
+      }
     }
 
     if (change.nextState.hasSameDraftAs(change.currentState)) return;
@@ -156,7 +163,8 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
         challanNo: '',
         vehicleNo: '',
         location: '',
-        clearAlert: true));
+        clearAlert: true,
+        clearPendingFormatWarning: true));
   }
 
   void setInwardSubBatch(InwardSubBatch sub) {
@@ -193,18 +201,11 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
   }
 
   void setBrand(String name) {
-    if (!_canEditTray ||
-        (name == state.brand && state.hasInwardSpecification)) {
-      return;
-    }
+    if (!_canEditTray || name == state.brand) return;
     final brand =
         BrandService().getBrandByName(name, productType: state.productType);
     if (brand == null) return;
-    final options = brand.wattagesForProduct(state.productType);
-    final wattage = options.contains(brand.defaultCapacity)
-        ? brand.defaultCapacity
-        : options.firstOrNull ?? '';
-    _selectSpecification(brand, wattage);
+    _selectSpecification(brand, '');
   }
 
   void setWattageOrCap(String wattage) {
@@ -269,6 +270,20 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
   Future<void> processBarcode(String rawCode, {String? replaceId}) =>
       _barcodeVerification.processBarcode(rawCode, replaceId: replaceId);
 
+  Future<void> resolvePendingFormatWarning({required bool keep}) async {
+    final warning = state.pendingFormatWarning;
+    if (warning == null || isClosed) return;
+    emit(state.copyWith(clearPendingFormatWarning: true));
+    if (keep) {
+      await _barcodeVerification.processBarcode(
+        warning.rawCode,
+        replaceId: warning.replaceId,
+        allowFormatWarning: true,
+        formatWarnings: warning.warningsByNorm,
+      );
+    }
+  }
+
   void removeItem(String id) {
     if (!_canEditTray) return;
     _verificationQueue.removeWhere((t) => t.norm == id);
@@ -286,7 +301,11 @@ class ContinuousScannerCubit extends Cubit<ContinuousScannerState>
     _inFlightVerifications.clear();
     _lastScannedTime.clear();
     _soundService.playItemRemoved();
-    emit(state.copyWith(stagingItems: [], clearAlert: true));
+    emit(state.copyWith(
+      stagingItems: [],
+      clearAlert: true,
+      clearPendingFormatWarning: true,
+    ));
   }
 
   void openInwardSummaryModal() => _stockSubmission.openInwardSummaryModal();

@@ -216,17 +216,18 @@ class PendingSubmissionStore {
         throw const ScopedStockException(
             'Your session expired. Sign in again before retrying.');
       }
-      if (error.code == '42501' ||
-          error.message
-              .toLowerCase()
-              .contains('active scanner account required') ||
-          error.message.toLowerCase().contains('deactivated')) {
+      final messageLower = error.message.toLowerCase();
+      if (messageLower.contains('active scanner account required') ||
+          messageLower.contains('deactivated')) {
         try {
           final client = getAuthenticatedClient();
           await client.auth.signOut();
         } catch (_) {}
         throw const ScopedStockException(
             'Your scanner account is deactivated. Contact your administrator.');
+      }
+      if (error.code == '42501') {
+        throw ScopedStockException(error.message);
       }
       if (error.code == 'P0001') {
         throw ScopedStockException(error.message);

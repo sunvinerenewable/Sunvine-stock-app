@@ -317,6 +317,12 @@ class _BatchEditSheetState extends State<_BatchEditSheet> {
                 if (list.isNotEmpty && !list.any((b) => b.name == _brand)) {
                   _brand = list.first.name;
                 }
+                final b =
+                    BrandService().getBrandByName(_brand, productType: v);
+                final watts = b?.wattagesForProduct(v) ?? [];
+                if (watts.isNotEmpty && !watts.contains(_wattage)) {
+                  _wattage = watts.first;
+                }
               }),
               onBrandChanged: (v) => setState(() {
                 _brand = v;
@@ -555,6 +561,16 @@ class _ItemEditSheetState extends State<_ItemEditSheet> {
               onItemTypeChanged: (v) => setState(() {
                 _itemType = v;
                 if (v == 'INVERTER') _dcrType = 'NON_DCR';
+                final list = BrandService().brandsFor(v);
+                if (list.isNotEmpty && !list.any((b) => b.name == _brand)) {
+                  _brand = list.first.name;
+                }
+                final b =
+                    BrandService().getBrandByName(_brand, productType: v);
+                final watts = b?.wattagesForProduct(v) ?? [];
+                if (watts.isNotEmpty && !watts.contains(_wattage)) {
+                  _wattage = watts.first;
+                }
               }),
               onBrandChanged: (v) => setState(() {
                 _brand = v;
@@ -610,6 +626,13 @@ class _ItemEditSheetState extends State<_ItemEditSheet> {
               onPressed: _saving || !_hasChanges
                   ? null
                   : () async {
+                      final trimmedSerial = _serialCtrl.text.trim();
+                      if (trimmedSerial.isEmpty) {
+                        setState(() {
+                          _errorText = 'Serial number cannot be empty.';
+                        });
+                        return;
+                      }
                       setState(() {
                         _saving = true;
                         _errorText = null;
@@ -617,7 +640,7 @@ class _ItemEditSheetState extends State<_ItemEditSheet> {
                       try {
                         await widget.service.updateStockItem(
                           stockId: widget.stockId,
-                          serialRaw: _serialCtrl.text,
+                          serialRaw: trimmedSerial,
                           brand: _brand,
                           itemType: _itemType,
                           wattageOrCapacity: _wattage,

@@ -811,7 +811,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
       backgroundColor: colors.bgGrouped,
-      extendBody: true,
+      extendBody: false,
       drawer: Drawer(
         backgroundColor: colors.bgCell,
         child: SafeArea(
@@ -983,13 +983,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         surfaceTintColor: Colors.transparent,
         backgroundColor: colors.bgGrouped,
         foregroundColor: colors.label,
-        systemOverlayStyle: Theme.of(context).brightness == Brightness.dark
-            ? SystemUiOverlayStyle.light.copyWith(
-                statusBarColor: Colors.transparent,
-              )
-            : SystemUiOverlayStyle.dark.copyWith(
-                statusBarColor: Colors.transparent,
-              ),
+        systemOverlayStyle:
+            AppTheme.systemOverlayStyle(Theme.of(context).brightness),
         leading: Builder(
           builder: (drawerContext) => IconButton(
             tooltip: 'Menu',
@@ -1058,38 +1053,48 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       ),
       bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
           ? null
-          : SafeArea(
-              top: false,
-              minimum: EdgeInsets.only(
-                bottom: AppTheme.bottomBarClearance(
-                  context,
-                  extra: 12.0,
-                  minClearance: 24.0,
+          : ColoredBox(
+              color: colors.bgGrouped,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: colors.separator, width: 0.5),
+                  ),
                 ),
-              ),
-              child: BlocSelector<ContinuousScannerCubit,
-                  ContinuousScannerState, int>(
-                selector: (state) => state.stagingItems.length,
-                builder: (context, stagingCount) {
-                  return BottomNavDock(
-                    activeIndex: _activeTab,
-                    stagingCount: stagingCount,
-                    onIndexChanged: (idx) {
-                      if (idx == _activeTab) return;
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      setState(() => _activeTab = idx);
-                      if (reduceMotion) {
-                        _pageController.jumpToPage(idx);
-                      } else {
-                        _pageController.animateToPage(
-                          idx,
-                          duration: const Duration(milliseconds: 240),
-                          curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-                        );
-                      }
+                child: SafeArea(
+                  top: false,
+                  minimum: EdgeInsets.only(
+                    bottom: AppTheme.bottomBarClearance(
+                      context,
+                      extra: 0.0,
+                      minClearance: 10.0,
+                    ),
+                  ),
+                  child: BlocSelector<ContinuousScannerCubit,
+                      ContinuousScannerState, int>(
+                    selector: (state) => state.stagingItems.length,
+                    builder: (context, stagingCount) {
+                      return BottomNavDock(
+                        activeIndex: _activeTab,
+                        stagingCount: stagingCount,
+                        onIndexChanged: (idx) {
+                          if (idx == _activeTab) return;
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          setState(() => _activeTab = idx);
+                          if (reduceMotion) {
+                            _pageController.jumpToPage(idx);
+                          } else {
+                            _pageController.animateToPage(
+                              idx,
+                              duration: const Duration(milliseconds: 240),
+                              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                            );
+                          }
+                        },
+                      );
                     },
-                  );
-                },
+                  ),
+                ),
               ),
             ),
     );

@@ -436,7 +436,7 @@ bool doesBarcodeTouchGuide({
     return false;
   }
 
-  final allowedRect = guideRect.inflate(8.0);
+  final allowedRect = guideRect;
   if (corners.length == 1) {
     return allowedRect.contains(corners.first);
   }
@@ -475,8 +475,11 @@ bool isBarcodeInGuide({
     return false;
   }
 
-  // All corners of the barcode must be inside the guide reticle (+4px margin for border stroke)
-  final allowedRect = guideRect.inflate(4.0);
+  // All corners of the barcode must sit strictly inside the white guide box.
+  final allowedRect = guideRect.deflate(8.0);
+  if (allowedRect.isEmpty) {
+    return false;
+  }
   for (final corner in corners) {
     if (!allowedRect.contains(corner)) {
       return false;

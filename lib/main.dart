@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -100,9 +101,11 @@ class _AppBootstrapState extends State<_AppBootstrap> {
               darkTheme: AppTheme.darkTheme,
               themeMode: mode,
               home: const Scaffold(
-                body: Center(
-                  child: Text(
-                      'Could not start the scanner. Reopen the app to retry.'),
+                body: SafeArea(
+                  child: Center(
+                    child: Text(
+                        'Could not start the scanner. Reopen the app to retry.'),
+                  ),
                 ),
               ),
             );
@@ -349,12 +352,18 @@ class _SunvineScannerAppState extends State<SunvineScannerApp> {
         darkTheme: AppTheme.darkTheme,
         themeMode: mode,
         scrollBehavior: const AppScrollBehavior(),
-        builder: buildPhysicalKeyboardFallback,
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: AppTheme.systemOverlayStyle(Theme.of(context).brightness),
+          child: buildPhysicalKeyboardFallback(context, child),
+        ),
       home: database == null
           ? const Scaffold(
-              body: Center(
-                  child:
-                      Text('Configure the Supabase project before starting.')))
+              body: SafeArea(
+                child: Center(
+                    child: Text(
+                        'Configure the Supabase project before starting.')),
+              ),
+            )
           : StreamBuilder<AuthState>(
               stream: database.auth.onAuthStateChange,
               builder: (context, snapshot) {

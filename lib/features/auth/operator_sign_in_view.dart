@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sunvine_scanner/app/theme.dart';
@@ -93,6 +94,9 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
         }
       }
     } catch (_) {
+      try {
+        await widget.client.auth.signOut();
+      } catch (_) {}
       if (mounted) {
         setState(() =>
             _error = 'Sign-in failed. Check your credentials and connection.');
@@ -104,8 +108,10 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.surfaceLight,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyle(Brightness.light),
+      child: Scaffold(
+        backgroundColor: AppTheme.surfaceLight,
       body: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
         child: SafeArea(
@@ -132,6 +138,7 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

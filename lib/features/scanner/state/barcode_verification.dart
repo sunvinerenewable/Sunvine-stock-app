@@ -4,6 +4,7 @@ import 'package:sunvine_scanner/core/feedback/sound_feedback_service.dart';
 import 'package:sunvine_scanner/core/logging/app_logger.dart';
 import 'package:sunvine_scanner/data/services/supabase_service.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
+import 'package:sunvine_scanner/features/scanner/state/serial_format_validator.dart';
 
 class ScanFeedback {
   bool successPlayed = false;
@@ -66,12 +67,27 @@ class BarcodeVerification {
     return serial.startsWith('https://') || serial.startsWith('http://');
   }
 
-  Future<void> processBarcode(String rawCode, {String? replaceId}) async {
+  Future<void> processBarcode(
+    String rawCode, {
+    String? replaceId,
+    bool allowFormatWarning = false,
+    Map<String, String> formatWarnings = const {},
+  }) async {
     final scan = AppLogger.current ?? AppLogger.operation();
-    await scan.run(() => _processBarcode(rawCode, replaceId));
+    await scan.run(() => _processBarcode(
+          rawCode,
+          replaceId,
+          allowFormatWarning: allowFormatWarning,
+          formatWarnings: formatWarnings,
+        ));
   }
 
-  Future<void> _processBarcode(String rawCode, String? replaceId) async {
+  Future<void> _processBarcode(
+    String rawCode,
+    String? replaceId, {
+    bool allowFormatWarning = false,
+    Map<String, String> formatWarnings = const {},
+  }) async {
     final clean = SupabaseService.sanitizeBarcodePayload(rawCode);
     if (clean.isEmpty ||
         _host.isLocked ||
@@ -117,15 +133,41 @@ class BarcodeVerification {
           LogEvent.scanIntake, LogCategory.scanner, LogOutcome.rejected);
       return;
     }
+    if (!allowFormatWarning && _host.state.scanMode == ScanMode.inward) {
+      final warning = SerialFormatValidator.validateInward(
+        rawCode: rawCode,
+        lines: lines,
+        state: _host.state,
+        normalizeSerial: _host.supabaseService.normalizeSerial,
+        replaceId: replaceId,
+      );
+      if (warning != null) {
+        if (!_host.isClosed) {
+          _host.emit(_host.state.copyWith(
+            pendingFormatWarning: warning,
+            clearAlert: true,
+          ));
+        }
+        await _host.soundService.playErrorWarning();
+        AppLogger.record(
+            LogEvent.scanIntake, LogCategory.scanner, LogOutcome.rejected);
+        return;
+      }
+    }
     _host.activeReads++;
     if (!_host.state.isReading) {
       _host.emit(_host.state.copyWith(isReading: true));
     }
     try {
       if (lines.length > 1) {
-        await _processBatchSerials(lines);
+        await _processBatchSerials(lines, formatWarnings: formatWarnings);
       } else {
-        await _processSingleSerial(lines.first, replaceId);
+        await _processSingleSerial(
+          lines.first,
+          replaceId,
+          formatWarning:
+              formatWarnings[_host.supabaseService.normalizeSerial(lines.first)],
+        );
       }
     } finally {
       _host.activeReads--;
@@ -135,7 +177,10 @@ class BarcodeVerification {
     }
   }
 
-  Future<void> _processBatchSerials(List<String> lines) async {
+  Future<void> _processBatchSerials(
+    List<String> lines, {
+    Map<String, String> formatWarnings = const {},
+  }) async {
     final uniqueRaws = <String>[];
     final seen = <String>{};
     for (final raw in lines) {
@@ -156,9 +201,10 @@ class BarcodeVerification {
     int duplicateCount = 0;
     for (final raw in uniqueRaws) {
       final norm = _host.supabaseService.normalizeSerial(raw);
-      if (existingNorms.contains(_traySerialKey(norm)) ||
+      final key = _traySerialKey(norm);
+      if (existingNorms.contains(key) ||
           _host.pendingSerials.contains(norm) ||
-          _host.inFlightVerifications.contains(norm)) {
+          _host.inFlightVerifications.contains(key)) {
         duplicateCount++;
       } else {
         toCheck.add({'raw': raw, 'norm': norm});
@@ -222,9 +268,10 @@ class BarcodeVerification {
       final raw = e['raw']!;
       final norm = e['norm']!;
       _host.lastScannedTime[norm] = nowMs;
-      _host.inFlightVerifications.add(norm);
+      _host.inFlightVerifications.add(_traySerialKey(norm));
 
       if (_host.state.scanMode == ScanMode.inward) {
+        final warningLabel = formatWarnings[norm];
         validItems.add({
           'id': norm,
           'rawSerial': raw,
@@ -236,6 +283,7 @@ class BarcodeVerification {
           'dcrType': dcr,
           'scannedAt': DateTime.now().toIso8601String(),
           'status': 'VERIFYING',
+          if (warningLabel != null) 'formatWarning': warningLabel,
         });
       } else {
         validItems.add({
@@ -270,7 +318,11 @@ class BarcodeVerification {
     pumpVerificationQueue();
   }
 
-  Future<void> _processSingleSerial(String raw, String? replaceId) async {
+  Future<void> _processSingleSerial(
+    String raw,
+    String? replaceId, {
+    String? formatWarning,
+  }) async {
     final norm = _host.supabaseService.normalizeSerial(raw);
     if (_traySerialKey(norm).isEmpty) return;
 
@@ -286,11 +338,12 @@ class BarcodeVerification {
     _host.lastScannedTime[norm] = nowMs;
 
     // Duplicate check in staging tray or in-flight verification
+    final trayKey = _traySerialKey(norm);
     final exists = _host.state.stagingItems.any((i) =>
         i['id'] != replaceId &&
-        _traySerialKey(i['serialNormalized'] as String) == _traySerialKey(norm));
+        _traySerialKey(i['serialNormalized'] as String) == trayKey);
     if (exists ||
-        (replaceId == null && _host.inFlightVerifications.contains(norm))) {
+        (replaceId == null && _host.inFlightVerifications.contains(trayKey))) {
       AppLogger.record(
           LogEvent.scanIntake, LogCategory.scanner, LogOutcome.duplicate);
       await _host.soundService.playErrorWarning();
@@ -337,6 +390,7 @@ class BarcodeVerification {
             'dcrType': dcr,
             'scannedAt': DateTime.now().toIso8601String(),
             'status': 'VERIFYING',
+            if (formatWarning != null) 'formatWarning': formatWarning,
           }
         : {
             'id': norm,
@@ -350,7 +404,11 @@ class BarcodeVerification {
             'status': 'VERIFYING',
           };
 
-    _host.inFlightVerifications.add(norm);
+    if (replaceId != null) {
+      _host.verificationQueue.removeWhere((t) => t.norm == replaceId);
+      _host.inFlightVerifications.remove(_traySerialKey(replaceId));
+    }
+    _host.inFlightVerifications.add(trayKey);
     _host.verificationQueue.add(VerificationTask(
       norm: norm,
       raw: raw,
@@ -392,14 +450,14 @@ class BarcodeVerification {
         AppLogger.record(LogEvent.scanVerification, LogCategory.scanner,
             LogOutcome.stale,
             operation: task.trace, timed: true);
-        _host.inFlightVerifications.remove(task.norm);
+        _host.inFlightVerifications.remove(_traySerialKey(task.norm));
         continue;
       }
 
       _host.activeVerifications++;
       task.trace.run(() => _processVerificationTask(task)).whenComplete(() {
         _host.activeVerifications--;
-        _host.inFlightVerifications.remove(task.norm);
+        _host.inFlightVerifications.remove(_traySerialKey(task.norm));
         if (!_host.isClosed) pumpVerificationQueue();
       });
     }
@@ -563,6 +621,20 @@ class BarcodeVerification {
               message: '⚠️ Offline: Staged ${task.norm} as PROVISIONAL.',
             ),
           ));
+        } else if (check['status'] == 'AMBIGUOUS') {
+          outcome = LogOutcome.rejected;
+          final updated = _host.state.stagingItems
+              .where((i) => i['id'] != task.norm)
+              .toList();
+          _host.emit(_host.state.copyWith(
+            stagingItems: updated,
+            lastAlert: ScanAlert(
+              type: AlertType.error,
+              message:
+                  'Multiple stock matches found for ${task.norm}. Verify the brand before dispatching.',
+            ),
+          ));
+          await _host.soundService.playErrorWarning();
         } else {
           outcome = LogOutcome.rejected;
           final updated = _host.state.stagingItems
@@ -582,6 +654,31 @@ class BarcodeVerification {
       outcome = LogOutcome.failed;
       level = LogLevel.error;
       error = e;
+      if (!_host.isClosed &&
+          task.generation == _host.batchGeneration &&
+          task.mode == _host.state.scanMode) {
+        final itemIndex =
+            _host.state.stagingItems.indexWhere((i) => i['id'] == task.norm);
+        if (itemIndex != -1 &&
+            _host.state.stagingItems[itemIndex]['status'] == 'VERIFYING') {
+          final updated =
+              List<Map<String, dynamic>>.from(_host.state.stagingItems);
+          final isOutward = task.mode == ScanMode.outward;
+          updated[itemIndex] = {
+            ...updated[itemIndex],
+            'status': isOutward ? 'PROVISIONAL' : 'AVAILABLE',
+          };
+          _host.emit(_host.state.copyWith(
+            stagingItems: updated,
+            lastAlert: ScanAlert(
+              type: AlertType.warning,
+              message: isOutward
+                  ? 'Verification failed for ${task.norm}. Staged as PROVISIONAL.'
+                  : 'Verification unavailable for ${task.norm}. Verify before saving.',
+            ),
+          ));
+        }
+      }
     } finally {
       AppLogger.record(LogEvent.scanVerification, LogCategory.scanner, outcome,
           level: level, error: error, timed: true);

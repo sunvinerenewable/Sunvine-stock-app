@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -551,17 +552,36 @@ class AppTheme {
     return math.max(systemBottom + extra, minClearance);
   }
 
-  /// Bottom scroll clearance for content passing beneath the floating dock.
+  /// Opaque status and navigation bar style matching the active app theme.
   ///
-  /// When `Scaffold(extendBody: true)` already includes the dock's height in
-  /// `MediaQuery.padding.bottom`, only a small breathing margin is needed so
-  /// the bottom of scrollable pages doesn't end with an oversized blank gap.
+  /// Android 15+ enforces edge-to-edge and ignores native bar colors, so
+  /// callers must also paint opaque themed surfaces behind `SafeArea` insets.
+  static SystemUiOverlayStyle systemOverlayStyle(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final palette = isDark ? AppColors.dark : AppColors.light;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: palette.bgGrouped,
+      statusBarIconBrightness: iconBrightness,
+      statusBarBrightness: brightness,
+      systemNavigationBarColor: palette.bgGrouped,
+      systemNavigationBarDividerColor: palette.separator,
+      systemNavigationBarIconBrightness: iconBrightness,
+      systemNavigationBarContrastEnforced: false,
+      systemStatusBarContrastEnforced: false,
+    );
+  }
+
+  /// Bottom scroll clearance for content above the bottom navigation dock.
+  ///
+  /// When `extendBody` is false, the dock already consumes the bottom safe area
+  /// inset, so only a small breathing margin is needed inside scroll views.
   static double floatingDockClearance(BuildContext context) {
     final media = MediaQuery.of(context);
-    if (media.padding.bottom >= 72.0) {
-      return media.padding.bottom + 16.0;
+    if (media.padding.bottom > 0) {
+      return media.padding.bottom + AppSpace.md;
     }
-    return bottomBarClearance(context, extra: 8.0, minClearance: 16.0) + 66.0;
+    return AppSpace.lg;
   }
 
   static ThemeData get lightTheme => _buildTheme(Brightness.light);

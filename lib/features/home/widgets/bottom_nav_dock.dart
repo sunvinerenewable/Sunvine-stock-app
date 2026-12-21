@@ -32,7 +32,7 @@ class BottomNavDock extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.only(
               top: 6,
-              bottom: 8,
+              bottom: 6,
               left: isCompact ? 14 : 20,
               right: isCompact ? 14 : 20,
             ),

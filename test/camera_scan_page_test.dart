@@ -500,6 +500,32 @@ void main() {
       expect(inGuide, isFalse);
     });
 
+    test('rejects barcode touching the white guide border or slightly outside',
+        () {
+      // guideRect y in [208, 432]; with preview scale 0.625, y=336 maps to widget y=210
+      // (2dp inside the outer border, within the 8dp border-stroke deflate margin).
+      const borderTouching = Barcode(
+        rawValue: 'MS2699991A9001',
+        format: BarcodeFormat.code128,
+        corners: [
+          Offset(340, 336),
+          Offset(420, 336),
+          Offset(420, 500),
+          Offset(340, 500),
+        ],
+      );
+
+      expect(
+        isBarcodeInGuide(
+          barcode: borderTouching,
+          guideRect: guideRect,
+          widgetSize: widgetSize,
+          previewSize: previewSize,
+        ),
+        isFalse,
+      );
+    });
+
     testWidgets(
         'two similarly centered barcodes trigger ambiguity without submitting',
         (tester) async {

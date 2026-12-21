@@ -241,7 +241,7 @@ Widget buildInwardConfig({
             final currentWattage =
                 items.contains(state.wattageOrCap) ? state.wattageOrCap : null;
             final wattField = AppDropdown<String>(
-              key: ValueKey('${state.productType}_$currentWattage'),
+              key: ValueKey('${state.productType}_${brand?.name}_$currentWattage'),
               label: isInv ? 'Capacity' : 'Watt Pick',
               hint: isInv ? 'Select kW' : 'Select watt',
               value: currentWattage,

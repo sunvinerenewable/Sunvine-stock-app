@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:sunvine_scanner/data/services/brand_service.dart';
 import 'package:sunvine_scanner/data/models/dispatch_session_model.dart';
+import 'package:sunvine_scanner/features/scanner/state/serial_format_validator.dart';
 
 enum ScanMode { inward, outward }
 
@@ -42,6 +43,7 @@ class ContinuousScannerState extends Equatable {
   final String inwardBatchCode;
   final bool showOutwardSummaryModal;
   final String outwardDispatchCode;
+  final SerialFormatWarning? pendingFormatWarning;
 
   int? get inwardWatts {
     final match =
@@ -112,6 +114,7 @@ class ContinuousScannerState extends Equatable {
     this.inwardBatchCode = '',
     this.showOutwardSummaryModal = false,
     this.outwardDispatchCode = '',
+    this.pendingFormatWarning,
   });
 
   factory ContinuousScannerState.fromDraft(Map<String, dynamic> draft) {
@@ -123,14 +126,26 @@ class ContinuousScannerState extends Equatable {
     final isInv = subBatch == InwardSubBatch.inverter;
     final isDcr = subBatch == InwardSubBatch.dcrPallet;
 
+    final modeStr = draft['mode'] as String? ?? 'inward';
+    final rawItems = draft['items'];
+    final items = rawItems is List
+        ? rawItems
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : const <Map<String, dynamic>>[];
+
     return ContinuousScannerState(
-      scanMode: ScanMode.values.byName(draft['mode'] as String? ?? 'inward'),
+      scanMode: ScanMode.values.firstWhere(
+        (e) => e.name == modeStr,
+        orElse: () => ScanMode.inward,
+      ),
       inwardSubBatch: subBatch,
       productType:
           draft['productType'] as String? ?? (isInv ? 'INVERTER' : 'PANEL'),
       dcrType: draft['dcrType'] as String? ?? (isDcr ? 'DCR' : 'NON_DCR'),
-      brand: draft['brand'] as String? ?? '',
-      wattageOrCap: draft['capacity'] as String? ?? '',
+      brand: items.isEmpty ? '' : (draft['brand'] as String? ?? ''),
+      wattageOrCap: items.isEmpty ? '' : (draft['capacity'] as String? ?? ''),
       supplierName: draft['supplier'] as String? ?? '',
       customerName: draft['customer'] as String? ?? '',
       challanNo: draft['challan'] as String? ?? '',
@@ -138,8 +153,7 @@ class ContinuousScannerState extends Equatable {
       remarks: draft['remarks'] as String? ?? '',
       location: draft['location'] as String? ?? '',
       palletCapacity: draft['palletCapacity'] as int? ?? (isInv ? 50 : 36),
-      stagingItems:
-          (draft['items'] as List?)?.cast<Map<String, dynamic>>() ?? const [],
+      stagingItems: items,
     );
   }
 
@@ -201,6 +215,8 @@ class ContinuousScannerState extends Equatable {
     String? inwardBatchCode,
     bool? showOutwardSummaryModal,
     String? outwardDispatchCode,
+    SerialFormatWarning? pendingFormatWarning,
+    bool clearPendingFormatWarning = false,
   }) {
     return ContinuousScannerState(
       scanMode: scanMode ?? this.scanMode,
@@ -229,6 +245,9 @@ class ContinuousScannerState extends Equatable {
       showOutwardSummaryModal:
           showOutwardSummaryModal ?? this.showOutwardSummaryModal,
       outwardDispatchCode: outwardDispatchCode ?? this.outwardDispatchCode,
+      pendingFormatWarning: clearPendingFormatWarning
+          ? null
+          : (pendingFormatWarning ?? this.pendingFormatWarning),
     );
   }
 
@@ -257,5 +276,6 @@ class ContinuousScannerState extends Equatable {
         inwardBatchCode,
         showOutwardSummaryModal,
         outwardDispatchCode,
+        pendingFormatWarning,
       ];
 }

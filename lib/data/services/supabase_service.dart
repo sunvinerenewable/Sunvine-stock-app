@@ -122,14 +122,16 @@ class SupabaseService {
       var res = await query
           .eq('serial_raw', norm)
           .neq('status', 'DELETED')
+          .isFilter('deleted_at', null)
           .limit(2);
-      final key = canonicalSerialKey(rawSerial);
+      final key = canonicalSerialKey(norm);
       if (res.isEmpty && key.isNotEmpty) {
         res = await _authenticatedClient
             .from(SupabaseConfig.tableInventoryStock)
             .select()
             .eq('serial_normalized', key)
             .neq('status', 'DELETED')
+            .isFilter('deleted_at', null)
             .limit(2);
       }
       final slow = operation.elapsedMs >= 2000;
@@ -174,7 +176,7 @@ class SupabaseService {
     String? batchCode,
     String? remarks,
   }) async {
-    final supplier = supplierName == 'Direct Inward'
+    final supplier = supplierName.trim().toLowerCase() == 'direct inward'
         ? null
         : await _findParty(supplierName, ['SUPPLIER']);
     final result = await _submit('commit_inward_batch', {
@@ -232,6 +234,11 @@ class SupabaseService {
         expectedCount: items.length, expectedSessionId: sessionId);
   }
 
+  static String _escapeLikePattern(String value) => value
+      .replaceAll(r'\', r'\\')
+      .replaceAll('%', r'\%')
+      .replaceAll('_', r'\_');
+
   Future<String> _findParty(String name, List<String> types) async {
     final clean = name.trim();
     if (clean.isEmpty) {
@@ -241,7 +248,7 @@ class SupabaseService {
     final rows = await client
         .from(SupabaseConfig.tableParties)
         .select('id')
-        .ilike('name', clean)
+        .ilike('name', _escapeLikePattern(clean))
         .inFilter('type', types)
         .limit(5);
     if (rows.isNotEmpty) {
@@ -344,7 +351,7 @@ class SupabaseService {
       final existing = await client
           .from(SupabaseConfig.tableParties)
           .select('id')
-          .ilike('name', clean)
+          .ilike('name', _escapeLikePattern(clean))
           .eq('type', 'SUPPLIER')
           .maybeSingle();
       if (existing == null) {

@@ -66,9 +66,9 @@ private fun computeUprightCrop(
     val guideRight = (scanRegion.right * widgetW - offsetX) / scale
     val guideBottom = (scanRegion.bottom * widgetH - offsetY) / scale
 
-    // Add 12% quiet-zone padding around the guide box so edge barcodes decode cleanly.
-    val padX = (guideRight - guideLeft) * 0.12f
-    val padY = (guideBottom - guideTop) * 0.12f
+    // Add 25% quiet-zone padding (min 48px) around the guide box so edge barcodes decode cleanly.
+    val padX = maxOf((guideRight - guideLeft) * 0.25f, 48f)
+    val padY = maxOf((guideBottom - guideTop) * 0.25f, 48f)
 
     val left = ((guideLeft - padX).toInt() and 1.inv()).coerceIn(0, uprightWidth - 2)
     val top = ((guideTop - padY).toInt() and 1.inv()).coerceIn(0, uprightHeight - 2)
@@ -191,7 +191,7 @@ private fun buildCroppedNv21Input(
     return input to mapRawToAdjustedUpright(bounds, rawW, rawH, rotation)
 }
 
-private const val CROP_QUIET_ZONE_PX = 12.0
+private const val CROP_QUIET_ZONE_PX = 24.0
 private val AIM_PREFIX_REGEX = Regex("^(?:\\][A-Za-z][0-9])+")
 
 private fun isClippedByCrop(
@@ -223,47 +223,51 @@ internal fun processBarcodeImageProxy(
         imageProxy.close()
         return
     }
-    val rotation = imageProxy.imageInfo.rotationDegrees
-    val uprightWidth = if (rotation == 90 || rotation == 270) imageProxy.height else imageProxy.width
-    val uprightHeight = if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height
+    try {
+        val rotation = imageProxy.imageInfo.rotationDegrees
+        val uprightWidth = if (rotation == 90 || rotation == 270) imageProxy.height else imageProxy.width
+        val uprightHeight = if (rotation == 90 || rotation == 270) imageProxy.width else imageProxy.height
 
-    val requestedCrop = computeUprightCrop(scanRegion, uprightWidth, uprightHeight)
-    val cropped = requestedCrop?.let { buildCroppedNv21Input(imageProxy, it, rotation) }
-    val inputImage = cropped?.first ?: InputImage.fromMediaImage(mediaImage, rotation)
-    val adjustedCrop = cropped?.second
-    val offsetX = adjustedCrop?.left?.toDouble() ?: 0.0
-    val offsetY = adjustedCrop?.top?.toDouble() ?: 0.0
+        val requestedCrop = computeUprightCrop(scanRegion, uprightWidth, uprightHeight)
+        val cropped = requestedCrop?.let { buildCroppedNv21Input(imageProxy, it, rotation) }
+        val inputImage = cropped?.first ?: InputImage.fromMediaImage(mediaImage, rotation)
+        val adjustedCrop = cropped?.second
+        val offsetX = adjustedCrop?.left?.toDouble() ?: 0.0
+        val offsetY = adjustedCrop?.top?.toDouble() ?: 0.0
 
-    barcodeScanner.process(inputImage)
-        .addOnSuccessListener { barcodes ->
-            if (!isActive() || barcodes.isEmpty()) return@addOnSuccessListener
-            val mapped = barcodes.mapNotNull { barcode ->
-                val raw = barcode.rawValue
-                    ?.trim()
-                    ?.replace(AIM_PREFIX_REGEX, "")
-                    ?.trim()
-                    ?: return@mapNotNull null
-                if (raw.isBlank()) return@mapNotNull null
-                if (adjustedCrop != null &&
-                    isClippedByCrop(barcode.cornerPoints, adjustedCrop.width, adjustedCrop.height)
-                ) {
-                    return@mapNotNull null
+        barcodeScanner.process(inputImage)
+            .addOnSuccessListener { barcodes ->
+                if (!isActive() || barcodes.isEmpty()) return@addOnSuccessListener
+                val mapped = barcodes.mapNotNull { barcode ->
+                    val raw = barcode.rawValue
+                        ?.trim()
+                        ?.replace(AIM_PREFIX_REGEX, "")
+                        ?.trim()
+                        ?: return@mapNotNull null
+                    if (raw.isBlank()) return@mapNotNull null
+                    if (adjustedCrop != null &&
+                        isClippedByCrop(barcode.cornerPoints, adjustedCrop.width, adjustedCrop.height)
+                    ) {
+                        return@mapNotNull null
+                    }
+                    val corners = barcode.cornerPoints?.map { pt ->
+                        listOf(pt.x.toDouble() + offsetX, pt.y.toDouble() + offsetY)
+                    } ?: emptyList()
+                    mapOf("rawValue" to raw, "format" to barcode.format, "corners" to corners)
                 }
-                val corners = barcode.cornerPoints?.map { pt ->
-                    listOf(pt.x.toDouble() + offsetX, pt.y.toDouble() + offsetY)
-                } ?: emptyList()
-                mapOf("rawValue" to raw, "format" to barcode.format, "corners" to corners)
-            }
-            if (mapped.isNotEmpty()) {
-                onBarcodes(
-                    mapOf(
-                        "type" to "barcodes",
-                        "width" to uprightWidth.toDouble(),
-                        "height" to uprightHeight.toDouble(),
-                        "barcodes" to mapped,
+                if (mapped.isNotEmpty()) {
+                    onBarcodes(
+                        mapOf(
+                            "type" to "barcodes",
+                            "width" to uprightWidth.toDouble(),
+                            "height" to uprightHeight.toDouble(),
+                            "barcodes" to mapped,
+                        )
                     )
-                )
+                }
             }
-        }
-        .addOnCompleteListener { imageProxy.close() }
+            .addOnCompleteListener { imageProxy.close() }
+    } catch (_: Throwable) {
+        imageProxy.close()
+    }
 }

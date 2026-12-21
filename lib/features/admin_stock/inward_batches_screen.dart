@@ -48,6 +48,7 @@ class _InwardBatchesScreenState extends State<InwardBatchesScreen>
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -120,7 +121,9 @@ class _InwardBatchesScreenState extends State<InwardBatchesScreen>
           ],
         ),
       ),
-      body: _loading
+      body: SafeArea(
+        top: false,
+        child: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? Center(
@@ -172,16 +175,24 @@ class _InwardBatchesScreenState extends State<InwardBatchesScreen>
                       onEdit: null,
                       onDelete: null,
                       onRestore: (b) async {
-                        await _service.restoreStock(
-                          batchId: b.batchId,
-                          reason: 'Restored from Deleted tab',
-                        );
-                        await _reloadAll();
+                        try {
+                          await _service.restoreStock(
+                            batchId: b.batchId,
+                            reason: 'Restored from Deleted tab',
+                          );
+                          await _reloadAll();
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Could not restore batch: $e')),
+                          );
+                        }
                       },
                     ),
                     _AuditLogList(logs: _auditLogs),
                   ],
                 ),
+      ),
     );
   }
 }
@@ -344,13 +355,22 @@ class _BatchItemsSheetState extends State<_BatchItemsSheet> {
   }
 
   Future<void> _loadItems() async {
-    setState(() => _loading = true);
-    final items = await widget.service.fetchBatchItems(widget.batch.batchId);
     if (!mounted) return;
-    setState(() {
-      _items = items;
-      _loading = false;
-    });
+    setState(() => _loading = true);
+    try {
+      final items = await widget.service.fetchBatchItems(widget.batch.batchId);
+      if (!mounted) return;
+      setState(() {
+        _items = items;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load batch items: $e')),
+      );
+    }
   }
 
   @override
@@ -452,12 +472,23 @@ class _BatchItemsSheetState extends State<_BatchItemsSheet> {
                             : isDeleted && item.id != null
                                 ? TextButton(
                                     onPressed: () async {
-                                      await widget.service.restoreStock(
-                                        stockId: item.id,
-                                        reason: 'Restored single item',
-                                      );
-                                      await _loadItems();
-                                      await widget.onMutated();
+                                      try {
+                                        await widget.service.restoreStock(
+                                          stockId: item.id,
+                                          reason: 'Restored single item',
+                                        );
+                                        await _loadItems();
+                                        await widget.onMutated();
+                                      } catch (e) {
+                                        if (!context.mounted) return;
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                                'Could not restore item: $e'),
+                                          ),
+                                        );
+                                      }
                                     },
                                     child: const Text('Restore'),
                                   )

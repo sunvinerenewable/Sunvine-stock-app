@@ -162,6 +162,9 @@ class StagingTrayList extends StatelessWidget {
                 final id = item['id'] as String? ?? serial;
                 final isVerifying = item['status'] == 'VERIFYING';
                 final provisional = item['status'] == 'PROVISIONAL';
+                final formatWarning = item['formatWarning'] as String?;
+                final hasFormatWarning =
+                    !isVerifying && !provisional && formatWarning != null;
                 final brand = item['brand'] as String? ?? '';
                 final watt = item['wattageOrCapacity'] as String? ?? '';
                 final dcr = item['dcrType'] as String? ?? 'DCR';
@@ -201,7 +204,7 @@ class StagingTrayList extends StatelessWidget {
                       radius: 14,
                       backgroundColor: isVerifying
                           ? colors.inwardTint
-                          : provisional
+                          : (provisional || hasFormatWarning)
                               ? colors.warningTint
                               : colors.bgSubtle,
                       child: isVerifying
@@ -213,7 +216,7 @@ class StagingTrayList extends StatelessWidget {
                                 color: colors.inwardText,
                               ),
                             )
-                          : provisional
+                          : (provisional || hasFormatWarning)
                               ? Icon(LucideIcons.alertTriangle,
                                   size: 13, color: colors.warning)
                               : Text(
@@ -236,16 +239,55 @@ class StagingTrayList extends StatelessWidget {
                         color: colors.label,
                       ),
                     ),
-                    subtitle: Text(
-                      subtitleText,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isVerifying
-                            ? colors.inwardText
-                            : provisional
-                                ? colors.warning
-                                : colors.labelSecondary,
-                      ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          subtitleText,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isVerifying
+                                ? colors.inwardText
+                                : provisional
+                                    ? colors.warning
+                                    : colors.labelSecondary,
+                          ),
+                        ),
+                        if (hasFormatWarning) ...[
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.warningTint,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.chip),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.alertTriangle,
+                                  size: 11,
+                                  color: colors.warning,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  formatWarning,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.warning,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     trailing: IconButton(
                       tooltip: 'Remove scan',

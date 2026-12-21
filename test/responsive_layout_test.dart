@@ -214,9 +214,69 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+        expect(scaffold.extendBody, isFalse);
+
+        final pageViewRect = tester.getRect(find.byType(PageView));
         final dockRect = tester.getRect(find.byType(BottomNavDock));
-        expect(dockRect.bottom, lessThanOrEqualTo(780.0 - entry.value - 12.0));
-        expect(dockRect.bottom, lessThanOrEqualTo(780.0 - 24.0));
+        expect(pageViewRect.bottom, lessThanOrEqualTo(dockRect.top));
+        expect(dockRect.bottom, lessThanOrEqualTo(780.0 - entry.value));
+        expect(dockRect.bottom, lessThanOrEqualTo(780.0 - 10.0));
+      },
+    );
+  }
+
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    testWidgets(
+      'MainNavigationScreen uses opaque themed bottom bar surface in ${brightness.name} mode',
+      (tester) async {
+        const size = Size(360, 780);
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final service = MockSupabaseService();
+        final scanner = ContinuousScannerCubit(service);
+        final party = PartyCubit(service);
+        final dashboard = _LayoutDashboardCubit(service);
+        addTearDown(scanner.close);
+        addTearDown(party.close);
+        addTearDown(dashboard.close);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(360, 780),
+                viewPadding: EdgeInsets.only(bottom: 48.0),
+              ),
+              child: MultiBlocProvider(
+                providers: [
+                  RepositoryProvider<SupabaseService>.value(value: service),
+                  BlocProvider.value(value: scanner),
+                  BlocProvider.value(value: party),
+                  BlocProvider<DashboardCubit>.value(value: dashboard),
+                ],
+                child: const MainNavigationScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final expectedColor = brightness == Brightness.dark
+            ? const Color(0xFF000000)
+            : const Color(0xFFF2F2F7);
+        final dockBarFinder = find
+            .ancestor(
+              of: find.byType(BottomNavDock),
+              matching: find.byType(ColoredBox),
+            )
+            .first;
+        final dockContainer = tester.widget<ColoredBox>(dockBarFinder);
+        expect(dockContainer.color, expectedColor);
+        expect(dockContainer.color.a, 1.0);
+        expect(tester.getRect(dockBarFinder).bottom, equals(780.0));
       },
     );
   }

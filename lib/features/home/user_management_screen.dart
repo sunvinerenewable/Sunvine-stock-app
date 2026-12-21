@@ -48,18 +48,14 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       result.sort((a, b) =>
           (a['email'] as String? ?? '').compareTo(b['email'] as String? ?? ''));
       return result;
-    } catch (_) {
-      return const [];
+    } catch (e) {
+      rethrow;
     }
   }
 
   void _showFeedback(String message, {bool isError = false}) {
     if (!mounted) return;
-    final isSuccess = !isError &&
-        !message.toLowerCase().contains('could not') &&
-        !message.toLowerCase().contains('failed') &&
-        !message.toLowerCase().contains('not confirmed') &&
-        !message.toLowerCase().contains('required');
+    final isSuccess = !isError;
 
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -111,11 +107,21 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   Future<void> edit(String action, [Map<String, dynamic>? user]) async {
     if (saving) return;
     final currentUid = widget.client.auth.currentUser?.id;
-    final caller = await widget.client
-        .from('scanner_users')
-        .select('role')
-        .eq('id', currentUid ?? '')
-        .maybeSingle();
+    Map<String, dynamic>? caller;
+    try {
+      caller = await widget.client
+          .from('scanner_users')
+          .select('role')
+          .eq('id', currentUid ?? '')
+          .maybeSingle();
+    } catch (_) {
+      if (!mounted) return;
+      _showFeedback(
+        'Could not verify admin access. Check connection and retry.',
+        isError: true,
+      );
+      return;
+    }
     if (!mounted) return;
     if (caller?['role'] != 'super_admin') {
       _showFeedback('Administrator access required.', isError: true);
@@ -128,6 +134,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       var message = newPermission
           ? 'Stock Explorer access granted.'
           : 'Stock Explorer access revoked.';
+      var isError = false;
       try {
         try {
           await widget.client.rpc('set_operator_stock_permission', params: {
@@ -142,13 +149,16 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
           });
         }
       } on PostgrestException catch (e) {
+        isError = true;
         message = e.message;
       } on FunctionException catch (e) {
+        isError = true;
         final details = e.details;
         message = details is Map && details['message'] is String
             ? details['message'] as String
             : 'Could not update permission.';
       } catch (_) {
+        isError = true;
         message = 'Change not confirmed. Refresh accounts before retrying.';
       }
       if (!mounted) return;
@@ -156,7 +166,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         saving = false;
         accounts = load();
       });
-      _showFeedback(message);
+      _showFeedback(message, isError: isError);
       return;
     }
 
@@ -166,14 +176,17 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       var message = newPermission
           ? 'Stock Edit & Soft-Delete access granted.'
           : 'Stock Edit & Soft-Delete access revoked.';
+      var isError = false;
       try {
         await widget.client.rpc('set_operator_edit_permission', params: {
           'p_operator_id': user!['id'],
           'p_can_edit': newPermission,
         });
       } on PostgrestException catch (e) {
+        isError = true;
         message = e.message;
       } catch (_) {
+        isError = true;
         message = 'Change not confirmed. Refresh accounts before retrying.';
       }
       if (!mounted) return;
@@ -181,7 +194,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         saving = false;
         accounts = load();
       });
-      _showFeedback(message);
+      _showFeedback(message, isError: isError);
       return;
     }
 
@@ -277,7 +290,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                                       color: Colors.grey.shade300),
                                 ),
                                 child: Text(
-                                  user['email'] as String,
+                                  user['email'] as String? ?? 'No email',
                                   style: TextStyle(
                                       fontSize: 14,
                                       color: Colors.grey.shade800,
@@ -491,6 +504,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     if (!mounted || confirmed != true) return;
     setState(() => saving = true);
     var message = 'Account saved.';
+    var isError = false;
     try {
       await widget.client.functions.invoke('manage-scanner-user', body: {
         'action': action,
@@ -499,11 +513,13 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         if (needsPassword) 'password': password,
       });
     } on FunctionException catch (e) {
+      isError = true;
       final details = e.details;
       message = details is Map && details['message'] is String
           ? details['message'] as String
           : 'Could not save the account. Check access and retry.';
     } catch (_) {
+      isError = true;
       message = 'Change not confirmed. Check the account before retrying.';
     }
     if (!mounted) return;
@@ -511,7 +527,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       saving = false;
       accounts = load();
     });
-    _showFeedback(message);
+    _showFeedback(message, isError: isError);
   }
 
   void _refreshAccounts() {

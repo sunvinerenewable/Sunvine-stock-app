@@ -56,6 +56,10 @@ class MainActivity : FlutterActivity() {
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                             checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                             runOnUiThread {
+                                if (pendingDownload != null) {
+                                    result.error("SAVE_BUSY", "A workbook save is already in progress.", null)
+                                    return@runOnUiThread
+                                }
                                 pendingDownload = bytes to result
                                 requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 9241)
                             }
@@ -156,8 +160,10 @@ class MainActivity : FlutterActivity() {
         cameraPermissionCallback = callback
     }
 
-    fun unregisterCameraPermissionCallback() {
-        cameraPermissionCallback = null
+    fun unregisterCameraPermissionCallback(callback: (Boolean) -> Unit) {
+        if (cameraPermissionCallback === callback) {
+            cameraPermissionCallback = null
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -218,7 +224,7 @@ class MainActivity : FlutterActivity() {
     private fun saveWorkbook(bytes: ByteArray, filename: String): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, filename)
-            put(MediaStore.Downloads.MIME_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            put(MediaStore.Downloads.MIME_TYPE, workbookMime)
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }

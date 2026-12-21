@@ -25,6 +25,7 @@ abstract class StockSubmissionHost {
 
 class StockSubmission {
   final StockSubmissionHost _host;
+  bool _checkingOutwardDispatches = false;
 
   StockSubmission(this._host);
 
@@ -40,7 +41,9 @@ class StockSubmission {
             .padRight(3, 'X')
             .substring(0, 3)
         : 'DIR';
-    final randSuffix = (now.millisecondsSinceEpoch % 900 + 100).toString();
+    final random = Random.secure();
+    final randSuffix =
+        List.generate(6, (_) => random.nextInt(16).toRadixString(16)).join();
     return 'INW-$dateStr-$supClean-$randSuffix';
   }
 
@@ -108,12 +111,15 @@ class StockSubmission {
       unawaited(_host.supabaseService.ensureSupplierExists(supplier));
 
       _host.lastScannedTime.clear();
+      if (_host.isClosed) return true;
       unawaited(_host.soundService.playBatchSaved());
 
       // Instantly acknowledge successful inward save
       _host.emit(_host.state.copyWith(
         isSaving: false,
         stagingItems: [],
+        brand: '',
+        wattageOrCap: '',
         challanNo: '',
         vehicleNo: '',
         supplierName: '',
@@ -144,6 +150,12 @@ class StockSubmission {
             AppLogger.record(LogEvent.inwardExport, LogCategory.ui,
                 LogOutcome.failed,
                 level: LogLevel.error, error: excelErr);
+            if (!_host.isClosed) {
+              _host.alert(
+                AlertType.warning,
+                'Inward batch $batchCode saved. Retry Excel export from batch history.',
+              );
+            }
           }
         }());
       }
@@ -221,7 +233,7 @@ class StockSubmission {
   }
 
   Future<void> beginOutwardSave() async {
-    if (_host.state.isSaving) return;
+    if (_host.state.isSaving || _checkingOutwardDispatches) return;
     if (_host.supabaseService.hasPendingSubmission &&
         _host.state.scanMode == ScanMode.outward) {
       await _recoverOutward();
@@ -247,15 +259,27 @@ class StockSubmission {
     final code = generateDispatchId(_host.state.customerName);
     List<DispatchSessionModel> existingToday = [];
     if (_host.state.customerName.trim().isNotEmpty) {
+      _checkingOutwardDispatches = true;
       try {
         final today = DateTime.now().toIso8601String().split('T').first;
-        final list = await _host.supabaseService.getExistingDispatchesForPartyToday(
-          _host.state.customerName.trim(),
-          today,
-        );
+        final list = await _host.supabaseService
+            .getExistingDispatchesForPartyToday(
+              _host.state.customerName.trim(),
+              today,
+            )
+            .timeout(const Duration(seconds: 6));
         // Only keep sessions from today's date
         existingToday = list.where((s) => s.dispatchDate == today).toList();
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        _checkingOutwardDispatches = false;
+      }
+    }
+
+    if (_host.isClosed ||
+        _host.state.scanMode != ScanMode.outward ||
+        _host.state.stagingItems.isEmpty) {
+      return;
     }
 
     _host.emit(_host.state.copyWith(
@@ -412,9 +436,14 @@ class StockSubmission {
       if (exportExcel) {
         unawaited(() async {
           try {
-            final previous = batch.existingTodayDispatches.take(
-              mergeWithPrevious ? batch.existingTodayDispatches.length : 0,
+            final matchingPrior = batch.existingTodayDispatches.where(
+              (prior) =>
+                  prior.partyName.trim().toLowerCase() ==
+                  session.partyName.trim().toLowerCase(),
             );
+            final previous = mergeWithPrevious
+                ? matchingPrior.toList()
+                : const <DispatchSessionModel>[];
             final sessionIds = {
               for (final prior in previous) prior.id,
               session.id

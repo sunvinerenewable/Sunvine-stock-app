@@ -32,9 +32,11 @@ bool handleHardwareKey({
   final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
   if (!isCurrentRoute) return false;
 
-  // If batch is locked or saving, ignore
+  // If batch is locked, saving, or awaiting warning resolution, ignore
   final cubit = context.read<ContinuousScannerCubit>();
-  if (cubit.state.isSaving || cubit.state.showMergeDialog) {
+  if (cubit.state.isSaving ||
+      cubit.state.showMergeDialog ||
+      cubit.state.pendingFormatWarning != null) {
     return false;
   }
 

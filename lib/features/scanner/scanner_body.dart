@@ -148,7 +148,7 @@ Widget buildAlertBanner(
                   ),
                   onPressed: () {
                     if (cubit.state.scanMode == ScanMode.inward) {
-                      cubit.openInwardSummaryModal();
+                      cubit.saveInwardBatch();
                     } else {
                       cubit.beginOutwardSave();
                     }

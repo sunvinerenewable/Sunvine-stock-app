@@ -152,10 +152,12 @@ class StockQueries {
         'allItems': items,
       };
     } on PostgrestException catch (e) {
-      if (e.code == '42501' ||
-          e.message.toLowerCase().contains('active scanner account required') ||
-          e.message.toLowerCase().contains('deactivated')) {
-        await authenticatedClient.auth.signOut();
+      final messageLower = e.message.toLowerCase();
+      if (messageLower.contains('active scanner account required') ||
+          messageLower.contains('deactivated')) {
+        try {
+          await authenticatedClient.auth.signOut();
+        } catch (_) {}
         return {
           'error': 'Your scanner account is deactivated. Contact your administrator.',
           'deactivated': true,

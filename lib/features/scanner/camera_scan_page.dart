@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:collection/collection.dart';
@@ -14,10 +15,12 @@ import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/core/logging/app_logger.dart';
 import 'package:sunvine_scanner/features/scanner/camera_panels.dart';
 import 'package:sunvine_scanner/features/scanner/camera_session.dart';
+import 'package:sunvine_scanner/features/scanner/modals/serial_format_warning_dialog.dart';
 import 'package:sunvine_scanner/features/scanner/native_camera_preview.dart';
 import 'package:sunvine_scanner/features/scanner/scan_guide.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_state.dart';
+import 'package:sunvine_scanner/features/scanner/state/serial_format_validator.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 
 class CameraScanPage extends StatefulWidget {
@@ -355,9 +358,9 @@ class _CameraScanPageState extends State<CameraScanPage>
     final serial = item['rawSerial'] as String? ?? '';
     final id = item['id'] as String? ?? serial;
     _dialogOpen = true;
+    final editCtrl = TextEditingController(text: serial);
 
     try {
-      final editCtrl = TextEditingController(text: serial);
       final newSerial = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -405,6 +408,8 @@ class _CameraScanPageState extends State<CameraScanPage>
       }
     } finally {
       _dialogOpen = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => editCtrl.dispose());
+      _drainDeferredFormatWarning();
     }
   }
 
@@ -447,14 +452,15 @@ class _CameraScanPageState extends State<CameraScanPage>
       }
     } finally {
       _dialogOpen = false;
+      _drainDeferredFormatWarning();
     }
   }
 
   Future<void> _openManualEntry() async {
     _dialogOpen = true;
+    final ctrl = TextEditingController();
 
     try {
-      final ctrl = TextEditingController();
       final result = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -500,6 +506,31 @@ class _CameraScanPageState extends State<CameraScanPage>
       }
     } finally {
       _dialogOpen = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
+      _drainDeferredFormatWarning();
+    }
+  }
+
+  void _drainDeferredFormatWarning() {
+    if (!mounted || _dialogOpen) return;
+    final warning = context.read<ContinuousScannerCubit>().state.pendingFormatWarning;
+    if (warning != null) {
+      unawaited(_showFormatWarning(warning));
+    }
+  }
+
+  Future<void> _showFormatWarning(SerialFormatWarning warning) async {
+    if (_dialogOpen || !mounted) return;
+    final cubit = context.read<ContinuousScannerCubit>();
+    _dialogOpen = true;
+    var keep = false;
+    try {
+      keep = await SerialFormatWarningDialog.show(context, warning);
+    } finally {
+      _dialogOpen = false;
+      if (!cubit.isClosed) {
+        await cubit.resolvePendingFormatWarning(keep: mounted && keep);
+      }
     }
   }
 
@@ -507,6 +538,10 @@ class _CameraScanPageState extends State<CameraScanPage>
   Widget build(BuildContext context) {
     return BlocListener<ContinuousScannerCubit, ContinuousScannerState>(
       listenWhen: (previous, next) {
+        if (next.pendingFormatWarning != null &&
+            previous.pendingFormatWarning != next.pendingFormatWarning) {
+          return true;
+        }
         if (next.lastAlert != null) {
           return previous.lastAlert != next.lastAlert;
         }
@@ -515,6 +550,17 @@ class _CameraScanPageState extends State<CameraScanPage>
             !previous.stagingItems.any((item) => identical(item, latest));
       },
       listener: (_, state) {
+        final warning = state.pendingFormatWarning;
+        if (warning != null && (ModalRoute.of(context)?.isCurrent ?? true)) {
+          _feedbackColor = AppColors.dark.warning;
+          if (MediaQuery.disableAnimationsOf(context)) {
+            _feedbackFade.value = 1;
+          } else {
+            _feedbackFade.forward(from: 0);
+          }
+          unawaited(_showFormatWarning(warning));
+          return;
+        }
         _feedbackColor = switch (state.lastAlert?.type) {
           AlertType.success => AppColors.dark.accentText,
           AlertType.error => AppColors.dark.danger,
@@ -527,8 +573,10 @@ class _CameraScanPageState extends State<CameraScanPage>
           _feedbackFade.forward(from: 0);
         }
       },
-      child: Scaffold(
-        backgroundColor: Colors.black,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.systemOverlayStyle(Brightness.dark),
+        child: Scaffold(
+          backgroundColor: Colors.black,
         body: Stack(
           fit: StackFit.expand,
           children: [
@@ -564,9 +612,13 @@ class _CameraScanPageState extends State<CameraScanPage>
                 }
                 final controller = _session.camera;
                 final reduceMotion = MediaQuery.disableAnimationsOf(context);
+                final regionChanged =
+                    _latestGuideRect != guideRect || _latestWidgetSize != size;
                 _latestGuideRect = guideRect;
                 _latestWidgetSize = size;
-                unawaited(_nativeCamera?.setScanRegion(guideRect, size));
+                if (regionChanged) {
+                  unawaited(_nativeCamera?.setScanRegion(guideRect, size));
+                }
 
                 return Listener(
                   onPointerDown: (event) {
@@ -752,6 +804,7 @@ class _CameraScanPageState extends State<CameraScanPage>
               ),
             ),
           ],
+        ),
         ),
       ),
     );

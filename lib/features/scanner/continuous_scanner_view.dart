@@ -13,6 +13,7 @@ import 'package:sunvine_scanner/features/dashboard/state/dashboard_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/modals/inward_batch_summary_sheet.dart';
 import 'package:sunvine_scanner/features/scanner/modals/outward_dispatch_summary_sheet.dart';
 import 'package:sunvine_scanner/features/scanner/modals/outward_merge_dialog.dart';
+import 'package:sunvine_scanner/features/scanner/modals/serial_format_warning_dialog.dart';
 import 'package:sunvine_scanner/features/scanner/scanner_body.dart';
 import 'package:sunvine_scanner/features/scanner/scanner_input.dart';
 import 'package:sunvine_scanner/features/scanner/scanner_stock_fields.dart';
@@ -192,6 +193,8 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
           (!previous.showMergeDialog && next.showMergeDialog) ||
           (!previous.showInwardSummaryModal && next.showInwardSummaryModal) ||
           (!previous.showOutwardSummaryModal && next.showOutwardSummaryModal) ||
+          (next.pendingFormatWarning != null &&
+              previous.pendingFormatWarning != next.pendingFormatWarning) ||
           (previous.lastAlert != next.lastAlert && next.lastAlert != null) ||
           (previous.challanNo.isNotEmpty && next.challanNo.isEmpty) ||
           (previous.vehicleNo.isNotEmpty && next.vehicleNo.isEmpty) ||
@@ -215,6 +218,24 @@ class _ContinuousScannerViewState extends State<ContinuousScannerView>
               );
             } catch (_) {}
           }
+        }
+
+        final pendingWarning = state.pendingFormatWarning;
+        if (pendingWarning != null &&
+            (ModalRoute.of(context)?.isCurrent ?? true)) {
+          final cubit = context.read<ContinuousScannerCubit>();
+          var keep = false;
+          try {
+            keep =
+                await SerialFormatWarningDialog.show(context, pendingWarning);
+          } finally {
+            if (!cubit.isClosed) {
+              await cubit.resolvePendingFormatWarning(
+                keep: context.mounted && keep,
+              );
+            }
+          }
+          return;
         }
 
         if (state.showMergeDialog) {

@@ -75,7 +75,9 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: BlocBuilder<DashboardCubit, DashboardState>(
+      body: SafeArea(
+        top: false,
+        child: BlocBuilder<DashboardCubit, DashboardState>(
         builder: (context, state) {
           if (state is DashboardLoading || state is DashboardInitial) {
             return const Center(
@@ -112,7 +114,8 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
             );
           }
 
-          final allItems = (state as DashboardLoaded).allItems;
+          if (state is! DashboardLoaded) return const SizedBox.shrink();
+          final allItems = state.allItems;
           final targetType = _itemTypeTab == 0 ? 'PANEL' : 'INVERTER';
           final targetStatus = _statusTab == 0 ? 'AVAILABLE' : 'DISPATCHED';
 
@@ -273,7 +276,7 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
                             allowClear: true,
                             items: [
                               const AppDropdownItem(value: '', label: 'All Wattages'),
-                              ...availableWattages.map((w) => AppDropdownItem(value: w, label: '$w Wp')),
+                              ...availableWattages.map((w) => AppDropdownItem(value: w, label: w)),
                             ],
                             onChanged: (v) => setState(
                                 () => _selectedWattage = (v == null || v.isEmpty) ? null : v),
@@ -371,6 +374,7 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
             ],
           );
         },
+      ),
       ),
     );
   }

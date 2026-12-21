@@ -60,10 +60,22 @@ class _OutwardDispatchSummarySheetState
     _customerController = TextEditingController(text: widget.customerName);
     _locationController = TextEditingController(text: widget.location);
     _mergeWithPrevious = widget.existingTodayDispatches.isNotEmpty;
+    _customerController.addListener(_onCustomerChanged);
+  }
+
+  void _onCustomerChanged() {
+    final matchesOriginal = _customerController.text.trim().toLowerCase() ==
+        widget.customerName.trim().toLowerCase();
+    if (!matchesOriginal && _mergeWithPrevious) {
+      setState(() => _mergeWithPrevious = false);
+    } else if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
+    _customerController.removeListener(_onCustomerChanged);
     _customerController.dispose();
     _locationController.dispose();
     _remarksController.dispose();
@@ -77,7 +89,11 @@ class _OutwardDispatchSummarySheetState
     final bottomPadding = bottomInset > 0
         ? bottomInset + 16
         : AppTheme.bottomBarClearance(context, extra: 16, minClearance: 24);
-    final hasPriorToday = widget.existingTodayDispatches.isNotEmpty;
+    final matchesOriginalParty =
+        _customerController.text.trim().toLowerCase() ==
+            widget.customerName.trim().toLowerCase();
+    final hasPriorToday =
+        widget.existingTodayDispatches.isNotEmpty && matchesOriginalParty;
     int priorPanels = 0;
     int priorInverters = 0;
     for (final s in widget.existingTodayDispatches) {

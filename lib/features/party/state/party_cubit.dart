@@ -33,14 +33,13 @@ class PartyCubit extends Cubit<PartyState> {
         phone: phone,
         city: city,
       );
-      if (state is PartyLoaded) {
+      if (!isClosed && state is PartyLoaded) {
         final current = (state as PartyLoaded).parties;
         emit(PartyLoaded([added, ...current]));
       }
       return added;
     } catch (e) {
       AppLogger.record(LogEvent.partySave, LogCategory.database, LogOutcome.failed, level: LogLevel.error, error: e);
-      emit(PartyError(e.toString()));
       return null;
     }
   }
