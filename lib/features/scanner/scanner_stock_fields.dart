@@ -275,7 +275,10 @@ Widget buildInwardConfig({
           },
         ),
         if (brands.isEmpty ||
-            (state.brand.isNotEmpty && !state.hasInwardSpecification)) ...[
+            (state.brand.isNotEmpty &&
+                (brand == null ||
+                    (state.wattageOrCap.isNotEmpty &&
+                        !state.hasInwardSpecification)))) ...[
           const SizedBox(height: 10),
           Text(
             brands.isEmpty

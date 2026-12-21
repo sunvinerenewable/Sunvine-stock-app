@@ -248,6 +248,7 @@ void main() {
       expect(cubit.state.wattageOrCap, isEmpty);
       expect(find.text('Adani Solar'), findsOneWidget);
       expect(find.text('Select watt'), findsOneWidget);
+      expect(find.textContaining('no longer valid'), findsNothing);
     });
   });
 
