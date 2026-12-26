@@ -20,7 +20,8 @@ class StockQueries {
     final query = client.from(SupabaseConfig.tableDispatchSessions).select();
     final rows = await query
         .eq('party_name', partyName.trim())
-        .eq('dispatch_date', dateStr);
+        .eq('dispatch_date', dateStr)
+        .order('created_at', ascending: true);
 
     return rows.map(DispatchSessionModel.fromJson).toList();
   }
@@ -37,7 +38,9 @@ class StockQueries {
     final rows = await client
         .from(SupabaseConfig.tableDispatchItems)
         .select()
-        .filter('session_id', 'in', sessionIds);
+        .filter('session_id', 'in', sessionIds)
+        .order('scanned_at', ascending: true)
+        .order('id', ascending: true);
 
     return rows.map(DispatchItemModel.fromJson).toList();
   }
