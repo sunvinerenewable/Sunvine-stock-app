@@ -23,8 +23,7 @@ import 'package:sunvine_scanner/features/dashboard/stock_dashboard_view.dart';
 import 'package:sunvine_scanner/features/scanner/continuous_scanner_view.dart';
 import 'package:sunvine_scanner/features/scanner/scanner_manual_page.dart';
 import 'package:sunvine_scanner/features/home/widgets/bottom_nav_dock.dart';
-import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
-import 'package:sunvine_scanner/shared/widgets/app_dropdown.dart';
+import 'package:sunvine_scanner/features/returns/return_scanner_page.dart';
 import 'package:sunvine_scanner/shared/widgets/app_toast.dart';
 import 'package:sunvine_scanner/shared/widgets/sunvine_logo.dart';
 
@@ -605,150 +604,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   }
 
   Future<void> _openReturn() async {
-    String serial = '';
-    String brand = '';
-    String action = 'RETURN';
-    final form = GlobalKey<FormState>();
-    final colors = AppColors.of(context);
-    final movement =
-        await showDialog<({String serial, String brand, String action})>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          insetPadding:
-              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-          contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.sheet),
-            side: BorderSide(color: colors.separator, width: 1),
-          ),
-          title: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: colors.accentTint,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: colors.accentBorder),
-                ),
-                child: Icon(
-                  LucideIcons.undo2,
-                  size: 16,
-                  color: colors.accentText,
-                ),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text('Return or inspection'),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 360,
-            child: Form(
-              key: form,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextFormField(
-                      textInputAction: TextInputAction.next,
-                      textCapitalization: TextCapitalization.characters,
-                      decoration: const InputDecoration(
-                        suffixIcon: ScannerKeyboardButton(),
-                        suffixIconConstraints: BoxConstraints(),
-                        labelText: 'Exact serial',
-                      ),
-                      validator: (value) => value?.trim().isNotEmpty == true
-                          ? null
-                          : 'Enter a serial',
-                      onSaved: (value) => serial = value!.trim(),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      textInputAction: TextInputAction.done,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(
-                        suffixIcon: ScannerKeyboardButton(),
-                        suffixIconConstraints: BoxConstraints(),
-                        labelText: 'Brand',
-                      ),
-                      validator: (value) => value?.trim().isNotEmpty == true
-                          ? null
-                          : 'Enter the brand',
-                      onSaved: (value) => brand = value!.trim(),
-                    ),
-                    const SizedBox(height: 14),
-                    AppDropdown<String>(
-                      label: 'Movement',
-                      value: action,
-                      searchable: false,
-                      items: const [
-                        AppDropdownItem(
-                            value: 'RETURN', label: 'Receive into quarantine'),
-                        AppDropdownItem(
-                            value: 'AVAILABLE', label: 'Inspection passed'),
-                        AppDropdownItem(
-                            value: 'DAMAGED', label: 'Mark damaged'),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          setDialogState(() => action = value);
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (!form.currentState!.validate()) return;
-                form.currentState!.save();
-                Navigator.pop(dialogContext,
-                    (serial: serial, brand: brand, action: action));
-              },
-              child: const Text('Submit'),
-            ),
-          ],
+    final service = context.read<SupabaseService>();
+    final updated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ReturnScannerPage(
+          lookupCandidates: service.lookupReturnSerialCandidates,
+          submitBatch: service.commitReturnBatch,
         ),
       ),
     );
-    if (!mounted || movement == null) return;
-    String message;
-    var ok = false;
-    try {
-      final status = await context.read<SupabaseService>().updateReturn(
-            serial: movement.serial,
-            brand: movement.brand,
-            disposition: movement.action == 'RETURN' ? null : movement.action,
-          );
-      message = 'Stock status updated to $status.';
-      ok = true;
-      if (mounted) {
-        context.read<DashboardCubit>().loadStockSummary(afterWrite: true);
-      }
-    } catch (_) {
-      message =
-          'Movement not confirmed. Check access, stock status and connection.';
-    }
-    if (mounted) {
-      if (ok) {
-        AppToast.success(context, message);
-      } else {
-        AppToast.error(context, message);
-      }
-    }
+    if (!mounted || updated != true) return;
+    context.read<DashboardCubit>().loadStockSummary(afterWrite: true);
   }
 
   Future<void> _openDispatchHistory() async {
@@ -893,6 +759,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                           ));
                         },
                       ),
+                    ListTile(
+                      leading: const Icon(LucideIcons.undo2),
+                      title: const Text('Return & Inspection'),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        _openReturn();
+                      },
+                    ),
                     ListTile(
                       leading: const Icon(Icons.menu_book_outlined),
                       title: const Text('Scanner Manual'),

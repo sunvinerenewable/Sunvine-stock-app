@@ -87,6 +87,7 @@ class PendingSubmissionStore {
       'commit_scoped_outward_dispatch',
       'commit_inventory_return',
       'record_stock_return',
+      'record_stock_return_batch',
       'inspect_inventory_return',
     }.contains(rpc)) {
       throw StateError('Unsupported inventory submission operation.');

@@ -24,7 +24,17 @@ import 'package:sunvine_scanner/features/scanner/state/serial_format_validator.d
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 
 class CameraScanPage extends StatefulWidget {
-  const CameraScanPage({super.key});
+  const CameraScanPage({
+    super.key,
+    this.externalState,
+    this.onExternalBarcode,
+    this.onExternalRemove,
+  });
+
+  final ValueListenable<ContinuousScannerState>? externalState;
+  final Future<void> Function(String candidate, {String? replaceId})?
+      onExternalBarcode;
+  final void Function(String id)? onExternalRemove;
 
   @visibleForTesting
   static void resetPreferencesForTest() {
@@ -163,6 +173,11 @@ class _CameraScanPageState extends State<CameraScanPage>
         }
       },
       onSubmitBarcode: (candidate) async {
+        final external = widget.onExternalBarcode;
+        if (external != null) {
+          await external(candidate);
+          return;
+        }
         final cubit = context.read<ContinuousScannerCubit>();
         await cubit.processBarcode(candidate);
       },
@@ -174,6 +189,7 @@ class _CameraScanPageState extends State<CameraScanPage>
         LogEvent.cameraRoute, LogCategory.camera, LogOutcome.started,
         operation: _cameraOperation);
     WidgetsBinding.instance.addObserver(this);
+    widget.externalState?.addListener(_onExternalStateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await _loadCameraPrefs();
@@ -340,6 +356,7 @@ class _CameraScanPageState extends State<CameraScanPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.externalState?.removeListener(_onExternalStateChanged);
     _session.camera.removeListener(_syncFallbackTorch);
     _nativeCamera?.dispose();
     _fallbackTorch.dispose();
@@ -402,9 +419,14 @@ class _CameraScanPageState extends State<CameraScanPage>
       );
 
       if (newSerial != null && newSerial.isNotEmpty && mounted) {
-        await context
-            .read<ContinuousScannerCubit>()
-            .processBarcode(newSerial, replaceId: id);
+        final external = widget.onExternalBarcode;
+        if (external != null) {
+          await external(newSerial, replaceId: id);
+        } else {
+          await context
+              .read<ContinuousScannerCubit>()
+              .processBarcode(newSerial, replaceId: id);
+        }
       }
     } finally {
       _dialogOpen = false;
@@ -448,7 +470,12 @@ class _CameraScanPageState extends State<CameraScanPage>
       );
 
       if (confirmed == true && mounted) {
-        context.read<ContinuousScannerCubit>().removeItem(id);
+        final externalRemove = widget.onExternalRemove;
+        if (externalRemove != null) {
+          externalRemove(id);
+        } else {
+          context.read<ContinuousScannerCubit>().removeItem(id);
+        }
       }
     } finally {
       _dialogOpen = false;
@@ -502,7 +529,12 @@ class _CameraScanPageState extends State<CameraScanPage>
       );
 
       if (result != null && result.isNotEmpty && mounted) {
-        await context.read<ContinuousScannerCubit>().processBarcode(result);
+        final external = widget.onExternalBarcode;
+        if (external != null) {
+          await external(result);
+        } else {
+          await context.read<ContinuousScannerCubit>().processBarcode(result);
+        }
       }
     } finally {
       _dialogOpen = false;
@@ -512,8 +544,9 @@ class _CameraScanPageState extends State<CameraScanPage>
   }
 
   void _drainDeferredFormatWarning() {
-    if (!mounted || _dialogOpen) return;
-    final warning = context.read<ContinuousScannerCubit>().state.pendingFormatWarning;
+    if (!mounted || _dialogOpen || widget.externalState != null) return;
+    final warning =
+        context.read<ContinuousScannerCubit>().state.pendingFormatWarning;
     if (warning != null) {
       unawaited(_showFormatWarning(warning));
     }
@@ -534,49 +567,44 @@ class _CameraScanPageState extends State<CameraScanPage>
     }
   }
 
+  void _onExternalStateChanged() {
+    final state = widget.externalState?.value;
+    if (state == null || !mounted) return;
+    _applyAlertFeedback(state);
+  }
+
+  void _applyAlertFeedback(ContinuousScannerState state) {
+    final warning = state.pendingFormatWarning;
+    if (warning != null && (ModalRoute.of(context)?.isCurrent ?? true)) {
+      _feedbackColor = AppColors.dark.warning;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _feedbackFade.value = 1;
+      } else {
+        _feedbackFade.forward(from: 0);
+      }
+      unawaited(_showFormatWarning(warning));
+      return;
+    }
+    _feedbackColor = switch (state.lastAlert?.type) {
+      AlertType.success => AppColors.dark.accentText,
+      AlertType.error => AppColors.dark.danger,
+      AlertType.warning => AppColors.dark.warning,
+      _ => Colors.white,
+    };
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _feedbackFade.value = 1;
+    } else {
+      _feedbackFade.forward(from: 0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return BlocListener<ContinuousScannerCubit, ContinuousScannerState>(
-      listenWhen: (previous, next) {
-        if (next.pendingFormatWarning != null &&
-            previous.pendingFormatWarning != next.pendingFormatWarning) {
-          return true;
-        }
-        if (next.lastAlert != null) {
-          return previous.lastAlert != next.lastAlert;
-        }
-        final latest = next.stagingItems.firstOrNull;
-        return latest?['status'] == 'VERIFYING' &&
-            !previous.stagingItems.any((item) => identical(item, latest));
-      },
-      listener: (_, state) {
-        final warning = state.pendingFormatWarning;
-        if (warning != null && (ModalRoute.of(context)?.isCurrent ?? true)) {
-          _feedbackColor = AppColors.dark.warning;
-          if (MediaQuery.disableAnimationsOf(context)) {
-            _feedbackFade.value = 1;
-          } else {
-            _feedbackFade.forward(from: 0);
-          }
-          unawaited(_showFormatWarning(warning));
-          return;
-        }
-        _feedbackColor = switch (state.lastAlert?.type) {
-          AlertType.success => AppColors.dark.accentText,
-          AlertType.error => AppColors.dark.danger,
-          AlertType.warning => AppColors.dark.warning,
-          _ => Colors.white,
-        };
-        if (MediaQuery.disableAnimationsOf(context)) {
-          _feedbackFade.value = 1;
-        } else {
-          _feedbackFade.forward(from: 0);
-        }
-      },
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: AppTheme.systemOverlayStyle(Brightness.dark),
-        child: Scaffold(
-          backgroundColor: Colors.black,
+    final external = widget.externalState;
+    final scaffold = AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.systemOverlayStyle(Brightness.dark),
+      child: Scaffold(
+        backgroundColor: Colors.black,
         body: Stack(
           fit: StackFit.expand,
           children: [
@@ -772,41 +800,89 @@ class _CameraScanPageState extends State<CameraScanPage>
             ),
 
             Positioned.fill(
-              child:
-                  BlocBuilder<ContinuousScannerCubit, ContinuousScannerState>(
-                builder: (context, state) {
-                  final isInward = state.scanMode == ScanMode.inward;
-                  final scanned = state.stagingItems.firstOrNull;
-                  final latestItem = isInward && scanned != null
-                      ? state.inwardItem(scanned)
-                      : scanned;
-                  return SafeArea(
-                    top: false,
-                    bottom: false,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildTopBar(context, state, isInward),
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: SingleChildScrollView(
-                              physics: const NeverScrollableScrollPhysics(),
-                              child:
-                                  _buildBottomPanel(context, state, latestItem),
-                            ),
+              child: external != null
+                  ? ValueListenableBuilder<ContinuousScannerState>(
+                      valueListenable: external,
+                      builder: (context, state, _) {
+                        final isInward = state.scanMode == ScanMode.inward;
+                        final scanned = state.stagingItems.firstOrNull;
+                        final latestItem = isInward && scanned != null
+                            ? state.inwardItem(scanned)
+                            : scanned;
+                        return SafeArea(
+                          top: false,
+                          bottom: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildTopBar(context, state, isInward),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: SingleChildScrollView(
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
+                                    child: _buildBottomPanel(
+                                        context, state, latestItem),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
+                        );
+                      },
+                    )
+                  : BlocBuilder<ContinuousScannerCubit, ContinuousScannerState>(
+                      builder: (context, state) {
+                        final isInward = state.scanMode == ScanMode.inward;
+                        final scanned = state.stagingItems.firstOrNull;
+                        final latestItem = isInward && scanned != null
+                            ? state.inwardItem(scanned)
+                            : scanned;
+                        return SafeArea(
+                          top: false,
+                          bottom: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildTopBar(context, state, isInward),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: SingleChildScrollView(
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
+                                    child: _buildBottomPanel(
+                                        context, state, latestItem),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
             ),
           ],
         ),
-        ),
       ),
+    );
+    if (external != null) return scaffold;
+    return BlocListener<ContinuousScannerCubit, ContinuousScannerState>(
+      listenWhen: (previous, next) {
+        if (next.pendingFormatWarning != null &&
+            previous.pendingFormatWarning != next.pendingFormatWarning) {
+          return true;
+        }
+        if (next.lastAlert != null) {
+          return previous.lastAlert != next.lastAlert;
+        }
+        final latest = next.stagingItems.firstOrNull;
+        return latest?['status'] == 'VERIFYING' &&
+            !previous.stagingItems.any((item) => identical(item, latest));
+      },
+      listener: (_, state) => _applyAlertFeedback(state),
+      child: scaffold,
     );
   }
 

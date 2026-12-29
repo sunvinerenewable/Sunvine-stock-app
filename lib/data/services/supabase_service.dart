@@ -278,6 +278,61 @@ class SupabaseService {
     }
   }
 
+  Future<List<InventoryItemModel>> lookupReturnSerialCandidates(
+      String rawSerial) async {
+    final client = _client;
+    if (client == null) {
+      throw const ScopedStockException('Database offline.');
+    }
+    final norm = normalizeSerial(rawSerial);
+    if (norm.isEmpty) return const [];
+    var rows = await _authenticatedClient
+        .from(SupabaseConfig.tableInventoryStock)
+        .select()
+        .eq('serial_raw', norm)
+        .neq('status', 'DELETED')
+        .isFilter('deleted_at', null)
+        .limit(10);
+    final key = canonicalSerialKey(norm);
+    if (rows.isEmpty && key.isNotEmpty) {
+      rows = await _authenticatedClient
+          .from(SupabaseConfig.tableInventoryStock)
+          .select()
+          .eq('serial_normalized', key)
+          .neq('status', 'DELETED')
+          .isFilter('deleted_at', null)
+          .limit(10);
+    }
+    return rows.map(InventoryItemModel.fromJson).toList();
+  }
+
+  Future<({int count, String status})> commitReturnBatch({
+    required List<InventoryItemModel> items,
+    String? disposition,
+    String? remarks,
+  }) async {
+    final trimmedRemarks = remarks?.trim();
+    final result = await _submit(
+      'record_stock_return_batch',
+      {
+        'p_items': [
+          for (final item in items)
+            {
+              'serial_raw': item.serialRaw,
+              'brand': item.brand,
+            },
+        ],
+        if (disposition != null) 'p_disposition': disposition,
+        if (trimmedRemarks != null && trimmedRemarks.isNotEmpty)
+          'p_remarks': trimmedRemarks,
+      },
+    );
+    return (
+      count: (result['count'] as num).toInt(),
+      status: result['status'] as String,
+    );
+  }
+
   Future<String> updateReturn({
     required String serial,
     required String brand,
