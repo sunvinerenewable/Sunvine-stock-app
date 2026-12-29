@@ -233,8 +233,8 @@ The npm scripts already follow these rules. Use them instead of raw commands
 | Purpose | NPM Shortcut | Tool Script | Original Shorebird CLI Command |
 | --- | --- | --- | --- |
 | **Verify setup** | `npm run app:patch -- -DryRun` | `node tool/publish-android-patch.mjs -DryRun` | `shorebird doctor` |
-| **Publish OTA patch** | `npm run app:patch` | `node tool/publish-android-patch.mjs` | `shorebird patch android --release-version <version> --flutter-version=3.50.1 -- --dart-define-from-file=.env` |
-| **Build base release** | `npm run app:release` | `node tool/publish-android-shorebird-release.mjs` | `shorebird release android --artifact=apk --flutter-version=3.50.1 -- --dart-define-from-file=.env` |
+| **Publish OTA patch** | `npm run app:patch` | `node tool/publish-android-patch.mjs` | `shorebird patch android --release-version <version> --flutter-version=3.50.1 -- --no-tree-shake-icons --dart-define-from-file=.env` |
+| **Build base release** | `npm run app:release` | `node tool/publish-android-shorebird-release.mjs` | `shorebird release android --artifact=apk --flutter-version=3.50.1 -- --no-tree-shake-icons --dart-define-from-file=.env` |
 | **Preview patch** | - | - | `shorebird preview` |
 | **List releases** | - | - | `shorebird releases list` |
 | **List patches** | - | - | `shorebird patches list` |
