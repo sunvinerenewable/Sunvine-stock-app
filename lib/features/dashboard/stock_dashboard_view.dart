@@ -322,6 +322,80 @@ class _StockDashboardViewState extends State<StockDashboardView>
                         ),
                       ),
                     ),
+                  if (state.quarantinedPanels + state.quarantinedInverters > 0 ||
+                      state.damagedPanels + state.damagedInverters > 0)
+                    _AnimatedItem(
+                      delayMs: 40,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Material(
+                          color: colors.warningTint,
+                          borderRadius:
+                              BorderRadius.circular(AppRadius.control),
+                          child: InkWell(
+                            borderRadius:
+                                BorderRadius.circular(AppRadius.control),
+                            onTap: () {
+                              final cubit = context.read<DashboardCubit>();
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => StockExplorerScreen(
+                                    dashboardCubit: cubit,
+                                    initialStatusTab: 1,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.control),
+                                border:
+                                    Border.all(color: colors.warningBorder),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    LucideIcons.undo2,
+                                    size: 18,
+                                    color: colors.warning,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      [
+                                        if (state.quarantinedPanels +
+                                                state.quarantinedInverters >
+                                            0)
+                                          '${state.quarantinedPanels + state.quarantinedInverters} returned (quarantined)',
+                                        if (state.damagedPanels +
+                                                state.damagedInverters >
+                                            0)
+                                          '${state.damagedPanels + state.damagedInverters} damaged',
+                                      ].join(' · '),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: colors.warning,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.chevron_right,
+                                    size: 18,
+                                    color: colors.warning,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   // KPI 1: Solar Panels with Staggered Entrance
                   _AnimatedItem(
                     delayMs: 60,

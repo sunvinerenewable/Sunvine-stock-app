@@ -85,10 +85,14 @@ class StockQueries {
       int dcrPanels = 0;
       int nonDcrPanels = 0;
       int dispatchedPanels = 0;
+      int quarantinedPanels = 0;
+      int damagedPanels = 0;
 
       int totalInverters = 0;
       int availableInverters = 0;
       int dispatchedInverters = 0;
+      int quarantinedInverters = 0;
+      int damagedInverters = 0;
 
       final brandBreakdown = <String, Map<String, dynamic>>{};
 
@@ -96,6 +100,8 @@ class StockQueries {
         final isPanel = item.itemType == 'PANEL';
         final isAvail = item.status == 'AVAILABLE';
         final isDispatched = item.status == 'DISPATCHED';
+        final isQuarantined = item.status == 'QUARANTINED';
+        final isDamaged = item.status == 'DAMAGED';
 
         if (isPanel) {
           totalPanels++;
@@ -108,6 +114,10 @@ class StockQueries {
             }
           } else if (isDispatched) {
             dispatchedPanels++;
+          } else if (isQuarantined) {
+            quarantinedPanels++;
+          } else if (isDamaged) {
+            damagedPanels++;
           }
         } else {
           totalInverters++;
@@ -115,6 +125,10 @@ class StockQueries {
             availableInverters++;
           } else if (isDispatched) {
             dispatchedInverters++;
+          } else if (isQuarantined) {
+            quarantinedInverters++;
+          } else if (isDamaged) {
+            damagedInverters++;
           }
         }
 
@@ -123,6 +137,8 @@ class StockQueries {
             'total': 0,
             'available': 0,
             'dispatched': 0,
+            'quarantined': 0,
+            'damaged': 0,
             'capacities': <String, int>{},
           };
         }
@@ -139,6 +155,12 @@ class StockQueries {
         } else if (isDispatched) {
           brandBreakdown[item.brand]!['dispatched'] =
               (brandBreakdown[item.brand]!['dispatched'] as int) + 1;
+        } else if (isQuarantined) {
+          brandBreakdown[item.brand]!['quarantined'] =
+              (brandBreakdown[item.brand]!['quarantined'] as int) + 1;
+        } else if (isDamaged) {
+          brandBreakdown[item.brand]!['damaged'] =
+              (brandBreakdown[item.brand]!['damaged'] as int) + 1;
         }
       }
 
@@ -148,9 +170,13 @@ class StockQueries {
         'dcrPanels': dcrPanels,
         'nonDcrPanels': nonDcrPanels,
         'dispatchedPanels': dispatchedPanels,
+        'quarantinedPanels': quarantinedPanels,
+        'damagedPanels': damagedPanels,
         'totalInverters': totalInverters,
         'availableInverters': availableInverters,
         'dispatchedInverters': dispatchedInverters,
+        'quarantinedInverters': quarantinedInverters,
+        'damagedInverters': damagedInverters,
         'brandBreakdown': brandBreakdown,
         'allItems': items,
       };

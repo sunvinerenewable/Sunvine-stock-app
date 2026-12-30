@@ -11,17 +11,22 @@ import 'package:sunvine_scanner/shared/widgets/app_toast.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
 
 class StockExplorerScreen extends StatefulWidget {
-  const StockExplorerScreen({super.key, this.dashboardCubit});
+  const StockExplorerScreen({
+    super.key,
+    this.dashboardCubit,
+    this.initialStatusTab = 0,
+  });
 
   final DashboardCubit? dashboardCubit;
+  final int initialStatusTab;
 
   @override
   State<StockExplorerScreen> createState() => _StockExplorerScreenState();
 }
 
 class _StockExplorerScreenState extends State<StockExplorerScreen> {
-  // Status Tab: 0 = Available, 1 = History (Dispatched)
-  int _statusTab = 0;
+  // Status Tab: 0 = Available, 1 = Returned (Quarantined/Damaged), 2 = History (Dispatched)
+  late int _statusTab = widget.initialStatusTab;
   // Item Type Tab: 0 = Panels, 1 = Inverters
   int _itemTypeTab = 0;
 
@@ -117,7 +122,11 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
           if (state is! DashboardLoaded) return const SizedBox.shrink();
           final allItems = state.allItems;
           final targetType = _itemTypeTab == 0 ? 'PANEL' : 'INVERTER';
-          final targetStatus = _statusTab == 0 ? 'AVAILABLE' : 'DISPATCHED';
+          final bool Function(String status) matchesStatus = switch (_statusTab) {
+            1 => (status) => status == 'QUARANTINED' || status == 'DAMAGED',
+            2 => (status) => status == 'DISPATCHED',
+            _ => (status) => status == 'AVAILABLE',
+          };
 
           // Available filter dropdown options
           final availableBrands = allItems
@@ -137,7 +146,7 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
           // Filter items
           final filtered = allItems.where((item) {
             if (item.itemType != targetType) return false;
-            if (item.status != targetStatus) return false;
+            if (!matchesStatus(item.status)) return false;
 
             if (_selectedBrand != null && item.brand != _selectedBrand) {
               return false;
@@ -183,10 +192,11 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Row 1: Available / History Segment
+                    // Row 1: Available / Returned / History Segment
                     _PillSegmentBar(
                       firstLabel: 'Available',
-                      secondLabel: 'History',
+                      secondLabel: 'Returned',
+                      thirdLabel: 'History',
                       selectedIndex: _statusTab,
                       onChanged: (i) => setState(() => _statusTab = i),
                     ),
@@ -386,12 +396,14 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
 class _PillSegmentBar extends StatelessWidget {
   final String firstLabel;
   final String secondLabel;
+  final String? thirdLabel;
   final int selectedIndex;
   final ValueChanged<int> onChanged;
 
   const _PillSegmentBar({
     required this.firstLabel,
     required this.secondLabel,
+    this.thirdLabel,
     required this.selectedIndex,
     required this.onChanged,
   });
@@ -399,6 +411,11 @@ class _PillSegmentBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final labels = <String>[
+      firstLabel,
+      secondLabel,
+      if (thirdLabel != null) thirdLabel!,
+    ];
     return Container(
       height: 44,
       padding: const EdgeInsets.all(3),
@@ -409,78 +426,43 @@ class _PillSegmentBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () => onChanged(0),
-              behavior: HitTestBehavior.opaque,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                decoration: BoxDecoration(
-                  color: selectedIndex == 0
-                      ? AppTheme.primaryGreen
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(11),
-                  boxShadow: selectedIndex == 0
-                      ? [
-                          BoxShadow(
-                            color: AppTheme.primaryGreen
-                                .withValues(alpha: 0.28),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  firstLabel,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: selectedIndex == 0
-                        ? Colors.white
-                        : colors.labelSecondary,
+          for (var i = 0; i < labels.length; i++)
+            Expanded(
+              child: GestureDetector(
+                onTap: () => onChanged(i),
+                behavior: HitTestBehavior.opaque,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  decoration: BoxDecoration(
+                    color: selectedIndex == i
+                        ? AppTheme.primaryGreen
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(11),
+                    boxShadow: selectedIndex == i
+                        ? [
+                            BoxShadow(
+                              color: AppTheme.primaryGreen
+                                  .withValues(alpha: 0.28),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    labels[i],
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: selectedIndex == i
+                          ? Colors.white
+                          : colors.labelSecondary,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => onChanged(1),
-              behavior: HitTestBehavior.opaque,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                decoration: BoxDecoration(
-                  color: selectedIndex == 1
-                      ? AppTheme.primaryGreen
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(11),
-                  boxShadow: selectedIndex == 1
-                      ? [
-                          BoxShadow(
-                            color: AppTheme.primaryGreen
-                                .withValues(alpha: 0.28),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  secondLabel,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: selectedIndex == 1
-                        ? Colors.white
-                        : colors.labelSecondary,
-                  ),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );

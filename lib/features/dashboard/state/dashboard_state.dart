@@ -18,10 +18,14 @@ class DashboardLoaded extends DashboardState {
   final int dcrPanels;
   final int nonDcrPanels;
   final int dispatchedPanels;
+  final int quarantinedPanels;
+  final int damagedPanels;
 
   final int totalInverters;
   final int availableInverters;
   final int dispatchedInverters;
+  final int quarantinedInverters;
+  final int damagedInverters;
 
   final Map<String, dynamic> brandBreakdown;
   final List<InventoryItemModel> allItems;
@@ -34,9 +38,13 @@ class DashboardLoaded extends DashboardState {
     required this.dcrPanels,
     required this.nonDcrPanels,
     required this.dispatchedPanels,
+    this.quarantinedPanels = 0,
+    this.damagedPanels = 0,
     required this.totalInverters,
     required this.availableInverters,
     required this.dispatchedInverters,
+    this.quarantinedInverters = 0,
+    this.damagedInverters = 0,
     required this.brandBreakdown,
     required this.allItems,
     this.isOfflineCached = false,
@@ -49,9 +57,13 @@ class DashboardLoaded extends DashboardState {
     int? dcrPanels,
     int? nonDcrPanels,
     int? dispatchedPanels,
+    int? quarantinedPanels,
+    int? damagedPanels,
     int? totalInverters,
     int? availableInverters,
     int? dispatchedInverters,
+    int? quarantinedInverters,
+    int? damagedInverters,
     Map<String, dynamic>? brandBreakdown,
     List<InventoryItemModel>? allItems,
     bool? isOfflineCached,
@@ -63,9 +75,13 @@ class DashboardLoaded extends DashboardState {
       dcrPanels: dcrPanels ?? this.dcrPanels,
       nonDcrPanels: nonDcrPanels ?? this.nonDcrPanels,
       dispatchedPanels: dispatchedPanels ?? this.dispatchedPanels,
+      quarantinedPanels: quarantinedPanels ?? this.quarantinedPanels,
+      damagedPanels: damagedPanels ?? this.damagedPanels,
       totalInverters: totalInverters ?? this.totalInverters,
       availableInverters: availableInverters ?? this.availableInverters,
       dispatchedInverters: dispatchedInverters ?? this.dispatchedInverters,
+      quarantinedInverters: quarantinedInverters ?? this.quarantinedInverters,
+      damagedInverters: damagedInverters ?? this.damagedInverters,
       brandBreakdown: brandBreakdown ?? this.brandBreakdown,
       allItems: allItems ?? this.allItems,
       isOfflineCached: isOfflineCached ?? this.isOfflineCached,
@@ -80,9 +96,13 @@ class DashboardLoaded extends DashboardState {
         dcrPanels,
         nonDcrPanels,
         dispatchedPanels,
+        quarantinedPanels,
+        damagedPanels,
         totalInverters,
         availableInverters,
         dispatchedInverters,
+        quarantinedInverters,
+        damagedInverters,
         brandBreakdown,
         allItems,
         isOfflineCached,
