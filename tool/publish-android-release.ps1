@@ -84,7 +84,7 @@ $tagNames = gh api "repos/$repository/tags?per_page=100" --paginate --jq '.[].na
         (Get-Content pubspec.yaml) -replace '^version:\s*.+$', "version: $versionName+$buildCode" | Set-Content pubspec.yaml
 
         Write-Host "Building Shorebird release APK ($versionName+$buildCode)..."
-        & $shorebird release android --artifact=apk --flutter-version=3.50.1 -- --dart-define-from-file=.env
+        & $shorebird release android --artifact=apk --flutter-version=3.50.1 -- --no-tree-shake-icons --dart-define-from-file=.env
         if ($LASTEXITCODE -ne 0) { throw 'Shorebird release build failed.' }
         & $signer sign --ks $keystore --ks-key-alias sunvine --out $apk (Join-Path $apkDir 'app-release.apk')
         if ($LASTEXITCODE -ne 0) { throw 'APK signing failed.' }
