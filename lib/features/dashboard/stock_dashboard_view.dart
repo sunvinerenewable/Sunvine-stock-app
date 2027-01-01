@@ -433,6 +433,30 @@ class _StockDashboardViewState extends State<StockDashboardView>
                               ],
                             ),
                           ),
+                          if (state.quarantinedPanels > 0)
+                            Text(
+                              '·  ${state.quarantinedPanels} Quarantined',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: colors.warning,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          if (state.damagedPanels > 0)
+                            Text(
+                              '·  ${state.damagedPanels} Damaged',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: colors.danger,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -451,6 +475,39 @@ class _StockDashboardViewState extends State<StockDashboardView>
                       totalInwardCount: '${state.totalInverters}',
                       soldCount: '${state.dispatchedInverters}',
                       accentColor: colors.inwardText,
+                      subDetail: (state.quarantinedInverters > 0 ||
+                              state.damagedInverters > 0)
+                          ? Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                if (state.quarantinedInverters > 0)
+                                  Text(
+                                    '${state.quarantinedInverters} Quarantined',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.warning,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                if (state.damagedInverters > 0)
+                                  Text(
+                                    '${state.damagedInverters} Damaged',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.danger,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            )
+                          : null,
                     ),
                   ),
 

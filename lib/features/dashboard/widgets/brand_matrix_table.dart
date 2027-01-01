@@ -89,7 +89,6 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
               final rawData = widget.brandBreakdown[brandName];
               final data = rawData is Map ? rawData : const {};
               final avail = (data['available'] as num?)?.toInt() ?? 0;
-              final total = (data['total'] as num?)?.toInt() ?? 0;
               final rawCaps = data['capacities'];
               final caps = rawCaps is Map ? rawCaps : const {};
 
@@ -130,7 +129,7 @@ class _BrandMatrixTableState extends State<BrandMatrixTable> {
                             border: Border.all(color: colors.accentBorder),
                           ),
                           child: Text(
-                            '$avail / $total avail',
+                            '$avail avail',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,

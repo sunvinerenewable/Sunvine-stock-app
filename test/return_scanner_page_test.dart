@@ -171,4 +171,50 @@ void main() {
     );
     expect(find.text('Scanned (1)'), findsOneWidget);
   });
+
+  testWidgets('Damaged tab accepts AVAILABLE inwarded stock without outward',
+      (tester) async {
+    List<InventoryItemModel>? submittedItems;
+    String? submittedDisposition;
+
+    await tester.pumpWidget(
+      wrap(
+        ReturnScannerPage(
+          lookupCandidates: (raw) async => [
+            _makeItem(
+              serial: raw,
+              brand: 'Avaada',
+              status: 'AVAILABLE',
+              outwardParty: null,
+              outwardDate: null,
+              outwardChallan: null,
+            ),
+          ],
+          submitBatch: ({required items, disposition, remarks}) async {
+            submittedItems = items;
+            submittedDisposition = disposition;
+            return (count: items.length, status: 'DAMAGED');
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Damaged'));
+    await tester.pumpAndSettle();
+
+    final serialField = find.byType(TextField).first;
+    await tester.enterText(serialField, 'AVGB-DMG-01');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+
+    expect(find.text('AVGB-DMG-01'), findsOneWidget);
+    await tester.tap(find.text('Mark Damaged (1)'));
+    await tester.pumpAndSettle();
+
+    expect(submittedItems, hasLength(1));
+    expect(submittedItems!.single.status, 'AVAILABLE');
+    expect(submittedDisposition, 'DAMAGED');
+  });
 }

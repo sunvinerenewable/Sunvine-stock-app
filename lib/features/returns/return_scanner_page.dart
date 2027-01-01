@@ -15,21 +15,21 @@ enum ReturnMode {
   receive(
     label: 'Receive',
     title: 'Receive Return',
-    requiredStatus: 'DISPATCHED',
+    allowedFromStatuses: ['DISPATCHED'],
     targetStatus: 'QUARANTINED',
     disposition: null,
   ),
   pass(
     label: 'Pass',
     title: 'Inspect Pass',
-    requiredStatus: 'QUARANTINED',
+    allowedFromStatuses: ['QUARANTINED'],
     targetStatus: 'AVAILABLE',
     disposition: 'AVAILABLE',
   ),
   damaged(
     label: 'Damaged',
     title: 'Mark Damaged',
-    requiredStatus: 'QUARANTINED',
+    allowedFromStatuses: ['AVAILABLE', 'QUARANTINED'],
     targetStatus: 'DAMAGED',
     disposition: 'DAMAGED',
   );
@@ -37,16 +37,18 @@ enum ReturnMode {
   const ReturnMode({
     required this.label,
     required this.title,
-    required this.requiredStatus,
+    required this.allowedFromStatuses,
     required this.targetStatus,
     required this.disposition,
   });
 
   final String label;
   final String title;
-  final String requiredStatus;
+  final List<String> allowedFromStatuses;
   final String targetStatus;
   final String? disposition;
+
+  String get requiredStatusLabel => allowedFromStatuses.join(' or ');
 }
 
 typedef ReturnLookupCallback = Future<List<InventoryItemModel>> Function(
@@ -212,11 +214,11 @@ class _ReturnScannerPageState extends State<ReturnScannerPage> {
       selected = picked;
     }
 
-    if (selected.status != _mode.requiredStatus) {
+    if (!_mode.allowedFromStatuses.contains(selected.status)) {
       final alert = ScanAlert(
         type: AlertType.error,
         message:
-            '${selected.serialRaw} (${selected.brand}) is ${selected.status}. Needs ${_mode.requiredStatus}.',
+            '${selected.serialRaw} (${selected.brand}) is ${selected.status}. Needs ${_mode.requiredStatusLabel}.',
       );
       _syncCameraState(alert);
       return alert;
@@ -540,7 +542,7 @@ class _ReturnScannerPageState extends State<ReturnScannerPage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '${_mode.requiredStatus} → ${_mode.targetStatus} · Brand, Wp & outward party auto-fill',
+                      '${_mode.requiredStatusLabel} → ${_mode.targetStatus} · Brand, Wp & outward party auto-fill',
                       style: AppType.caption1(color: colors.labelSecondary),
                     ),
                     const SizedBox(height: 12),

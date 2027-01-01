@@ -215,6 +215,55 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
                       }),
                     ),
 
+                    if (_statusTab == 1) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: colors.warningTint,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: colors.warningBorder),
+                            ),
+                            child: Text(
+                              '${filtered.where((e) => e.status == 'QUARANTINED').length} Quarantined',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: colors.warning,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: colors.dangerTint,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: colors.dangerBorder),
+                            ),
+                            child: Text(
+                              '${filtered.where((e) => e.status == 'DAMAGED').length} Damaged',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: colors.danger,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+
                     const SizedBox(height: 12),
 
                     // Search Field
