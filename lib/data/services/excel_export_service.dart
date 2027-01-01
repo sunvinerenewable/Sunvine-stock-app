@@ -7,6 +7,7 @@ import 'package:excel/excel.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:sunvine_scanner/data/models/dispatch_item_model.dart';
+import 'package:sunvine_scanner/data/models/inventory_item_model.dart';
 
 class ExcelExportService {
   static String _fileNameComponent(String value) {
@@ -552,6 +553,103 @@ class ExcelExportService {
     } else {
       throw Exception('Failed to generate Excel file bytes');
     }
+  }
+
+  static Future<File> generateReturnsExcel({
+    required List<InventoryItemModel> items,
+    required String filterLabel,
+  }) async {
+    final excel = Excel.createExcel();
+    final defaultSheet = excel.getDefaultSheet();
+    if (defaultSheet != null) {
+      excel.rename(defaultSheet, 'Returns');
+    }
+    final sheet = excel['Returns'];
+    const widths = [8.0, 24.0, 14.0, 18.0, 12.0, 12.0, 14.0, 22.0, 14.0, 16.0];
+    for (var col = 0; col < widths.length; col++) {
+      sheet.setColumnWidth(col, widths[col]);
+    }
+
+    sheet.merge(
+      CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0),
+      CellIndex.indexByColumnRow(columnIndex: 9, rowIndex: 0),
+    );
+    final titleCell =
+        sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0));
+    titleCell.value = TextCellValue('SUNVINE RETURNS & DAMAGED REPORT');
+    titleCell.cellStyle = _bannerStyle();
+    for (var c = 1; c < 10; c++) {
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 0))
+          .cellStyle = _bannerStyle();
+    }
+
+    sheet.merge(
+      CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 1),
+      CellIndex.indexByColumnRow(columnIndex: 9, rowIndex: 1),
+    );
+    final subCell =
+        sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 1));
+    subCell.value =
+        TextCellValue('Filter: $filterLabel  ·  Total Units: ${items.length}');
+    subCell.cellStyle = _subtitleStyle();
+    for (var c = 1; c < 10; c++) {
+      sheet
+          .cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 1))
+          .cellStyle = _subtitleStyle();
+    }
+
+    _styleRow(
+      sheet,
+      3,
+      [
+        TextCellValue('Sr No.'),
+        TextCellValue('Serial Number'),
+        TextCellValue('Item Type'),
+        TextCellValue('Brand'),
+        TextCellValue('Capacity'),
+        TextCellValue('DCR Type'),
+        TextCellValue('Status'),
+        TextCellValue('Outward Party'),
+        TextCellValue('Outward Date'),
+        TextCellValue('Outward Challan'),
+      ],
+      List.filled(10, _headerStyle()),
+    );
+
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      final rowStyle = _dataStyle(isOdd: i.isOdd);
+      _styleRow(
+        sheet,
+        4 + i,
+        [
+          IntCellValue(i + 1),
+          TextCellValue(item.serialRaw),
+          TextCellValue(item.itemType),
+          TextCellValue(item.brand),
+          TextCellValue(item.wattageOrCapacity),
+          TextCellValue(item.dcrType),
+          TextCellValue(item.status),
+          TextCellValue(item.outwardParty ?? ''),
+          TextCellValue(item.outwardDate ?? ''),
+          TextCellValue(item.outwardChallan ?? ''),
+        ],
+        List.filled(10, rowStyle),
+      );
+    }
+
+    final bytes = excel.save();
+    if (bytes == null) {
+      throw Exception('Failed to generate Returns Excel file bytes');
+    }
+    final tempDir = await getTemporaryDirectory();
+    final safeFilter = filterLabel.replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_');
+    final file = File(
+      '${tempDir.path}/Sunvine_Returns_${safeFilter}_${DateTime.now().millisecondsSinceEpoch}.xlsx',
+    );
+    await file.writeAsBytes(bytes);
+    return file;
   }
 
   static Future<void> shareExcelFile(File file, String summaryText) async {

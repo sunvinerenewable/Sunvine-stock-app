@@ -34,6 +34,10 @@ final class MasterWorkbook {
     private static final Pattern CHARACTER_REFERENCE = Pattern.compile("&#(x[0-9a-fA-F]+|[0-9]+);");
 
     static byte[] populate(byte[] template, List<?> inward, List<?> outward, String warehouse) throws Exception {
+        return populate(template, inward, outward, warehouse, new ArrayList<>());
+    }
+
+    static byte[] populate(byte[] template, List<?> inward, List<?> outward, String warehouse, List<?> returns) throws Exception {
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(template);
         StringBuilder hex = new StringBuilder();
         for (byte b : hash) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
@@ -67,6 +71,15 @@ final class MasterWorkbook {
             }
             parts.put(name, serialize(sheet));
         }
+
+        // Dynamically append dedicated RETURNS worksheet (sheet3.xml) when present or non-empty.
+        if (returns != null && !returns.isEmpty()) {
+            addReturnsSheet(parts, returns);
+        }
+
+        // Drop stale calcChain.xml: row insertion shifts formula rows (e.g. row 12 -> 13),
+        // and Excel rebuilds calcChain cleanly on open without a repair warning.
+        dropStaleCalcChain(parts);
 
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(output)) {
@@ -303,7 +316,46 @@ final class MasterWorkbook {
             if (!validXmlCharacter(codePoint)) throw new IOException("Invalid character in workbook.");
             i += Character.charCount(codePoint);
         }
-        return fixed.toString();
+        return filterIgnorablePrefixes(fixed.toString());
+    }
+
+    /**
+     * Android's DOM serializer may rename or drop unused namespace prefixes
+     * (e.g. xr -> ns2, dropping xr2/xr3) while keeping mc:Ignorable intact,
+     * which causes Microsoft Excel to reject sheet1.xml/sheet2.xml (0x808c0002).
+     */
+    private static String filterIgnorablePrefixes(String xml) {
+        int ignorableIdx = xml.indexOf("mc:Ignorable=\"");
+        if (ignorableIdx < 0) return xml;
+        int valueStart = ignorableIdx + "mc:Ignorable=\"".length();
+        int valueEnd = xml.indexOf('"', valueStart);
+        if (valueEnd < 0) return xml;
+        int tagEnd = xml.indexOf('>', ignorableIdx);
+        if (tagEnd < 0) return xml;
+        int tagStart = xml.lastIndexOf('<', ignorableIdx);
+        if (tagStart < 0) return xml;
+
+        String openTag = xml.substring(tagStart, tagEnd + 1);
+        java.util.Set<String> declared = new java.util.HashSet<>();
+        Matcher nsMatcher = Pattern.compile("xmlns:([A-Za-z_][\\w.-]*)\\s*=").matcher(openTag);
+        while (nsMatcher.find()) declared.add(nsMatcher.group(1));
+
+        String rawPrefixes = xml.substring(valueStart, valueEnd).trim();
+        StringBuilder kept = new StringBuilder();
+        for (String prefix : rawPrefixes.split("\\s+")) {
+            if (!prefix.isEmpty() && declared.contains(prefix)) {
+                if (kept.length() > 0) kept.append(' ');
+                kept.append(prefix);
+            }
+        }
+
+        if (kept.length() == 0) {
+            int removeStart = (ignorableIdx > 0 && xml.charAt(ignorableIdx - 1) == ' ')
+                ? ignorableIdx - 1
+                : ignorableIdx;
+            return xml.substring(0, removeStart) + xml.substring(valueEnd + 1);
+        }
+        return xml.substring(0, valueStart) + kept + xml.substring(valueEnd);
     }
 
     private static int referenceValue(String value) throws IOException {
@@ -312,6 +364,129 @@ final class MasterWorkbook {
         } catch (NumberFormatException error) {
             throw new IOException("Invalid character reference in workbook.", error);
         }
+    }
+
+    private static void addReturnsSheet(Map<String, byte[]> parts, List<?> returns) throws Exception {
+        final String relNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+        final String officeRelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        final String ctNs = "http://schemas.openxmlformats.org/package/2006/content-types";
+        final String sheetPath = "xl/worksheets/sheet3.xml";
+        final String relId = "rId8";
+
+        String[] headers = new String[] {
+            "Date", "Serial No.", "Brand", "Type", "Capacity", "DCR Type",
+            "From Status", "To Status", "Current Status",
+            "Outward Party", "Outward Date", "Outward Challan", "Remarks"
+        };
+        String[] keys = new String[] {
+            "date", "serial_raw", "brand", "item_type", "capacity", "dcr_type",
+            "from_status", "to_status", "current_status",
+            "outward_party", "outward_date", "outward_challan", "remarks"
+        };
+
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        Document sheet = factory.newDocumentBuilder().newDocument();
+        Element worksheet = sheet.createElementNS(XML, "worksheet");
+        sheet.appendChild(worksheet);
+
+        Element sheetData = sheet.createElementNS(XML, "sheetData");
+        worksheet.appendChild(sheetData);
+
+        Element headerRow = sheet.createElementNS(XML, "row");
+        headerRow.setAttribute("r", "1");
+        for (int col = 0; col < headers.length; col++) {
+            appendInlineStringCell(sheet, headerRow, columnName(col) + "1", headers[col]);
+        }
+        sheetData.appendChild(headerRow);
+
+        for (int i = 0; i < returns.size(); i++) {
+            Object raw = returns.get(i);
+            if (!(raw instanceof Map)) continue;
+            Map<?, ?> rowMap = (Map<?, ?>) raw;
+            int rowNum = i + 2;
+            Element row = sheet.createElementNS(XML, "row");
+            row.setAttribute("r", Integer.toString(rowNum));
+            for (int col = 0; col < keys.length; col++) {
+                Object val = rowMap.get(keys[col]);
+                String text = val == null ? "" : String.valueOf(val);
+                appendInlineStringCell(sheet, row, columnName(col) + rowNum, text);
+            }
+            sheetData.appendChild(row);
+        }
+        parts.put(sheetPath, serialize(sheet));
+
+        // Register sheet in xl/workbook.xml
+        Document workbook = parse(parts.get("xl/workbook.xml"));
+        Element sheetsEl = first(workbook, "sheets");
+        Element newSheet = workbook.createElementNS(XML, "sheet");
+        newSheet.setAttribute("name", "RETURNS");
+        newSheet.setAttribute("sheetId", "3");
+        newSheet.setAttributeNS(officeRelNs, "r:id", relId);
+        sheetsEl.appendChild(newSheet);
+        parts.put("xl/workbook.xml", serialize(workbook));
+
+        // Register relationship in xl/_rels/workbook.xml.rels
+        Document rels = parse(parts.get("xl/_rels/workbook.xml.rels"));
+        Element relsRoot = rels.getDocumentElement();
+        Element newRel = rels.createElementNS(relNs, "Relationship");
+        newRel.setAttribute("Id", relId);
+        newRel.setAttribute("Type", officeRelNs + "/worksheet");
+        newRel.setAttribute("Target", "worksheets/sheet3.xml");
+        relsRoot.appendChild(newRel);
+        parts.put("xl/_rels/workbook.xml.rels", serialize(rels));
+
+        // Register content type in [Content_Types].xml
+        Document types = parse(parts.get("[Content_Types].xml"));
+        Element typesRoot = types.getDocumentElement();
+        Element override = types.createElementNS(ctNs, "Override");
+        override.setAttribute("PartName", "/" + sheetPath);
+        override.setAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml");
+        typesRoot.appendChild(override);
+        parts.put("[Content_Types].xml", serialize(types));
+    }
+
+    private static void dropStaleCalcChain(Map<String, byte[]> parts) throws Exception {
+        parts.remove("xl/calcChain.xml");
+        byte[] relsBytes = parts.get("xl/_rels/workbook.xml.rels");
+        if (relsBytes != null) {
+            Document rels = parse(relsBytes);
+            NodeList list = rels.getElementsByTagName("Relationship");
+            for (int i = list.getLength() - 1; i >= 0; i--) {
+                Element el = (Element) list.item(i);
+                if ("calcChain.xml".equals(el.getAttribute("Target"))) {
+                    el.getParentNode().removeChild(el);
+                }
+            }
+            parts.put("xl/_rels/workbook.xml.rels", serialize(rels));
+        }
+        byte[] typesBytes = parts.get("[Content_Types].xml");
+        if (typesBytes != null) {
+            Document types = parse(typesBytes);
+            NodeList list = types.getElementsByTagName("Override");
+            for (int i = list.getLength() - 1; i >= 0; i--) {
+                Element el = (Element) list.item(i);
+                if ("/xl/calcChain.xml".equals(el.getAttribute("PartName"))) {
+                    el.getParentNode().removeChild(el);
+                }
+            }
+            parts.put("[Content_Types].xml", serialize(types));
+        }
+    }
+
+    private static void appendInlineStringCell(Document doc, Element row, String ref, String value) {
+        Element cell = doc.createElementNS(XML, "c");
+        cell.setAttribute("r", ref);
+        cell.setAttribute("t", "inlineStr");
+        Element is = doc.createElementNS(XML, "is");
+        Element t = doc.createElementNS(XML, "t");
+        if (value.startsWith(" ") || value.endsWith(" ")) {
+            t.setAttribute("xml:space", "preserve");
+        }
+        t.setTextContent(value);
+        is.appendChild(t);
+        cell.appendChild(is);
+        row.appendChild(cell);
     }
 
     private static boolean validXmlCharacter(int value) {

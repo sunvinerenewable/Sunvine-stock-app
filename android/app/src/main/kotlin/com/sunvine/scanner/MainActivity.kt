@@ -48,7 +48,8 @@ class MainActivity : FlutterActivity() {
                             template,
                             snapshot["inward"] as List<*>,
                             snapshot["outward"] as List<*>,
-                            snapshot["warehouse_name"] as? String
+                            snapshot["warehouse_name"] as? String,
+                            (snapshot["returns"] as? List<*>) ?: emptyList<Any>()
                         ))
                     }
                     "save" -> {

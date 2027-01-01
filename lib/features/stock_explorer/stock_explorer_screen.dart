@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sunvine_scanner/app/theme.dart';
+import 'package:sunvine_scanner/data/models/inventory_item_model.dart';
+import 'package:sunvine_scanner/data/services/excel_export_service.dart';
 import 'package:sunvine_scanner/features/dashboard/state/dashboard_cubit.dart';
 import 'package:sunvine_scanner/features/dashboard/state/dashboard_state.dart';
 import 'package:sunvine_scanner/features/stock_explorer/models/stock_series_group.dart';
@@ -27,6 +29,9 @@ class StockExplorerScreen extends StatefulWidget {
 class _StockExplorerScreenState extends State<StockExplorerScreen> {
   // Status Tab: 0 = Available, 1 = Returned (Quarantined/Damaged), 2 = History (Dispatched)
   late int _statusTab = widget.initialStatusTab;
+  // Return sub-filter: 'ALL', 'QUARANTINED', 'DAMAGED'
+  String _returnFilter = 'ALL';
+  bool _exportingReturns = false;
   // Item Type Tab: 0 = Panels, 1 = Inverters
   int _itemTypeTab = 0;
 
@@ -51,6 +56,33 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
       );
     }
     return _buildScaffold(context);
+  }
+
+  Future<void> _exportReturns(List<InventoryItemModel> items) async {
+    if (_exportingReturns || items.isEmpty) return;
+    setState(() => _exportingReturns = true);
+    try {
+      final typeLabel = _itemTypeTab == 0 ? 'Panels' : 'Inverters';
+      final filterLabel = '$typeLabel - $_returnFilter';
+      final file = await ExcelExportService.generateReturnsExcel(
+        items: items,
+        filterLabel: filterLabel,
+      );
+      if (mounted) {
+        await ExcelExportService.shareExcelFile(
+          file,
+          'Sunvine Returns ($filterLabel) · ${items.length} unit(s)',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        AppToast.error(context, 'Could not export returns Excel.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _exportingReturns = false);
+      }
+    }
   }
 
   Widget _buildScaffold(BuildContext context) {
@@ -123,10 +155,27 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
           final allItems = state.allItems;
           final targetType = _itemTypeTab == 0 ? 'PANEL' : 'INVERTER';
           final bool Function(String status) matchesStatus = switch (_statusTab) {
-            1 => (status) => status == 'QUARANTINED' || status == 'DAMAGED',
+            1 => (status) => switch (_returnFilter) {
+                'QUARANTINED' => status == 'QUARANTINED',
+                'DAMAGED' => status == 'DAMAGED',
+                _ => status == 'QUARANTINED' || status == 'DAMAGED',
+              },
             2 => (status) => status == 'DISPATCHED',
             _ => (status) => status == 'AVAILABLE',
           };
+
+          final returnedBaseCount = allItems
+              .where((i) =>
+                  i.itemType == targetType &&
+                  (i.status == 'QUARANTINED' || i.status == 'DAMAGED'))
+              .length;
+          final quarantinedTypeCount = allItems
+              .where(
+                  (i) => i.itemType == targetType && i.status == 'QUARANTINED')
+              .length;
+          final damagedTypeCount = allItems
+              .where((i) => i.itemType == targetType && i.status == 'DAMAGED')
+              .length;
 
           // Available filter dropdown options
           final availableBrands = allItems
@@ -217,46 +266,61 @@ class _StockExplorerScreenState extends State<StockExplorerScreen> {
 
                     if (_statusTab == 1) ...[
                       const SizedBox(height: 10),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: colors.warningTint,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: colors.warningBorder),
-                            ),
-                            child: Text(
-                              '${filtered.where((e) => e.status == 'QUARANTINED').length} Quarantined',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: colors.warning,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
+                          ChoiceChip(
+                            label: Text('All ($returnedBaseCount)'),
+                            selected: _returnFilter == 'ALL',
+                            onSelected: (_) =>
+                                setState(() => _returnFilter = 'ALL'),
                           ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: colors.dangerTint,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: colors.dangerBorder),
+                          ChoiceChip(
+                            label:
+                                Text('Quarantined ($quarantinedTypeCount)'),
+                            selected: _returnFilter == 'QUARANTINED',
+                            selectedColor: colors.warningTint,
+                            labelStyle: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: colors.warning,
                             ),
-                            child: Text(
-                              '${filtered.where((e) => e.status == 'DAMAGED').length} Damaged',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: colors.danger,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                            onSelected: (_) =>
+                                setState(() => _returnFilter = 'QUARANTINED'),
+                          ),
+                          ChoiceChip(
+                            label: Text('Damaged ($damagedTypeCount)'),
+                            selected: _returnFilter == 'DAMAGED',
+                            selectedColor: colors.dangerTint,
+                            labelStyle: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: colors.danger,
+                            ),
+                            onSelected: (_) =>
+                                setState(() => _returnFilter = 'DAMAGED'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _exportingReturns || filtered.isEmpty
+                                ? null
+                                : () => _exportReturns(filtered),
+                            icon: _exportingReturns
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.download_outlined, size: 16),
+                            label: const Text('Export Returns XLS'),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
                               ),
                             ),
                           ),
