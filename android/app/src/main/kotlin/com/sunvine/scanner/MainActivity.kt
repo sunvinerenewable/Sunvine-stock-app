@@ -49,7 +49,8 @@ class MainActivity : FlutterActivity() {
                             snapshot["inward"] as List<*>,
                             snapshot["outward"] as List<*>,
                             snapshot["warehouse_name"] as? String,
-                            (snapshot["returns"] as? List<*>) ?: emptyList<Any>()
+                            (snapshot["returns"] as? List<*>) ?: emptyList<Any>(),
+                            (snapshot["damaged"] as? List<*>) ?: emptyList<Any>()
                         ))
                     }
                     "save" -> {

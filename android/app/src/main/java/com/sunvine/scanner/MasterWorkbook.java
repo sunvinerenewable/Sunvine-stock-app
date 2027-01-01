@@ -34,10 +34,14 @@ final class MasterWorkbook {
     private static final Pattern CHARACTER_REFERENCE = Pattern.compile("&#(x[0-9a-fA-F]+|[0-9]+);");
 
     static byte[] populate(byte[] template, List<?> inward, List<?> outward, String warehouse) throws Exception {
-        return populate(template, inward, outward, warehouse, new ArrayList<>());
+        return populate(template, inward, outward, warehouse, new ArrayList<>(), new ArrayList<>());
     }
 
     static byte[] populate(byte[] template, List<?> inward, List<?> outward, String warehouse, List<?> returns) throws Exception {
+        return populate(template, inward, outward, warehouse, returns, new ArrayList<>());
+    }
+
+    static byte[] populate(byte[] template, List<?> inward, List<?> outward, String warehouse, List<?> returns, List<?> damaged) throws Exception {
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(template);
         StringBuilder hex = new StringBuilder();
         for (byte b : hash) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
@@ -72,10 +76,33 @@ final class MasterWorkbook {
             parts.put(name, serialize(sheet));
         }
 
-        // Dynamically append dedicated RETURNS worksheet (sheet3.xml) when present or non-empty.
-        if (returns != null && !returns.isEmpty()) {
-            addReturnsSheet(parts, returns);
-        }
+        // Always append dedicated RETURNS and DAMAGED sheets matching INWARD/OUTWARD layout.
+        List<String> sheetNames = new ArrayList<>();
+        sheetNames.add("INWARD");
+        sheetNames.add("OUTWARD");
+        addEventSheet(
+            parts,
+            "xl/worksheets/sheet3.xml",
+            "3",
+            "rId8",
+            "RETURNS",
+            "SUNVINE RETURNS STOCK DATA",
+            "Return Date",
+            returns != null ? returns : new ArrayList<>()
+        );
+        sheetNames.add("RETURNS");
+        addEventSheet(
+            parts,
+            "xl/worksheets/sheet4.xml",
+            "4",
+            "rId9",
+            "DAMAGED",
+            "SUNVINE DAMAGED STOCK DATA",
+            "Damaged Date",
+            damaged != null ? damaged : new ArrayList<>()
+        );
+        sheetNames.add("DAMAGED");
+        updateAppXmlSheets(parts, sheetNames);
 
         // Drop stale calcChain.xml: row insertion shifts formula rows (e.g. row 12 -> 13),
         // and Excel rebuilds calcChain cleanly on open without a repair warning.
@@ -200,7 +227,7 @@ final class MasterWorkbook {
                 } else if (movement!=null) {
                     Object value=r<totalRow ? headers.get(r-2) : serials.get(r-totalRow-1);
                     if (r==2) {
-                        cell.setAttribute("s","40");
+                        cell.setAttribute("s","21");
                         Element date=sheet.createElementNS(XML,"v");
                         date.setTextContent(value.toString());
                         cell.appendChild(date);
@@ -366,22 +393,64 @@ final class MasterWorkbook {
         }
     }
 
-    private static void addReturnsSheet(Map<String, byte[]> parts, List<?> returns) throws Exception {
+    private static void addEventSheet(
+        Map<String, byte[]> parts,
+        String sheetPath,
+        String sheetId,
+        String relId,
+        String sheetName,
+        String bannerTitle,
+        String dateLabel,
+        List<?> rows
+    ) throws Exception {
         final String relNs = "http://schemas.openxmlformats.org/package/2006/relationships";
         final String officeRelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         final String ctNs = "http://schemas.openxmlformats.org/package/2006/content-types";
-        final String sheetPath = "xl/worksheets/sheet3.xml";
-        final String relId = "rId8";
+        final String target = sheetPath.startsWith("xl/") ? sheetPath.substring(3) : sheetPath;
 
-        String[] headers = new String[] {
-            "Date", "Serial No.", "Brand", "Type", "Capacity", "DCR Type",
-            "From Status", "To Status", "Current Status",
-            "Outward Party", "Outward Date", "Outward Challan", "Remarks"
-        };
-        String[] keys = new String[] {
-            "date", "serial_raw", "brand", "item_type", "capacity", "dcr_type",
-            "from_status", "to_status", "current_status",
-            "outward_party", "outward_date", "outward_challan", "remarks"
+        // Group events into vertical columns matching INWARD / OUTWARD format.
+        Map<String, List<Map<?, ?>>> grouped = new LinkedHashMap<>();
+        for (Object raw : rows) {
+            if (!(raw instanceof Map)) continue;
+            Map<?, ?> m = (Map<?, ?>) raw;
+            String key = String.join("\u001F",
+                safeStr(m.get("date")),
+                safeStr(m.get("outward_party")),
+                safeStr(m.get("outward_challan")),
+                safeStr(m.get("item_type")),
+                safeStr(m.get("brand")),
+                safeStr(m.get("capacity")),
+                safeStr(m.get("dcr_type")),
+                safeStr(m.get("from_status")),
+                safeStr(m.get("to_status")),
+                safeStr(m.get("remarks"))
+            );
+            grouped.computeIfAbsent(key, ignored -> new ArrayList<>()).add(m);
+        }
+
+        List<List<Map<?, ?>>> groups = new ArrayList<>(grouped.values());
+        int maxSerials = 0;
+        for (List<Map<?, ?>> g : groups) {
+            if (g.size() > maxSerials) maxSerials = g.size();
+        }
+        int totalRow = 13;
+        int lastRow = Math.max(totalRow + 1, totalRow + maxSerials);
+        int dataCols = Math.max(7, groups.size());
+        int lastColIndex = dataCols; // Col A = 0, data cols = 1..dataCols
+        String lastColName = columnName(lastColIndex);
+
+        String[] rowLabels = new String[] {
+            dateLabel,
+            "Outward Party",
+            "Outward Challan",
+            "Outward Date",
+            "Item Type",
+            "Brand",
+            "Wattage / Cap.",
+            "DCR Type",
+            "From -> To Status",
+            "Current Status",
+            "Remarks"
         };
 
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
@@ -390,38 +459,179 @@ final class MasterWorkbook {
         Element worksheet = sheet.createElementNS(XML, "worksheet");
         sheet.appendChild(worksheet);
 
+        Element dimension = sheet.createElementNS(XML, "dimension");
+        dimension.setAttribute("ref", "A1:" + lastColName + lastRow);
+        worksheet.appendChild(dimension);
+
+        Element sheetViews = sheet.createElementNS(XML, "sheetViews");
+        Element sheetView = sheet.createElementNS(XML, "sheetView");
+        sheetView.setAttribute("workbookViewId", "0");
+        Element pane = sheet.createElementNS(XML, "pane");
+        pane.setAttribute("xSplit", "1");
+        pane.setAttribute("ySplit", "12");
+        pane.setAttribute("topLeftCell", "B13");
+        pane.setAttribute("activePane", "bottomRight");
+        pane.setAttribute("state", "frozen");
+        sheetView.appendChild(pane);
+        sheetViews.appendChild(sheetView);
+        worksheet.appendChild(sheetViews);
+
+        Element cols = sheet.createElementNS(XML, "cols");
+        Element colA = sheet.createElementNS(XML, "col");
+        colA.setAttribute("min", "1");
+        colA.setAttribute("max", "1");
+        colA.setAttribute("width", "26");
+        colA.setAttribute("customWidth", "1");
+        cols.appendChild(colA);
+        Element colData = sheet.createElementNS(XML, "col");
+        colData.setAttribute("min", "2");
+        colData.setAttribute("max", Integer.toString(lastColIndex + 1));
+        colData.setAttribute("width", "24");
+        colData.setAttribute("customWidth", "1");
+        cols.appendChild(colData);
+        worksheet.appendChild(cols);
+
         Element sheetData = sheet.createElementNS(XML, "sheetData");
         worksheet.appendChild(sheetData);
 
-        Element headerRow = sheet.createElementNS(XML, "row");
-        headerRow.setAttribute("r", "1");
-        for (int col = 0; col < headers.length; col++) {
-            appendInlineStringCell(sheet, headerRow, columnName(col) + "1", headers[col]);
+        // Row 1: Green banner title matching INWARD / OUTWARD
+        Element titleRow = sheet.createElementNS(XML, "row");
+        titleRow.setAttribute("r", "1");
+        titleRow.setAttribute("ht", "24");
+        titleRow.setAttribute("customHeight", "1");
+        for (int c = 0; c <= lastColIndex; c++) {
+            appendInlineStringCell(
+                sheet,
+                titleRow,
+                columnName(c) + "1",
+                c == 0 ? bannerTitle : "",
+                c == 0 ? "1" : "2"
+            );
         }
-        sheetData.appendChild(headerRow);
+        sheetData.appendChild(titleRow);
 
-        for (int i = 0; i < returns.size(); i++) {
-            Object raw = returns.get(i);
-            if (!(raw instanceof Map)) continue;
-            Map<?, ?> rowMap = (Map<?, ?>) raw;
-            int rowNum = i + 2;
+        // Rows 2..12: Metadata labels (col A) + values (cols B..)
+        for (int r = 2; r <= 12; r++) {
             Element row = sheet.createElementNS(XML, "row");
-            row.setAttribute("r", Integer.toString(rowNum));
-            for (int col = 0; col < keys.length; col++) {
-                Object val = rowMap.get(keys[col]);
-                String text = val == null ? "" : String.valueOf(val);
-                appendInlineStringCell(sheet, row, columnName(col) + rowNum, text);
+            row.setAttribute("r", Integer.toString(r));
+            row.setAttribute("ht", "20");
+            row.setAttribute("customHeight", "1");
+            appendInlineStringCell(
+                sheet,
+                row,
+                "A" + r,
+                rowLabels[r - 2],
+                r == 2 ? "12" : "13"
+            );
+            for (int c = 0; c < dataCols; c++) {
+                String ref = columnName(c + 1) + r;
+                if (c < groups.size()) {
+                    Map<?, ?> first = groups.get(c).get(0);
+                    if (r == 2) {
+                        String rawDate = safeStr(first.get("date"));
+                        if (rawDate.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
+                            Element cell = sheet.createElementNS(XML, "c");
+                            cell.setAttribute("r", ref);
+                            cell.setAttribute("s", "21");
+                            Element v = sheet.createElementNS(XML, "v");
+                            v.setTextContent(formatDate(rawDate));
+                            cell.appendChild(v);
+                            row.appendChild(cell);
+                        } else {
+                            appendInlineStringCell(sheet, row, ref, rawDate, "3");
+                        }
+                    } else {
+                        String val = switch (r) {
+                            case 3 -> safeStr(first.get("outward_party"));
+                            case 4 -> safeStr(first.get("outward_challan"));
+                            case 5 -> safeStr(first.get("outward_date"));
+                            case 6 -> safeStr(first.get("item_type"));
+                            case 7 -> safeStr(first.get("brand"));
+                            case 8 -> safeStr(first.get("capacity"));
+                            case 9 -> safeStr(first.get("dcr_type"));
+                            case 10 -> safeStr(first.get("from_status")) + " -> " + safeStr(first.get("to_status"));
+                            case 11 -> safeStr(first.get("current_status"));
+                            case 12 -> safeStr(first.get("remarks"));
+                            default -> "";
+                        };
+                        appendInlineStringCell(sheet, row, ref, val, "6");
+                    }
+                } else {
+                    Element empty = sheet.createElementNS(XML, "c");
+                    empty.setAttribute("r", ref);
+                    empty.setAttribute("s", r == 2 ? "21" : "6");
+                    row.appendChild(empty);
+                }
             }
             sheetData.appendChild(row);
         }
+
+        // Row 13: Total row with COUNTA formulas matching INWARD / OUTWARD
+        Element totalRowEl = sheet.createElementNS(XML, "row");
+        totalRowEl.setAttribute("r", Integer.toString(totalRow));
+        totalRowEl.setAttribute("ht", "22");
+        totalRowEl.setAttribute("customHeight", "1");
+        appendInlineStringCell(sheet, totalRowEl, "A" + totalRow, "Total Units", "7");
+        for (int c = 0; c < dataCols; c++) {
+            String col = columnName(c + 1);
+            Element cell = sheet.createElementNS(XML, "c");
+            cell.setAttribute("r", col + totalRow);
+            cell.setAttribute("s", "8");
+            Element formula = sheet.createElementNS(XML, "f");
+            formula.setTextContent("COUNTA(" + col + (totalRow + 1) + ":" + col + lastRow + ")");
+            cell.appendChild(formula);
+            Element v = sheet.createElementNS(XML, "v");
+            v.setTextContent(Integer.toString(c < groups.size() ? groups.get(c).size() : 0));
+            cell.appendChild(v);
+            totalRowEl.appendChild(cell);
+        }
+        sheetData.appendChild(totalRowEl);
+
+        // Rows 14+: Serial rows (text format s="18" to preserve leading zeros)
+        for (int sIdx = 0; sIdx < (lastRow - totalRow); sIdx++) {
+            int r = totalRow + 1 + sIdx;
+            Element row = sheet.createElementNS(XML, "row");
+            row.setAttribute("r", Integer.toString(r));
+            row.setAttribute("ht", "20");
+            row.setAttribute("customHeight", "1");
+            appendInlineStringCell(
+                sheet,
+                row,
+                "A" + r,
+                sIdx == 0 ? "Serial No." : "",
+                "9"
+            );
+            for (int c = 0; c < dataCols; c++) {
+                String ref = columnName(c + 1) + r;
+                if (c < groups.size() && sIdx < groups.get(c).size()) {
+                    String serial = safeStr(groups.get(c).get(sIdx).get("serial_raw"));
+                    appendInlineStringCell(sheet, row, ref, serial, "18");
+                } else {
+                    Element empty = sheet.createElementNS(XML, "c");
+                    empty.setAttribute("r", ref);
+                    empty.setAttribute("s", "18");
+                    row.appendChild(empty);
+                }
+            }
+            sheetData.appendChild(row);
+        }
+
+        // Merge title banner across A1:<lastCol>1
+        Element mergeCells = sheet.createElementNS(XML, "mergeCells");
+        mergeCells.setAttribute("count", "1");
+        Element mergeCell = sheet.createElementNS(XML, "mergeCell");
+        mergeCell.setAttribute("ref", "A1:" + lastColName + "1");
+        mergeCells.appendChild(mergeCell);
+        worksheet.appendChild(mergeCells);
+
         parts.put(sheetPath, serialize(sheet));
 
         // Register sheet in xl/workbook.xml
         Document workbook = parse(parts.get("xl/workbook.xml"));
         Element sheetsEl = first(workbook, "sheets");
         Element newSheet = workbook.createElementNS(XML, "sheet");
-        newSheet.setAttribute("name", "RETURNS");
-        newSheet.setAttribute("sheetId", "3");
+        newSheet.setAttribute("name", sheetName);
+        newSheet.setAttribute("sheetId", sheetId);
         newSheet.setAttributeNS(officeRelNs, "r:id", relId);
         sheetsEl.appendChild(newSheet);
         parts.put("xl/workbook.xml", serialize(workbook));
@@ -432,7 +642,7 @@ final class MasterWorkbook {
         Element newRel = rels.createElementNS(relNs, "Relationship");
         newRel.setAttribute("Id", relId);
         newRel.setAttribute("Type", officeRelNs + "/worksheet");
-        newRel.setAttribute("Target", "worksheets/sheet3.xml");
+        newRel.setAttribute("Target", target);
         relsRoot.appendChild(newRel);
         parts.put("xl/_rels/workbook.xml.rels", serialize(rels));
 
@@ -444,6 +654,28 @@ final class MasterWorkbook {
         override.setAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml");
         typesRoot.appendChild(override);
         parts.put("[Content_Types].xml", serialize(types));
+    }
+
+    private static String safeStr(Object val) {
+        return val == null ? "" : String.valueOf(val);
+    }
+
+    private static void updateAppXmlSheets(Map<String, byte[]> parts, List<String> sheetNames) {
+        byte[] appBytes = parts.get("docProps/app.xml");
+        if (appBytes == null) return;
+        String appXml = new String(appBytes, StandardCharsets.UTF_8);
+        appXml = appXml.replace("<vt:i4>2</vt:i4>", "<vt:i4>" + sheetNames.size() + "</vt:i4>");
+        StringBuilder vector = new StringBuilder();
+        vector.append("<vt:vector size=\"").append(sheetNames.size()).append("\" baseType=\"lpstr\">");
+        for (String name : sheetNames) {
+            vector.append("<vt:lpstr>").append(name).append("</vt:lpstr>");
+        }
+        vector.append("</vt:vector>");
+        appXml = appXml.replace(
+            "<vt:vector size=\"2\" baseType=\"lpstr\"><vt:lpstr>INWARD</vt:lpstr><vt:lpstr>OUTWARD</vt:lpstr></vt:vector>",
+            vector.toString()
+        );
+        parts.put("docProps/app.xml", appXml.getBytes(StandardCharsets.UTF_8));
     }
 
     private static void dropStaleCalcChain(Map<String, byte[]> parts) throws Exception {
@@ -474,9 +706,12 @@ final class MasterWorkbook {
         }
     }
 
-    private static void appendInlineStringCell(Document doc, Element row, String ref, String value) {
+    private static void appendInlineStringCell(Document doc, Element row, String ref, String value, String style) {
         Element cell = doc.createElementNS(XML, "c");
         cell.setAttribute("r", ref);
+        if (style != null) {
+            cell.setAttribute("s", style);
+        }
         cell.setAttribute("t", "inlineStr");
         Element is = doc.createElementNS(XML, "is");
         Element t = doc.createElementNS(XML, "t");

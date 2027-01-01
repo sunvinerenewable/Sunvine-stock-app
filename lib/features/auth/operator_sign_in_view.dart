@@ -108,10 +108,12 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final brightness = Theme.of(context).brightness;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: AppTheme.systemOverlayStyle(Brightness.light),
+      value: AppTheme.systemOverlayStyle(brightness),
       child: Scaffold(
-        backgroundColor: AppTheme.surfaceLight,
+        backgroundColor: colors.bgGrouped,
       body: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
         child: SafeArea(
@@ -240,20 +242,20 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Text(
               'Sign In',
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
-                color: AppTheme.textDark,
+                color: colors.label,
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'Enter your warehouse operator credentials',
               style: TextStyle(
                 fontSize: 12.5,
-                color: AppTheme.textMuted,
+                color: colors.labelSecondary,
               ),
             ),
             const SizedBox(height: 20),
@@ -270,13 +272,13 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
                 labelText: 'Work Email',
                 hintText: 'operator@sunvine.in',
                 hintStyle: TextStyle(
-                  color: AppTheme.textMuted.withValues(alpha: 0.6),
+                  color: colors.labelSecondary.withValues(alpha: 0.7),
                   fontSize: 13,
                 ),
-                prefixIcon: const Icon(
+                prefixIcon: Icon(
                   Icons.mail_outline_rounded,
                   size: 20,
-                  color: AppTheme.textMuted,
+                  color: colors.labelSecondary,
                 ),
                 suffixIcon: const ScannerKeyboardButton(),
                 suffixIconConstraints: const BoxConstraints(),
@@ -317,13 +319,13 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
                 labelText: 'Password',
                 hintText: '••••••••',
                 hintStyle: TextStyle(
-                  color: AppTheme.textMuted.withValues(alpha: 0.6),
+                  color: colors.labelSecondary.withValues(alpha: 0.7),
                   fontSize: 13,
                 ),
-                prefixIcon: const Icon(
+                prefixIcon: Icon(
                   Icons.lock_outline_rounded,
                   size: 20,
-                  color: AppTheme.textMuted,
+                  color: colors.labelSecondary,
                 ),
                 suffixIcon: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -333,7 +335,7 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
                         _obscurePassword
                             ? Icons.visibility_outlined
                             : Icons.visibility_off_outlined,
-                        color: AppTheme.textMuted,
+                        color: colors.labelSecondary,
                         size: 20,
                       ),
                       tooltip: _obscurePassword
@@ -460,6 +462,7 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
   }
 
   Widget _buildFooter() {
+    final colors = AppColors.of(context);
     return Column(
       children: [
         const SizedBox(height: 4),
@@ -468,7 +471,7 @@ class _OperatorSignInViewState extends State<OperatorSignInView> {
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11,
-            color: AppTheme.textMuted.withValues(alpha: 0.75),
+            color: colors.labelSecondary,
           ),
         ),
       ],

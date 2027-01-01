@@ -590,6 +590,32 @@ class BarcodeVerification {
             ),
           ));
           await _host.soundService.playErrorWarning();
+        } else if (check['status'] == 'DAMAGED') {
+          outcome = LogOutcome.rejected;
+          final updated = _host.state.stagingItems
+              .where((i) => i['id'] != task.norm)
+              .toList();
+          _host.emit(_host.state.copyWith(
+            stagingItems: updated,
+            lastAlert: ScanAlert(
+              type: AlertType.error,
+              message: '⚠️ DAMAGED! Cannot dispatch serial ${task.norm}.',
+            ),
+          ));
+          await _host.soundService.playErrorWarning();
+        } else if (check['status'] == 'QUARANTINED') {
+          outcome = LogOutcome.rejected;
+          final updated = _host.state.stagingItems
+              .where((i) => i['id'] != task.norm)
+              .toList();
+          _host.emit(_host.state.copyWith(
+            stagingItems: updated,
+            lastAlert: ScanAlert(
+              type: AlertType.error,
+              message: '⚠️ QUARANTINED! Cannot dispatch serial ${task.norm}.',
+            ),
+          ));
+          await _host.soundService.playErrorWarning();
         } else if (check['status'] == 'NOT_FOUND') {
           outcome = LogOutcome.notFound;
           final updated = _host.state.stagingItems

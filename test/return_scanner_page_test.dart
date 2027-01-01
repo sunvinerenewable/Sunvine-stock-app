@@ -217,4 +217,60 @@ void main() {
     expect(submittedItems!.single.status, 'AVAILABLE');
     expect(submittedDisposition, 'DAMAGED');
   });
+
+  testWidgets('Pass tab is removed and Receive shows clear status messages',
+      (tester) async {
+    await tester.pumpWidget(
+      wrap(
+        ReturnScannerPage(
+          lookupCandidates: (raw) async {
+            if (raw == 'MISS') return const [];
+            if (raw == 'INW') {
+              return [
+                _makeItem(serial: 'INW', brand: 'Avaada', status: 'AVAILABLE'),
+              ];
+            }
+            if (raw == 'DMG') {
+              return [
+                _makeItem(serial: 'DMG', brand: 'Avaada', status: 'DAMAGED'),
+              ];
+            }
+            return const [];
+          },
+          submitBatch: ({required items, disposition, remarks}) async =>
+              (count: items.length, status: 'AVAILABLE'),
+        ),
+      ),
+    );
+
+    expect(find.text('Receive'), findsOneWidget);
+    expect(find.text('Damaged'), findsOneWidget);
+    expect(find.text('Pass'), findsNothing);
+
+    final serialField = find.byType(TextField).first;
+
+    await tester.enterText(serialField, 'MISS');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(find.text('MISS is not in stock yet.'), findsOneWidget);
+
+    await tester.enterText(serialField, 'INW');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'INW (Avaada) is already in warehouse — cannot return before outward.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.enterText(serialField, 'DMG');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('DMG (Avaada) is marked DAMAGED — cannot return.'),
+      findsOneWidget,
+    );
+    expect(find.text('Scanned (0)'), findsOneWidget);
+  });
 }

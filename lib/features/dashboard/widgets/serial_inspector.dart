@@ -1,9 +1,11 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/data/models/inventory_item_model.dart';
 import 'package:sunvine_scanner/data/services/admin_stock_service.dart';
+import 'package:sunvine_scanner/data/services/supabase_service.dart';
 import 'package:sunvine_scanner/features/admin_stock/stock_edit_dialogs.dart';
 import 'package:sunvine_scanner/shared/widgets/ios_patterns.dart';
 import 'package:sunvine_scanner/shared/widgets/physical_keyboard_fallback.dart';
@@ -273,13 +275,19 @@ class _SerialInspectorState extends State<SerialInspector> {
               ),
             ),
           ],
-          if (widget.canEditStock &&
-              item.status == 'AVAILABLE' &&
-              item.id != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                onPressed: () => _openHistorySheet(item),
+                icon: const Icon(LucideIcons.history, size: 14),
+                label: const Text('History'),
+              ),
+              if (widget.canEditStock &&
+                  item.status == 'AVAILABLE' &&
+                  item.id != null) ...[
                 TextButton.icon(
                   onPressed: () async {
                     final service = AdminStockService(Supabase.instance.client);
@@ -314,9 +322,187 @@ class _SerialInspectorState extends State<SerialInspector> {
                       style: TextStyle(color: colors.danger)),
                 ),
               ],
-            ),
-          ],
+            ],
+          ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _openHistorySheet(InventoryItemModel item) async {
+    final colors = AppColors.of(context);
+    final future = context.read<SupabaseService>().getSerialHistory(
+      serialRaw: item.serialRaw,
+      brand: item.brand,
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: colors.bgCell,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.55,
+          minChildSize: 0.35,
+          maxChildSize: 0.85,
+          builder: (_, scrollController) => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Audit Trail · ${item.serialRaw}',
+                  style: AppType.headline(color: colors.label),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${item.brand} · ${item.wattageOrCapacity} · Current: ${item.status}',
+                  style: AppType.footnote(color: colors.labelSecondary),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: FutureBuilder<List<Map<String, dynamic>>>(
+                    future: future,
+                    builder: (_, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Center(
+                          child: CircularProgressIndicator(),
+                        );
+                      }
+                      if (snapshot.hasError) {
+                        return Center(
+                          child: Text(
+                            'Could not load history. Check connection or migration 050.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: colors.danger),
+                          ),
+                        );
+                      }
+                      final events = snapshot.data ?? const [];
+                      if (events.isEmpty) {
+                        return Center(
+                          child: Text(
+                            'No history records found.',
+                            style: TextStyle(color: colors.labelSecondary),
+                          ),
+                        );
+                      }
+                      return ListView.separated(
+                        controller: scrollController,
+                        itemCount: events.length,
+                        separatorBuilder: (_, __) => Divider(
+                          height: 1,
+                          color: colors.separator,
+                        ),
+                        itemBuilder: (_, idx) {
+                          final e = events[idx];
+                          final type = (e['event_type'] ?? '').toString();
+                          final ts = (e['timestamp'] ?? '').toString();
+                          final party = (e['party'] ?? '').toString().trim();
+                          final challan =
+                              (e['challan'] ?? '').toString().trim();
+                          final remarks =
+                              (e['remarks'] ?? '').toString().trim();
+                          final Color dotColor = switch (type) {
+                            'INWARD' => colors.inwardText,
+                            'OUTWARD' => colors.accentText,
+                            'RETURN' => colors.warning,
+                            'DAMAGED' => colors.danger,
+                            _ => colors.labelSecondary,
+                          };
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  margin: const EdgeInsets.only(top: 4),
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: dotColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Text(
+                                            type,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: dotColor,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              ts,
+                                              textAlign: TextAlign.right,
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: colors.labelSecondary,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (party.isNotEmpty ||
+                                          challan.isNotEmpty)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 2),
+                                          child: Text(
+                                            [
+                                              if (party.isNotEmpty) party,
+                                              if (challan.isNotEmpty)
+                                                'CH: $challan',
+                                            ].join(' · '),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: colors.label,
+                                            ),
+                                          ),
+                                        ),
+                                      if (remarks.isNotEmpty)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 2),
+                                          child: Text(
+                                            remarks,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: colors.labelSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

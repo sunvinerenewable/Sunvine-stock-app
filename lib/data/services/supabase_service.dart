@@ -306,6 +306,28 @@ class SupabaseService {
     return rows.map(InventoryItemModel.fromJson).toList();
   }
 
+  Future<List<Map<String, dynamic>>> getSerialHistory({
+    required String serialRaw,
+    required String brand,
+  }) async {
+    final client = _client;
+    if (client == null) {
+      throw const ScopedStockException('Database offline.');
+    }
+    final result = await _authenticatedClient.rpc(
+      'get_serial_history',
+      params: {
+        'p_serial_raw': serialRaw,
+        'p_brand': brand,
+      },
+    );
+    if (result is! List) return const [];
+    return result
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
   Future<({int count, String status})> commitReturnBatch({
     required List<InventoryItemModel> items,
     String? disposition,

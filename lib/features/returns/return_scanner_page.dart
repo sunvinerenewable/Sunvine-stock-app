@@ -16,15 +16,8 @@ enum ReturnMode {
     label: 'Receive',
     title: 'Receive Return',
     allowedFromStatuses: ['DISPATCHED'],
-    targetStatus: 'QUARANTINED',
-    disposition: null,
-  ),
-  pass(
-    label: 'Pass',
-    title: 'Inspect Pass',
-    allowedFromStatuses: ['QUARANTINED'],
     targetStatus: 'AVAILABLE',
-    disposition: 'AVAILABLE',
+    disposition: null,
   ),
   damaged(
     label: 'Damaged',
@@ -183,7 +176,7 @@ class _ReturnScannerPageState extends State<ReturnScannerPage> {
     if (candidates.isEmpty) {
       final alert = ScanAlert(
         type: AlertType.error,
-        message: '$cleaned not found in stock.',
+        message: '$cleaned is not in stock yet.',
       );
       _syncCameraState(alert);
       return alert;
@@ -215,10 +208,24 @@ class _ReturnScannerPageState extends State<ReturnScannerPage> {
     }
 
     if (!_mode.allowedFromStatuses.contains(selected.status)) {
+      final String message;
+      if (selected.status == 'DAMAGED') {
+        message =
+            '${selected.serialRaw} (${selected.brand}) is marked DAMAGED — cannot return.';
+      } else if (_mode == ReturnMode.receive && selected.status == 'AVAILABLE') {
+        message =
+            '${selected.serialRaw} (${selected.brand}) is already in warehouse — cannot return before outward.';
+      } else if (_mode == ReturnMode.damaged &&
+          selected.status == 'DISPATCHED') {
+        message =
+            '${selected.serialRaw} (${selected.brand}) is DISPATCHED — return it first before marking damaged.';
+      } else {
+        message =
+            '${selected.serialRaw} (${selected.brand}) is ${selected.status}. Needs ${_mode.requiredStatusLabel}.';
+      }
       final alert = ScanAlert(
         type: AlertType.error,
-        message:
-            '${selected.serialRaw} (${selected.brand}) is ${selected.status}. Needs ${_mode.requiredStatusLabel}.',
+        message: message,
       );
       _syncCameraState(alert);
       return alert;
@@ -542,7 +549,9 @@ class _ReturnScannerPageState extends State<ReturnScannerPage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '${_mode.requiredStatusLabel} → ${_mode.targetStatus} · Brand, Wp & outward party auto-fill',
+                      _mode == ReturnMode.receive
+                          ? 'DISPATCHED → AVAILABLE · Full return history saved'
+                          : 'AVAILABLE or QUARANTINED → DAMAGED · Locked from outward',
                       style: AppType.caption1(color: colors.labelSecondary),
                     ),
                     const SizedBox(height: 12),
