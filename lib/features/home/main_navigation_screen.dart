@@ -11,6 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:sunvine_scanner/app/theme.dart';
 import 'package:sunvine_scanner/core/logging/app_logger.dart';
+import 'package:sunvine_scanner/features/admin_stock/brand_catalog_screen.dart';
 import 'package:sunvine_scanner/features/admin_stock/inward_batches_screen.dart';
 import 'package:sunvine_scanner/features/dashboard/state/dashboard_cubit.dart';
 import 'package:sunvine_scanner/features/scanner/state/continuous_scanner_cubit.dart';
@@ -717,7 +718,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                           unawaited(_showUpdateDialog(999, preview: true));
                         },
                       ),
-                    if (widget.adminClient != null)
+                    if (widget.adminClient != null) ...[
                       ListTile(
                           leading: const Icon(Icons.manage_accounts),
                           title: const Text('User Management'),
@@ -728,6 +729,18 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                                 builder: (_) => UserManagementScreen(
                                     client: widget.adminClient!)));
                           }),
+                      ListTile(
+                        leading: const Icon(Icons.category_outlined),
+                        title: const Text('Brand & Wattage Catalog'),
+                        onTap: () {
+                          final nav = Navigator.of(context);
+                          nav.pop();
+                          nav.push(MaterialPageRoute<void>(
+                            builder: (_) => const BrandCatalogScreen(),
+                          ));
+                        },
+                      ),
+                    ],
                     if (_canEditStock)
                       ListTile(
                         leading: const Icon(LucideIcons.clipboardPenLine),
